@@ -6,11 +6,9 @@ Mod Fabric **client-only** per Minecraft **1.21.11**, **26.1.2** e **26.2** (un 
 
 In [`docs/`](docs/):
 - [`docs/GUIDE.md`](docs/GUIDE.md) — guida al codice, una sezione per componente
-- [`docs/PLAN.md`](docs/PLAN.md) — processo, stato dei WP della V2, backlog e registro decisioni
+- [`docs/PLAN.md`](docs/PLAN.md) — processo, stato dei WP, backlog e registro decisioni
 - [`docs/packages/`](docs/packages/) — un file per work package (modello in `WP-TEMPLATE.md`)
 - [`docs/API.md`](docs/API.md) — API per le mod esterne; [`docs/TRAIL_PLANNER.md`](docs/TRAIL_PLANNER.md) — planner delle trail
-
-Specifiche e work package della V1 sono in git al tag `v1.0.1` (`git show v1.0.1:docs/SPEC.md`).
 
 ## Comandi
 
