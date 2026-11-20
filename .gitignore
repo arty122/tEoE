@@ -1,0 +1,65 @@
+# gradle
+
+.gradle/
+build/
+out/
+classes/
+
+# eclipse
+
+*.launch
+
+# idea
+
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# vscode
+
+.settings/
+.vscode/
+bin/
+.classpath
+.project
+
+# macos
+
+*.DS_Store
+
+# fabric
+
+run/
+# log4j di Minecraft durante i test JUnit
+/logs/
+/versions/*/logs/
+
+# java
+
+hs_err_*.log
+replay_*.log
+*.hprof
+*.jfr
+
+# user
+
+.env
+.env.*
+!.env.example
+secrets.json
+*.pem
+*.key
+__pycache__/
+.venv/
+
+
+# clone di Baritone (sorgente dei WP-32..35) e worktree degli agenti di Claude Code, non versionati
+/baritone/
+/.claude/
+CLAUDE.md
+/.githooks/commit-msg
+
+# Docs
+docs/
+

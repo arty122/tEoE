@@ -1,0 +1,15 @@
+#!/bin/sh
+# WP-55: in git la versione attiva di Stonecutter deve essere la vcsVersion di settings.gradle (oggi 1.21.11): con
+# un'altra versione attiva i sorgenti condivisi hanno i blocchi //? if nello stato di quella versione.
+# Attivazione (una volta per clone): git config core.hooksPath .githooks
+vcs=$(sed -n "s/^[[:space:]]*vcsVersion = '\([^']*\)'.*/\1/p" settings.gradle)
+active=$(git show :stonecutter.gradle 2>/dev/null | sed -n "s/^stonecutter\.active '\([^']*\)'.*/\1/p")
+if [ -z "$vcs" ] || [ -z "$active" ]; then
+	echo "pre-commit: non trovo vcsVersion in settings.gradle o stonecutter.active in stonecutter.gradle" >&2
+	exit 1
+fi
+if [ "$active" != "$vcs" ]; then
+	echo "pre-commit: la versione attiva di Stonecutter è $active, in git deve essere $vcs." >&2
+	echo "Esegui: sh ./gradlew \"Reset active project\" (poi git add dei file cambiati)" >&2
+	exit 1
+fi

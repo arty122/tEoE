@@ -1,0 +1,42 @@
+{
+	"schemaVersion": 1,
+	"id": "teoe_map",
+	"version": "${version}",
+	"name": "tEoE Map — the Eye of Everything",
+	"description": "Mappa su larga scala dei chunk visitati, classificati come nuovi o vecchi, con overlay Nether/Overworld.",
+	"authors": [
+		"arty122"
+	],
+	"license": [
+		"CC0-1.0",
+		"LGPL-3.0-or-later"
+	],
+	"icon": "assets/teoe_map/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"com.teoe.map.TeoeMapClient"
+		],
+		"modmenu": [
+			"com.teoe.map.config.ModMenuIntegration"
+		]
+	},
+	"accessWidener": "teoe_map.accesswidener",
+	"mixins": [
+		"teoe_map.mixins.json",
+		{
+			"config": "teoe_map.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=${loader_version}",
+		"fabric-api": "*",
+		"cloth-config": "*",
+		"minecraft": "${minecraft_dependency}",
+		"java": ">=${java_version}"
+	},
+	"suggests": {
+		"modmenu": "*"
+	}
+}

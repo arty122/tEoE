@@ -1,0 +1,126 @@
+package com.teoe.map.view;
+
+import com.teoe.map.TeoeMapClient;
+import com.teoe.map.checkpoint.CheckpointLayer;
+import com.teoe.map.core.DimKey;
+import com.teoe.map.core.DimTransform;
+import com.teoe.map.nav.NavLayer;
+import com.teoe.map.nav.TrailFillLayer;
+import com.teoe.map.render.ChunkLayer;
+import com.teoe.map.render.ChunkLayerStyle;
+import com.teoe.map.render.GridLayer;
+import com.teoe.map.render.MapLayer;
+import com.teoe.map.render.PlayerLayer;
+
+import net.minecraft.network.chat.Component;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Le viste disponibili (SPEC §7.3): Overworld, Nether, End e l'overlay OW+Nether, in quest'ordine nel ciclo del tasto
+ * vista. Una dimensione custom ha la sua vista, che entra nel ciclo (dopo l'End) solo mentre il giocatore è lì.
+ * Le viste si creano al primo uso e restano le stesse istanze: la camera di ogni vista la tiene {@link MapController},
+ * per {@link MapView#id()}.
+ * <p>
+ * L'overlay ha lo spazio dell'Overworld: sotto il Nether in coordinate Overworld (riempimento con alpha ridotto), sopra
+ * l'Overworld come tracce sottili (celle ridotte all'inset, centrate).
+ */
+public final class ViewManager {
+	public static final String OVERLAY_ID = TeoeMapClient.MOD_ID + ":overlay";
+	/** Alpha del riempimento del Nether nell'overlay (default di {@code overlayNetherAlpha} nella config). */
+	public static final float DEFAULT_OVERLAY_NETHER_ALPHA = 0.45f;
+	/** Lato delle tracce dell'Overworld nell'overlay (default di {@code overlayInset} nella config). */
+	public static final float DEFAULT_OVERLAY_INSET = 0.4f;
+
+	private static final List<DimKey> VANILLA = List.of(DimKey.OVERWORLD, DimKey.NETHER, DimKey.END);
+
+	private final Map<DimKey, MapView> dimensionViews = new HashMap<>();
+	private MapView overlay;
+	private float overlayNetherAlpha = DEFAULT_OVERLAY_NETHER_ALPHA;
+	private float overlayInset = DEFAULT_OVERLAY_INSET;
+
+	/**
+	 * La vista della dimensione {@code dim}: griglia, chunk di {@code dim}, checkpoint di {@code dim}, goal della
+	 * navigazione di {@code dim} (WP-16), giocatore; nel Nether anche le celle presunte delle trail (WP-27). Il percorso
+	 * elytra non si disegna sulla mappa (WP-51), solo nel mondo.
+	 */
+	public MapView viewFor(DimKey dim) {
+		return dimensionViews.computeIfAbsent(dim, d -> {
+			List<MapLayer> layers = new ArrayList<>(List.of(new GridLayer(), new ChunkLayer(d, ChunkLayerStyle.DEFAULT)));
+			if (d.isNether()) {
+				// celle presunte delle trail in coda (WP-27), sopra i chunk del Nether
+				layers.add(new TrailFillLayer(ChunkLayerStyle.DEFAULT.alpha(), 1));
+			}
+			layers.add(new CheckpointLayer(Set.of(d)));
+			layers.addAll(List.of(new NavLayer(Set.of(d)), new PlayerLayer()));
+			return new MapView(TeoeMapClient.MOD_ID + ":" + d.id(), dimName(d), d, List.copyOf(layers));
+		});
+	}
+
+	/**
+	 * L'overlay OW+Nether (SPEC §7.3), con i checkpoint e i goal della navigazione di entrambe le dimensioni.
+	 */
+	public MapView overlay() {
+		if (overlay == null) {
+			overlay = new MapView(OVERLAY_ID, Component.translatable("teoe_map.view.overlay"), DimKey.OVERWORLD, List.of(
+					new GridLayer(),
+					new ChunkLayer(DimKey.NETHER, new ChunkLayerStyle(overlayNetherAlpha, 1f, DimTransform.SCALE)),
+					new TrailFillLayer(overlayNetherAlpha, DimTransform.SCALE),
+					new ChunkLayer(DimKey.OVERWORLD, new ChunkLayerStyle(1f, overlayInset, 1)),
+					new CheckpointLayer(Set.of(DimKey.OVERWORLD, DimKey.NETHER)),
+					new NavLayer(Set.of(DimKey.OVERWORLD, DimKey.NETHER)),
+					new PlayerLayer()));
+		}
+		return overlay;
+	}
+
+	/**
+	 * Cambia l'aspetto dell'overlay (dalla config): l'overlay viene ricreato con lo stesso id, quindi la sua
+	 * camera resta. Chi tiene la vecchia istanza (es. la vista attuale di {@link MapController}) la deve sostituire.
+	 */
+	public void setOverlayStyle(float netherAlpha, float inset) {
+		new ChunkLayerStyle(netherAlpha, inset, 1); // valida
+		if (netherAlpha != overlayNetherAlpha || inset != overlayInset) {
+			overlayNetherAlpha = netherAlpha;
+			overlayInset = inset;
+			overlay = null;
+		}
+	}
+
+	/** La vista con cui aprire la mappa quando il giocatore è in {@code playerDim}. */
+	public MapView defaultFor(DimKey playerDim) {
+		return viewFor(playerDim);
+	}
+
+	/** Le viste tra cui cicla il tasto vista quando il giocatore è in {@code playerDim}. */
+	public List<MapView> cycle(DimKey playerDim) {
+		List<MapView> views = new ArrayList<>(5);
+		for (DimKey d : VANILLA) {
+			views.add(viewFor(d));
+		}
+		if (!VANILLA.contains(playerDim)) {
+			views.add(viewFor(playerDim));
+		}
+		views.add(overlay());
+		return views;
+	}
+
+	/** La vista dopo {@code current} in {@link #cycle}; la prima se {@code current} non c'è. */
+	public MapView next(MapView current, DimKey playerDim) {
+		List<MapView> views = cycle(playerDim);
+		int i = views.indexOf(current);
+		return views.get((i + 1) % views.size());
+	}
+
+	/** Nome tradotto di una dimensione vanilla, l'id per le altre. È anche il nome della sua vista. */
+	public static Component dimName(DimKey dim) {
+		if (VANILLA.contains(dim)) {
+			return Component.translatable("teoe_map.view." + dim.id().substring(dim.id().indexOf(':') + 1));
+		}
+		return Component.literal(dim.id());
+	}
+}

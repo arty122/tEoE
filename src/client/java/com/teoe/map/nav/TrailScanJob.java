@@ -1,0 +1,591 @@
+package com.teoe.map.nav;
+
+import com.teoe.map.TeoeMapClient;
+import com.teoe.map.action.MapMessages;
+import com.teoe.map.core.BlockXZ;
+import com.teoe.map.core.CellState;
+import com.teoe.map.core.ChunkRect;
+import com.teoe.map.core.TileKey;
+import com.teoe.map.nav.NavActions.TrailScanAction;
+import com.teoe.map.nav.plan.TrailAngle;
+import com.teoe.map.nav.plan.TrailGapFiller;
+import com.teoe.map.nav.plan.TrailGrid;
+import com.teoe.map.nav.plan.TrailLinePlanner;
+import com.teoe.map.nav.plan.TrailLoadedFilter;
+import com.teoe.map.storage.DimensionStore;
+import com.teoe.map.storage.IoExecutor;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+
+/**
+ * Una scansione delle trail del Nether (WP-19), dalla selezione al task in coda. Una sola alla volta: una seconda
+ * richiesta viene rifiutata con un errore in chat (WP-50: niente toast; errori e rifiuti in chat, avanzamento
+ * nell'action bar, {@link MapMessages}).
+ * <p>
+ * <b>Thread</b> (come {@code select.ScreenshotJob}): {@link #start} sul main thread prepara il lettore
+ * ({@link TrailGridReader}, con i chunk NEW se c'è l'esclusione del bordo); la lettura gira sul thread di IO <b>un tile per task</b> (ogni tile accoda il successivo
+ * in fondo alla coda, così i caricamenti della mappa non aspettano), con l'avanzamento nell'action bar. Poi, con
+ * {@code navTrailFill}, il riempimento dei buchi ({@link TrailGapFiller}, WP-27: oltre
+ * {@link TrailGapFiller#MAX_FILL_CELLS} chunk la richiesta si rifiuta in {@link #start}), l'esclusione del
+ * bordo ({@link TrailGrid#excludeNearNew}), la stima dell'angolo delle trail ({@link #estimateAngle}, WP-65) e il
+ * planner a linee ({@link TrailLinePlanner}, WP-23) girano su un thread
+ * suo ({@value #PLANNER_THREAD}) e il task {@code TRAIL_SCAN} si accoda sul main thread nella <b>coda Overworld</b>, che
+ * non parte da sola.
+ * <p>
+ * <b>Zone già caricate in Overworld</b> (WP-66, {@code navTrailSkipLoaded}): il planner si ferma ai
+ * tratti, i tile dell'Overworld attorno ai tratti si leggono sul thread di IO ({@link TrailLoadedReader}, un tile per
+ * task, con l'avanzamento nell'action bar) e su {@value #PLANNER_THREAD} si tagliano i tratti
+ * ({@link TrailLoadedFilter}) e si calcola l'ordine del resto. {@link #MAX_WAYPOINTS} vale dopo il taglio, prima
+ * {@link #MAX_CUT_GOALS}. Senza filtro tratti e ordine si fanno di seguito, con il limite di sempre.
+ * <p>
+ * <b>Dall'API pubblica</b> (WP-49, {@link #start(DimensionStore, IoExecutor, ChunkRect, int, List, int, BlockXZ,
+ * boolean, int, DimensionStore, CompletableFuture)} con un {@code result}): nessun messaggio; l'esito completa {@code result} (l'id
+ * dell'azione accodata, altrimenti un'eccezione con il messaggio che il menu avrebbe mostrato).
+ */
+final class TrailScanJob {
+	static final String PLANNER_THREAD = "teoe-map-nav-plan";
+	/**
+	 * Il limite dei goal di una scansione delle trail: la coda si salva su disco a ogni goal raggiunto, quindi un
+	 * percorso enorme (centinaia di migliaia di goal) renderebbe ogni salvataggio lento. Oltre, errore e niente in
+	 * coda.
+	 */
+	static final int MAX_WAYPOINTS = 20_000;
+	/**
+	 * Il limite dei goal prima del taglio delle zone già caricate (WP-66): un'area grande quasi tutta caricata non si
+	 * rifiuta per i goal che il taglio toglierà, ma i tratti stanno in memoria (17 byte a goal: 136 MB al massimo). Su
+	 * 20.000² chunk di trail sintetiche i goal sono 3,5–4,6 milioni (misure in GUIDE §18).
+	 */
+	static final int MAX_CUT_GOALS = 8_000_000;
+	/**
+	 * I tile dell'Overworld letti al massimo per il taglio (WP-66), 8 KB ciascuno in memoria: 133 MB. Una selezione di
+	 * 4.096² chunk del Nether, il massimo con il riempimento dei buchi, tocca al più 130² tile.
+	 */
+	static final int MAX_LOADED_TILES = 17_000;
+	/**
+	 * Le sorgenti al massimo della stima dell'angolo (WP-65): ognuna costa {@link TrailAngle#READS_PER_SOURCE} letture,
+	 * e sulle aree grandi basta un campione (misure in GUIDE §18).
+	 */
+	static final int MAX_ANGLE_SOURCES = 65_536;
+	private static final long PROGRESS_INTERVAL_NANOS = 250_000_000L;
+	private static final AtomicBoolean RUNNING = new AtomicBoolean();
+
+	private final IoExecutor io;
+	private final TrailGridReader reader;
+	private final int gapChunks;
+	private final BlockXZ start;
+	/** Il raggio della chiusura del riempimento dei buchi ({@code navTrailFillRadius}, WP-57). */
+	private final int fillRadius;
+	/** I dati dell'Overworld per il filtro delle zone già caricate (WP-66); {@code null} se è spento. */
+	private final @Nullable DimensionStore overworld;
+	/** Dall'API (WP-49): l'esito, senza messaggi; {@code null} dal menu. */
+	private final @Nullable CompletableFuture<UUID> result;
+	private long lastProgress;
+
+	private TrailScanJob(IoExecutor io, TrailGridReader reader, int gapChunks, BlockXZ start, int fillRadius,
+			@Nullable DimensionStore overworld, @Nullable CompletableFuture<UUID> result) {
+		this.io = io;
+		this.reader = reader;
+		this.gapChunks = gapChunks;
+		this.start = start;
+		this.fillRadius = fillRadius;
+		this.overworld = overworld;
+		this.result = result;
+	}
+
+	/**
+	 * Avvia la scansione (main thread).
+	 *
+	 * @param nether     i dati del Nether
+	 * @param io         il thread di IO
+	 * @param netherRect l'area in chunk del Nether
+	 * @param gapChunks  la distanza tra le righe in chunk dell'Overworld ({@code navRowGap})
+	 * @param states     gli stati delle trail ({@code navTrailStates})
+	 * @param edgeChunks l'esclusione del bordo in chunk del Nether ({@code navTrailEdgeExclusion}, 0 = nessuna)
+	 * @param start      la partenza del planner in blocchi dell'Overworld
+	 * @param fill       il riempimento dei buchi ({@code navTrailFill})
+	 * @param fillRadius il raggio della chiusura del riempimento ({@code navTrailFillRadius}, WP-57)
+	 */
+	static void start(DimensionStore nether, IoExecutor io, ChunkRect netherRect, int gapChunks,
+			List<CellState> states, int edgeChunks, BlockXZ start, boolean fill, int fillRadius) {
+		start(nether, io, netherRect, gapChunks, states, edgeChunks, start, fill, fillRadius, null, null);
+	}
+
+	/**
+	 * Come {@link #start(DimensionStore, IoExecutor, ChunkRect, int, List, int, BlockXZ, boolean, int)};
+	 * con {@code result} (API pubblica, WP-49) senza messaggi: una scansione già in corso completa {@code result} con
+	 * {@link IllegalStateException}, un'area troppo grande lancia {@link IllegalArgumentException}. Con
+	 * {@code overworld} (WP-66) il percorso salta le zone già caricate in Overworld, con il raggio di
+	 * {@link TrailLoadedFilter#radiusFor}.
+	 */
+	static void start(DimensionStore nether, IoExecutor io, ChunkRect netherRect, int gapChunks,
+			List<CellState> states, int edgeChunks, BlockXZ start, boolean fill, int fillRadius,
+			@Nullable DimensionStore overworld, @Nullable CompletableFuture<UUID> result) {
+		if (RUNNING.get()) {
+			reject(result, Component.translatable("teoe_map.nav.trails.busy"),
+					Component.translatable("teoe_map.nav.trails.busy.detail"));
+			return;
+		}
+		int level = TrailGridReader.levelFor(netherRect, gapChunks, edgeChunks);
+		if (fill && fillTooLarge(netherRect, level)) {
+			tooLarge(result, Component.translatable("teoe_map.nav.trails.fill_too_large"),
+					Component.translatable("teoe_map.nav.trails.fill_too_large.detail", netherRect.width(),
+							netherRect.height(), FILL_LIMIT_SIDE, FILL_LIMIT_SIDE));
+			return;
+		}
+		if (level < 0) {
+			tooLarge(result, Component.translatable("teoe_map.nav.trails.too_large"),
+					Component.translatable("teoe_map.nav.trails.too_large.detail", netherRect.width(),
+							netherRect.height(), gapChunks));
+			return;
+		}
+		TrailGridReader reader = new TrailGridReader(nether, netherRect, level, states, edgeChunks, fill);
+		RUNNING.set(true);
+		TeoeMapClient.LOGGER.info("Trail del Nether: area {} ({}×{} chunk), livello {}, {} tile da leggere, gap {}, "
+				+ "esclusione del bordo {} chunk ({} celle), riempimento dei buchi {}, zone già caricate {}", netherRect,
+				netherRect.width(), netherRect.height(), level, reader.tiles(), gapChunks, edgeChunks,
+				reader.edgeCells(), fill ? "sì (raggio " + fillRadius + " chunk)" : "no",
+				overworld != null ? "saltate (raggio " + TrailLoadedFilter.radiusFor(gapChunks) + " chunk)" : "no");
+		TrailScanJob job = new TrailScanJob(io, reader, gapChunks, start, fillRadius, overworld, result);
+		job.progressMessage(Component.translatable("teoe_map.nav.trails.progress", 0), job.sizeMessage());
+		job.scheduleNext();
+	}
+
+	/** Un rifiuto: dal menu un errore in chat, dall'API {@code result} completato con {@link IllegalStateException}. */
+	private static void reject(@Nullable CompletableFuture<UUID> result, Component title, @Nullable Component detail) {
+		if (result == null) {
+			MapMessages.error(MapMessages.withDetail(title, detail));
+		} else {
+			result.completeExceptionally(new IllegalStateException(message(title, detail)));
+		}
+	}
+
+	/** Un'area troppo grande: dal menu un errore in chat, dall'API {@link IllegalArgumentException}. */
+	private static void tooLarge(@Nullable CompletableFuture<UUID> result, Component title, Component detail) {
+		if (result == null) {
+			MapMessages.error(MapMessages.withDetail(title, detail));
+		} else {
+			throw new IllegalArgumentException(message(title, detail));
+		}
+	}
+
+	private static String message(Component title, @Nullable Component detail) {
+		return detail == null ? title.getString() : title.getString() + ": " + detail.getString();
+	}
+
+	/** L'avanzamento nell'action bar, solo dal menu. */
+	private void progressMessage(Component title, @Nullable Component detail) {
+		if (result == null) {
+			MapMessages.info(MapMessages.withDetail(title, detail));
+		}
+	}
+
+	static boolean isRunning() {
+		return RUNNING.get();
+	}
+
+	/** Il lato del quadrato di {@link TrailGapFiller#MAX_FILL_CELLS} celle, per il messaggio del limite. */
+	static final int FILL_LIMIT_SIDE = (int) Math.sqrt((double) TrailGapFiller.MAX_FILL_CELLS);
+
+	/**
+	 * {@code true} se con il riempimento dei buchi (WP-27) la selezione va rifiutata: più di
+	 * {@link TrailGapFiller#MAX_FILL_CELLS} chunk del Nether, oppure (selezioni lunghe e sottili) una griglia che non sta
+	 * al livello 0, l'unico del riempimento.
+	 */
+	static boolean fillTooLarge(ChunkRect netherRect, int level) {
+		return (long) netherRect.width() * netherRect.height() > TrailGapFiller.MAX_FILL_CELLS || level != 0;
+	}
+
+	/**
+	 * L'esito di una scansione fuori dal main thread: il piano e, con il riempimento dei buchi, le celle presunte.
+	 *
+	 * @param plan il piano
+	 * @param fill le celle presunte; {@code null} senza {@code navTrailFill}
+	 * @param cut  il taglio delle zone già caricate; {@code null} se non c'è stato (WP-66)
+	 */
+	record Scan(TrailLinePlanner.Plan plan, TrailGapFiller.@Nullable Result fill, @Nullable Cut cut) {
+	}
+
+	/**
+	 * Il taglio delle zone già caricate (WP-66), per il log.
+	 *
+	 * @param radius         il raggio in chunk dell'Overworld
+	 * @param tiles          i tile dell'Overworld letti
+	 * @param segmentsBefore i tratti prima del taglio
+	 * @param segmentsAfter  i tratti dopo
+	 * @param goalsBefore    i goal prima del taglio
+	 * @param goalsAfter     i goal dopo
+	 * @param removedBlocks  la lunghezza tolta alle coppie in blocchi (0 con troppi goal)
+	 * @param readNanos      il tempo della lettura dei tile
+	 * @param cutNanos       il tempo del taglio
+	 */
+	record Cut(int radius, int tiles, long segmentsBefore, long segmentsAfter, long goalsBefore, long goalsAfter,
+			double removedBlocks, long readNanos, long cutNanos) {
+		/** {@code true} se c'erano tratti e il taglio li ha tolti tutti. */
+		boolean allLoaded() {
+			return segmentsBefore > 0 && segmentsAfter == 0;
+		}
+	}
+
+	private Component sizeMessage() {
+		ChunkRect r = reader.rect();
+		if (reader.level() == 0) {
+			return Component.translatable("teoe_map.nav.trails.size", r.width(), r.height());
+		}
+		int cell = 1 << reader.level();
+		return Component.translatable("teoe_map.nav.trails.size.reduced", r.width(), r.height(), reader.level(), cell,
+				cell);
+	}
+
+	private void scheduleNext() {
+		io.run(this::step).whenComplete((v, e) -> {
+			if (e != null) {
+				fail(e); // executor chiuso (uscita dal gioco)
+			}
+		});
+	}
+
+	/** Un tile, sul thread di IO; poi accoda il successivo oppure avvia il planner. */
+	private void step() {
+		try {
+			if (!reader.done()) {
+				reader.readNext();
+			}
+			if (!reader.done()) {
+				progress();
+				scheduleNext();
+				return;
+			}
+			onMain(() -> progressMessage(Component.translatable("teoe_map.nav.trails.planning"), sizeMessage()));
+			onPlanner(this::stretches);
+		} catch (Throwable e) {
+			fail(e);
+		}
+	}
+
+	/** Esegue {@code work} su un thread {@value #PLANNER_THREAD}. */
+	private void onPlanner(Runnable work) {
+		Thread t = new Thread(() -> {
+			try {
+				work.run();
+			} catch (Throwable e) {
+				fail(e);
+			}
+		}, PLANNER_THREAD);
+		t.setDaemon(true);
+		t.start();
+	}
+
+	/**
+	 * Su {@value #PLANNER_THREAD}, finita la lettura del Nether: i tratti. Senza filtro, o senza nulla da tagliare, anche
+	 * l'ordine; altrimenti avvia la lettura dell'Overworld.
+	 */
+	private void stretches() {
+		TrailGrid grid = reader.grid();
+		TrailGapFiller.Result fill = fill(grid, reader.fillCells(), fillRadius);
+		TrailLinePlanner.Stretches stretches = stretches(grid, reader.edgeCells(), gapChunks,
+				overworld != null ? MAX_CUT_GOALS : MAX_WAYPOINTS);
+		if (overworld == null || stretches.isEmpty() || stretches.tooMany()) {
+			Scan scan = new Scan(order(stretches, start), fill, null);
+			onMain(() -> done(scan));
+			return;
+		}
+		List<TileKey> tiles = TrailLoadedFilter.tiles(stretches, TrailLoadedFilter.radiusFor(gapChunks), overworld::hasTile);
+		if (tiles.size() > MAX_LOADED_TILES) {
+			onMain(() -> {
+				RUNNING.set(false);
+				reject(result, Component.translatable("teoe_map.nav.trails.loaded_too_large"),
+						Component.translatable("teoe_map.nav.trails.loaded_too_large.detail", tiles.size(),
+								MAX_LOADED_TILES));
+			});
+			return;
+		}
+		TrailLoadedReader loaded = new TrailLoadedReader(overworld, tiles);
+		TeoeMapClient.LOGGER.info("Trail del Nether: {} tratti, {} tile dell'Overworld da leggere", stretches.segments(),
+				loaded.tiles());
+		onMain(() -> progressMessage(Component.translatable("teoe_map.nav.trails.progress_loaded", 0), sizeMessage()));
+		scheduleLoaded(loaded, stretches, fill, System.nanoTime());
+	}
+
+	private void scheduleLoaded(TrailLoadedReader loaded, TrailLinePlanner.Stretches stretches,
+			TrailGapFiller.@Nullable Result fill, long readStart) {
+		io.run(() -> stepLoaded(loaded, stretches, fill, readStart)).whenComplete((v, e) -> {
+			if (e != null) {
+				fail(e); // executor chiuso (uscita dal gioco)
+			}
+		});
+	}
+
+	/** Un tile dell'Overworld, sul thread di IO; poi accoda il successivo oppure avvia il taglio. */
+	private void stepLoaded(TrailLoadedReader loaded, TrailLinePlanner.Stretches stretches,
+			TrailGapFiller.@Nullable Result fill, long readStart) {
+		try {
+			if (!loaded.done()) {
+				loaded.readNext();
+			}
+			if (!loaded.done()) {
+				progress("teoe_map.nav.trails.progress_loaded", loaded.read(), loaded.tiles());
+				scheduleLoaded(loaded, stretches, fill, readStart);
+				return;
+			}
+			long readNanos = System.nanoTime() - readStart;
+			onMain(() -> progressMessage(Component.translatable("teoe_map.nav.trails.planning"), sizeMessage()));
+			onPlanner(() -> {
+				Scan scan = cut(stretches, loaded.chunks(), gapChunks, start, fill, loaded.tiles(), readNanos);
+				onMain(() -> done(scan));
+			});
+		} catch (Throwable e) {
+			fail(e);
+		}
+	}
+
+	/**
+	 * Fuori dal main thread: prima l'esclusione del bordo ({@link TrailGrid#excludeNearNew}, {@code edgeCells} passi;
+	 * niente con 0), poi la stima dell'angolo sulla griglia finale ({@link #estimateAngle}; senza stima le linee sono
+	 * orizzontali) e il planner a linee ({@link TrailLinePlanner}, WP-23), che con più di {@link #MAX_WAYPOINTS} goal
+	 * rinuncia prima dell'ordinamento; angolo, continuità, linee e tempi vanno nel log (WP-30, WP-65).
+	 */
+	static TrailLinePlanner.Plan plan(TrailGrid grid, int edgeCells, int gapChunks, BlockXZ start) {
+		return order(stretches(grid, edgeCells, gapChunks, MAX_WAYPOINTS), start);
+	}
+
+	/** L'esclusione del bordo, la stima dell'angolo e i tratti del planner a linee, con al più {@code maxGoals} goal. */
+	static TrailLinePlanner.Stretches stretches(TrailGrid grid, int edgeCells, int gapChunks, int maxGoals) {
+		exclude(grid, edgeCells);
+		long t0 = System.nanoTime();
+		TrailGapFiller.Angle angle = estimateAngle(grid);
+		long t1 = System.nanoTime();
+		int degrees = angle != null ? angle.degrees() : TrailLinePlanner.HORIZONTAL;
+		TrailLinePlanner.Stretches stretches = TrailLinePlanner.stretches(grid, gapChunks, maxGoals, degrees);
+		TeoeMapClient.LOGGER.info("Trail del Nether: {}", angleSummary(angle, stretches.lines()));
+		TeoeMapClient.LOGGER.info("Trail del Nether: stima dell'angolo in {} ms, linee e tratti in {} ms",
+				(t1 - t0) / 1_000_000, (System.nanoTime() - t1) / 1_000_000);
+		return stretches;
+	}
+
+	/** L'ordine dei tratti {@code stretches}: il piano, con il tempo nel log. */
+	static TrailLinePlanner.Plan order(TrailLinePlanner.Stretches stretches, BlockXZ start) {
+		long t0 = System.nanoTime();
+		TrailLinePlanner.Plan plan = TrailLinePlanner.order(stretches, start);
+		TeoeMapClient.LOGGER.info("Trail del Nether: ordine e miglioramento in {} ms", (System.nanoTime() - t0) / 1_000_000);
+		return plan;
+	}
+
+	/**
+	 * Fuori dal main thread (WP-66): taglia {@code before} sui chunk caricati {@code chunks}, con {@link #MAX_WAYPOINTS}
+	 * che vale da qui in poi, e mette in ordine il resto; tratti e goal prima e dopo, km tolti, tile letti e tempi vanno
+	 * nel log.
+	 *
+	 * @param tiles     i tile dell'Overworld letti
+	 * @param readNanos il tempo della lettura
+	 */
+	static Scan cut(TrailLinePlanner.Stretches before, TrailLoadedFilter.Chunks chunks, int gapChunks, BlockXZ start,
+			TrailGapFiller.@Nullable Result fill, int tiles, long readNanos) {
+		int radius = TrailLoadedFilter.radiusFor(gapChunks);
+		long t0 = System.nanoTime();
+		TrailLinePlanner.Stretches after = TrailLoadedFilter.cut(before, chunks, radius, gapChunks, MAX_WAYPOINTS);
+		long cutNanos = System.nanoTime() - t0;
+		double removed = after.tooMany() ? 0 : before.length() - after.length();
+		Cut cut = new Cut(radius, tiles, before.segments(), after.segments(), before.goals(), after.goals(), removed,
+				readNanos, cutNanos);
+		TeoeMapClient.LOGGER.info("Trail del Nether: {}", cutSummary(cut));
+		return new Scan(order(after, start), fill, cut);
+	}
+
+	/**
+	 * L'angolo delle trail di {@code grid}, una stima per selezione (WP-65): {@link TrailAngle#estimate} con sorgenti un
+	 * campione dei bersagli ({@link #MAX_ANGLE_SOURCES}); un bersaglio è trail, una cella NEW è nota, il resto non conta.
+	 * Va chiamato sulla griglia finale, dopo riempimento ed esclusione.
+	 *
+	 * @return l'angolo; {@code null} se a nessun angolo c'è una coppia di celle note
+	 */
+	static TrailGapFiller.@Nullable Angle estimateAngle(TrailGrid grid) {
+		TrailGrid.Sample sample = grid.sampleTargets(MAX_ANGLE_SOURCES);
+		return TrailAngle.estimate(sample.xs(), sample.zs(), sample.count(), grid::angleClass);
+	}
+
+	/**
+	 * Fuori dal main thread, con il riempimento dei buchi (WP-27): prima il riempimento di {@code fillCells} con il
+	 * raggio {@code fillRadius} ({@link TrailGapFiller}, WP-57; le OLD presunte diventano bersagli, le NEW presunte
+	 * celle NEW con {@link TrailGrid#addFilled}), poi l'esclusione del bordo e il planner come
+	 * {@link #plan(TrailGrid, int, int, BlockXZ)}. Senza {@code fillCells} è quello.
+	 */
+	static Scan plan(TrailGrid grid, TrailGapFiller.@Nullable Cells fillCells, int fillRadius, int edgeCells,
+			int gapChunks, BlockXZ start) {
+		TrailGapFiller.Result fill = fill(grid, fillCells, fillRadius);
+		return new Scan(plan(grid, edgeCells, gapChunks, start), fill, null);
+	}
+
+	/** Il riempimento dei buchi di {@code grid} (WP-27); {@code null} senza {@code fillCells}. */
+	private static TrailGapFiller.@Nullable Result fill(TrailGrid grid, TrailGapFiller.@Nullable Cells fillCells,
+			int fillRadius) {
+		if (fillCells == null) {
+			return null;
+		}
+		TrailGapFiller.Result fill = TrailGapFiller.fill(fillCells, fillRadius);
+		grid.addFilled(fill);
+		TeoeMapClient.LOGGER.info("Trail del Nether: {}", fillSummary(fill));
+		return fill;
+	}
+
+	/**
+	 * La riga del log del piano; con i waypoint riporta anche l'ordine (WP-30): lunghezza del nearest-neighbour, lunghezza
+	 * finale e guadagno.
+	 */
+	static String summary(TrailLinePlanner.Plan p) {
+		String order = p.waypoints().isEmpty() ? ""
+				: String.format(Locale.ROOT, ", ordine: nearest-neighbour %.1f km, finale %.1f km (-%.1f%%)",
+						p.baselineLength() / 1000, p.length() / 1000, p.gainPercent());
+		return String.format(Locale.ROOT, "%d linee, %d tratti, %d goal%s%s", p.lines(), p.segments(), p.goals(),
+				p.tooMany() ? " (troppi, non ordinati)" : "", order);
+	}
+
+	/** La riga del log dell'angolo (WP-65): angolo stimato, continuità e linee, oppure il ripiego sulle orizzontali. */
+	static String angleSummary(TrailGapFiller.@Nullable Angle angle, int lines) {
+		if (angle == null) {
+			return String.format(Locale.ROOT, "nessuna stima dell'angolo della trail, %d linee orizzontali (%d°)", lines,
+					TrailLinePlanner.HORIZONTAL);
+		}
+		return String.format(Locale.ROOT, "angolo della trail %d° (continuità %.3f su %d coppie note), %d linee "
+				+ "perpendicolari", angle.degrees(), angle.continuity(), angle.pairs(), lines);
+	}
+
+	/** La riga del log del taglio (WP-66): raggio, tile letti, tratti e goal prima e dopo, km tolti, tempi. */
+	static String cutSummary(Cut c) {
+		return String.format(Locale.ROOT, "zone già caricate in Overworld (raggio %d chunk): %d tile letti in %d ms, "
+						+ "tratti da %d a %d, goal da %d a %d (-%d), -%.1f km, taglio in %d ms", c.radius(), c.tiles(),
+				c.readNanos() / 1_000_000, c.segmentsBefore(), c.segmentsAfter(), c.goalsBefore(), c.goalsAfter(),
+				c.goalsBefore() - c.goalsAfter(), c.removedBlocks() / 1000, c.cutNanos() / 1_000_000);
+	}
+
+	/** La riga del log del riempimento: angolo stimato e continuità, area, celle presunte, tempo. */
+	static String fillSummary(TrailGapFiller.Result fill) {
+		TrailGapFiller.Angle a = fill.angle();
+		if (a == null) {
+			return "riempimento dei buchi: nessuna coppia di celle note per stimare l'angolo, niente riempimento";
+		}
+		return String.format(Locale.ROOT, "riempimento dei buchi, angolo %d° (continuità %.3f su %d coppie note), "
+						+ "area da coprire %d celle, %d OLD presunte, %d NEW presunte, %d ms", a.degrees(),
+				a.continuity(), a.pairs(), fill.area(), fill.oldCount(), fill.newCount(), fill.nanos() / 1_000_000);
+	}
+
+	private static void exclude(TrailGrid grid, int edgeCells) {
+		if (edgeCells > 0) {
+			long before = grid.count();
+			long removed = grid.excludeNearNew(edgeCells);
+			TeoeMapClient.LOGGER.info("Trail del Nether: esclusione del bordo ({} passi), {} celle bersaglio su {} tolte",
+					edgeCells, removed, before);
+		}
+	}
+
+	private void progress() {
+		progress("teoe_map.nav.trails.progress", reader.read(), reader.tiles());
+	}
+
+	private void progress(String key, int read, int tiles) {
+		long now = System.nanoTime();
+		if (now - lastProgress < PROGRESS_INTERVAL_NANOS) {
+			return;
+		}
+		lastProgress = now;
+		int percent = (int) (100L * read / Math.max(1, tiles));
+		Component size = sizeMessage();
+		onMain(() -> {
+			if (RUNNING.get()) {
+				progressMessage(Component.translatable(key, percent), size);
+			}
+		});
+	}
+
+	/**
+	 * Sul main thread: accoda il percorso nella coda Overworld, oppure spiega perché no; con il riempimento dei buchi
+	 * registra le celle presunte per il layer, legate al task accodato.
+	 */
+	private void done(Scan scan) {
+		RUNNING.set(false);
+		TrailLinePlanner.Plan plan = scan.plan();
+		TeoeMapClient.LOGGER.info("Trail del Nether: {}", summary(plan));
+		Component error = result(scan, Navigation.queues(), reader.rect(), q -> {
+			if (result == null) {
+				NavActions.confirm(q);
+			}
+			register(Navigation.trailFills(), q.task(), reader.rect(), scan.fill());
+			if (result != null) {
+				result.complete(q.task().id());
+			}
+		});
+		if (error != null) {
+			reject(result, error, null);
+		}
+	}
+
+	/** Registra le celle presunte di {@code fill} per il task {@code task} (niente senza riempimento o celle presunte). */
+	static void register(TrailFillOverlays fills, NavTask task, ChunkRect netherRect,
+			TrailGapFiller.@Nullable Result fill) {
+		if (fill != null && !fill.isEmpty()) {
+			fills.put(task.id(), new TrailFillOverlays.Fill(netherRect, fill));
+		}
+	}
+
+	/**
+	 * L'esito di una scansione, senza Minecraft (per i test): con tutti i tratti tagliati dal filtro delle zone già
+	 * caricate (WP-66) il messaggio {@code all_loaded} e niente in coda; altrimenti quello del piano.
+	 */
+	static @Nullable Component result(Scan scan, @Nullable NavQueues queues, ChunkRect netherRect,
+			Consumer<NavActions.Queued> queued) {
+		if (scan.cut() != null && scan.cut().allLoaded()) {
+			return Component.translatable("teoe_map.nav.trails.all_loaded");
+		}
+		return result(scan.plan(), queues, netherRect, queued);
+	}
+
+	/**
+	 * L'esito di un piano, senza Minecraft (per i test): nessuna trail, percorso oltre {@link #MAX_WAYPOINTS} goal o
+	 * nessuna sessione → il messaggio d'errore e niente in coda; altrimenti accoda nella coda Overworld di
+	 * {@code queues}, passa l'azione a {@code queued} e restituisce {@code null}.
+	 */
+	static @Nullable Component result(TrailLinePlanner.Plan plan, @Nullable NavQueues queues, ChunkRect netherRect,
+			Consumer<NavActions.Queued> queued) {
+		if (plan.isEmpty()) {
+			return Component.translatable("teoe_map.nav.trails.none");
+		}
+		if (plan.goals() > MAX_WAYPOINTS || plan.waypoints().size() > MAX_WAYPOINTS) {
+			return Component.translatable("teoe_map.nav.trails.too_many", plan.goals(), MAX_WAYPOINTS);
+		}
+		if (queues == null) {
+			return Component.translatable("teoe_map.nav.no_session");
+		}
+		queued.accept(TrailScanAction.enqueue(queues, netherRect, plan));
+		return null;
+	}
+
+	private void fail(Throwable e) {
+		RUNNING.set(false);
+		TeoeMapClient.LOGGER.error("Trail del Nether: scansione non riuscita", e);
+		Throwable cause = e instanceof CompletionException && e.getCause() != null ? e.getCause() : e;
+		String message = cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName();
+		if (result != null) {
+			result.completeExceptionally(cause);
+			return;
+		}
+		onMain(() -> MapMessages.error(MapMessages.withDetail(Component.translatable("teoe_map.nav.trails.failed"),
+				Component.literal(message))));
+	}
+
+	private static void onMain(Runnable r) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc != null) {
+			mc.execute(r);
+		}
+	}
+}

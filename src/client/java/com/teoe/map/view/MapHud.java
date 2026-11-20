@@ -1,0 +1,306 @@
+package com.teoe.map.view;
+
+import com.teoe.map.TeoeMapClient;
+import com.teoe.map.action.MapMessages;
+import com.teoe.map.compat.Client;
+import com.teoe.map.compat.GuiCanvas;
+import com.teoe.map.config.TeoeMapConfig;
+import com.teoe.map.core.ChunkRect;
+import com.teoe.map.core.CoordText;
+import com.teoe.map.core.DimKey;
+import com.teoe.map.core.DimTransform;
+import com.teoe.map.nav.NavLayer;
+import com.teoe.map.nav.NavQueues;
+import com.teoe.map.nav.Navigation;
+import com.teoe.map.nav.TrailFillLayer;
+import com.teoe.map.render.ChunkLayer;
+import com.teoe.map.render.GridLayer;
+import com.teoe.map.render.LayerRenderContext;
+import com.teoe.map.render.MapLayer;
+import com.teoe.map.render.MapTheme;
+import com.teoe.map.render.TileTextureCache;
+import com.teoe.map.select.AreaSelection;
+import com.teoe.map.session.MapSession;
+
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+
+import org.jetbrains.annotations.Nullable;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Disegno della mappa aperta (SPEC §7.4), come elemento dell'HUD di Fabric sotto action bar, titoli e chat (WP-50:
+ * prima era subito sotto la chat; così le conferme dell'action bar si vedono anche a mappa aperta): sfondo
+ * semitrasparente (opacità dalla config), layer della vista (sopra i chunk la cella sotto il cursore, WP-24:
+ * {@link HoverHighlight}), rettangolo della selezione (in corso, o tenuta mentre il menu dell'area è aperto), barra
+ * informativa in basso (WP-69: solo il blocco sotto il cursore, col nome della dimensione, e il livello LOD,
+ * {@code Nether: 1234,-567   L1}; nell'overlay anche il blocco Nether, {@code Overworld: x,z   Nether: x/8,z/8   L1};
+ * con <i>Nascondi coordinate</i> {@code ???} al posto delle coordinate, WP-50; a destra il nome della vista; niente
+ * chunk né stato della cella, quindi la barra non legge mai lo storage), sopra la barra lo stato delle code di
+ * navigazione della vista (WP-20), il blocco dei controlli e, sopra tutto, il {@link MapPopup} se è aperto. Colori e
+ * pannelli dal tema ({@link MapTheme}, WP-70).
+ * <p>
+ * <b>Blocco dei controlli (WP-68):</b> il lucchetto della camera (WP-62, {@link MapCameraLock}) con a destra il
+ * bottone delle viste ({@link MapViewButton}), a destra di questo quello di pausa e ripresa della navigazione
+ * ({@link MapNavButton}, WP-72, stato da {@code NavQueues.isRunning}) e sotto la legenda ({@link MapLegend}), nella posizione della minimappa
+ * ({@code minimapPosition}, letta a ogni frame: un cambio vale subito). Il layout ({@link MapControlsLayout}) si calcola
+ * a ogni frame, dopo la misura della legenda, e resta in {@link #controls()} per i click del frame dopo; senza mappa
+ * disegnata (chiusa, senza sessione) non c'è. Le posizioni in basso stanno sopra la barra e la riga di stato delle code,
+ * riservata anche se vuota. I tooltip dei bottoni si disegnano dopo tutti i bottoni.
+ * <p>
+ * A ogni frame: viewport della camera, spostamento animato verso il giocatore (WP-70) o centro sul giocatore col blocco
+ * (WP-62), pan del trascinamento o scivolata (WP-70),
+ * {@link TileTextureCache#tickUploads()} prima di
+ * disegnare, scelta del livello. Il livello è quello di SPEC §7.1, alzato se i tile visibili supererebbero i 3/4 del
+ * budget delle texture (schermi molto grandi): così la cache non espelle tile ancora visibili.
+ */
+final class MapHud {
+	private static final int TEXT = MapTheme.TEXT;
+	private static final int BAR_HEIGHT = 12;
+	private static final int NAV_STATUS_TEXT = 0xFFCDD5E0;
+
+	private final MapController controller;
+	private final MapPerfLog perf = new MapPerfLog();
+	private final Set<String> failedLayers = new HashSet<>();
+	private @Nullable MapControlsLayout controls;
+
+	MapHud(MapController controller) {
+		this.controller = controller;
+	}
+
+	/** Tempi dell'ultimo frame con la mappa aperta, per l'overlay di debug del WP12 (solo render thread). */
+	long lastFrameNanos;
+	long lastLayersNanos;
+	int lastLevel = -1;
+
+	MapPerfLog perf() {
+		return perf;
+	}
+
+	/**
+	 * Il blocco dei controlli dell'ultimo frame disegnato con la mappa aperta (WP-68), per i click; {@code null} prima
+	 * del primo frame e con la mappa chiusa.
+	 */
+	@Nullable MapControlsLayout controls() {
+		return controls;
+	}
+
+	void render(GuiCanvas g, DeltaTracker delta) {
+		controls = null;
+		if (!controller.isOpen()) {
+			return;
+		}
+		long t0 = System.nanoTime();
+		renderOpen(g);
+		lastFrameNanos = System.nanoTime() - t0;
+	}
+
+	private void renderOpen(GuiCanvas g) {
+		Minecraft mc = Minecraft.getInstance();
+		if (Client.screen() != null) {
+			controller.close(false);
+			return;
+		}
+		int w = g.guiWidth();
+		int h = g.guiHeight();
+		g.fill(0, 0, w, h, TeoeMapConfig.get().backgroundArgb());
+		MapSession session = MapSession.current().orElse(null);
+		MapView view = controller.currentView();
+		if (session == null || view == null) {
+			g.drawCenteredString(mc.font, "tEoE Map: nessuna sessione", w / 2, h / 2, TEXT);
+			return;
+		}
+
+		Camera cam = controller.camera();
+		cam.setViewport(w, h, mc.getWindow().getGuiScale());
+		MapInputController input = controller.input();
+		double mx = MapInputHooks.guiX(mc);
+		double my = MapInputHooks.guiY(mc);
+		controller.updateCamera(cam, view); // spostamento animato (WP-70) o blocco sul giocatore (WP-62)
+		input.onFrame(mx, my);
+
+		TileTextureCache cache = controller.cache();
+		cache.tickUploads();
+		int level = cam.levelWithin(cache.stats().textureBudget() * 3 / 4);
+
+		MapPopup popup = controller.popup();
+		boolean popupOpen = popup != null && popup.isOpen();
+		// Cella sotto il cursore (WP-24): sopra l'ultimo layer dei chunk, sotto marker, giocatore, selezione e HUD.
+		HoverHighlight.Cell hover = HoverHighlight.compute(input.isSelecting(), popupOpen, cam, view,
+				session.activeDim(), mx, my);
+		int hoverAfter = hover == null ? -2 : lastChunkLayerIndex(view);
+		if (hoverAfter == -1) {
+			HoverHighlight.render(g, hover);
+		}
+
+		long started = System.nanoTime();
+		LayerRenderContext ctx = new LayerRenderContext(cam, w, h, level, view, session, cache);
+		List<MapLayer> layers = view.layers();
+		for (int i = 0; i < layers.size(); i++) {
+			MapLayer layer = layers.get(i);
+			if (layer.isEnabled()) {
+				try {
+					layer.render(g, ctx);
+				} catch (RuntimeException e) {
+					if (failedLayers.add(layer.id())) {
+						TeoeMapClient.LOGGER.error("Errore nel layer {} (i successivi non vengono loggati)", layer.id(), e);
+					}
+				}
+			}
+			if (i == hoverAfter) {
+				HoverHighlight.render(g, hover);
+			}
+		}
+
+		lastLayersNanos = System.nanoTime() - started;
+		lastLevel = level;
+		perf.frame(lastLayersNanos, level);
+
+		// Selezione: quella in corso oppure quella tenuta mentre il menu dell'area è aperto (WP10).
+		ChunkRect sel = input.selectionChunkRect();
+		if (sel == null) {
+			sel = AreaSelection.visible(view, popupOpen);
+		}
+		if (sel != null) {
+			AreaSelection.render(g, mc.font, cam, sel, w, h);
+		}
+
+		drawInfoBar(g, mc.font, cam, view, level, mx, my, w, h);
+		drawNavStatus(g, mc.font, view, h);
+		drawControls(g, mc.font, view, session.activeDim(), cache, !popupOpen && !input.isSelecting(), mx, my, w, h);
+
+		if (popupOpen) {
+			popup.render(g, mc.font, w, h, mx, my);
+		}
+	}
+
+	/**
+	 * Il blocco dei controlli (WP-68): legenda, lucchetto, bottone delle viste, bottone della navigazione (WP-72) e, con il cursore sopra un bottone (e
+	 * {@code tooltips}: niente popup né selezione), il suo tooltip. Tiene il layout per i click.
+	 */
+	private void drawControls(GuiCanvas g, Font font, MapView view, DimKey playerDim, TileTextureCache cache,
+			boolean tooltips, double mx, double my, int w, int h) {
+		MapLegend.Measure legend = MapLegend.measure(font, view);
+		MapControlsLayout layout = MapControlsLayout.compute(TeoeMapConfig.get().minimapPosition, legend.width(),
+				legend.height(), w, h, 2 * BAR_HEIGHT);
+		controls = layout;
+		MapLegend.render(g, font, legend, cache.palette(), layout.legend().x(), layout.legend().y());
+		boolean locked = controller.isCameraLocked();
+		boolean onLock = tooltips && layout.lock().contains(mx, my);
+		boolean onView = tooltips && layout.viewBtn().contains(mx, my);
+		NavQueues queues = Navigation.queues();
+		boolean running = queues != null && queues.isRunning();
+		boolean onNav = tooltips && layout.navBtn().contains(mx, my);
+		MapCameraLock.render(g, layout.lock(), locked, onLock);
+		MapViewButton.render(g, font, layout.viewBtn(), view, onView);
+		MapNavButton.render(g, layout.navBtn(), running, onNav);
+		if (onLock) {
+			MapCameraLock.renderTooltip(g, font, locked, mx, my, w, h);
+		} else if (onView) {
+			MapViewButton.renderTooltip(g, font, controller.views().next(view, playerDim), mx, my, w, h);
+		} else if (onNav) {
+			MapNavButton.renderTooltip(g, font, running, mx, my, w, h);
+		}
+	}
+
+	/**
+	 * L'indice dell'ultimo {@link ChunkLayer} (o {@link TrailFillLayer}, WP-27) della vista, o della griglia se non ce
+	 * ne sono; -1 se nessuno dei due.
+	 */
+	private static int lastChunkLayerIndex(MapView view) {
+		List<MapLayer> layers = view.layers();
+		int grid = -1;
+		for (int i = layers.size() - 1; i >= 0; i--) {
+			if (layers.get(i) instanceof ChunkLayer || layers.get(i) instanceof TrailFillLayer) {
+				return i;
+			}
+			if (grid < 0 && layers.get(i) instanceof GridLayer) {
+				grid = i;
+			}
+		}
+		return grid;
+	}
+
+	private static void drawInfoBar(GuiCanvas g, Font font, Camera cam, MapView view, int level, double mx, double my,
+			int w, int h) {
+		int bx = (int) Math.floor(cam.screenToChunkX(mx) * 16);
+		int bz = (int) Math.floor(cam.screenToChunkZ(my) * 16);
+		boolean hidden = MapMessages.coordsHidden();
+		String left;
+		if (view.spaceDim().equals(DimKey.OVERWORLD) && view.shows(DimKey.NETHER)) {
+			left = overlayInfoText(ViewManager.dimName(DimKey.OVERWORLD).getString(),
+					ViewManager.dimName(DimKey.NETHER).getString(), bx, bz, level, hidden);
+		} else {
+			left = infoText(view.name().getString(), bx, bz, level, hidden);
+		}
+		String right = view.name().getString();
+		int y = h - BAR_HEIGHT;
+		// WP-70: fondo del tema con la linea del bordo in alto, nome della vista d'accento
+		g.fill(0, y + 1, w, h, MapTheme.PANEL);
+		g.fill(0, y, w, y + 1, MapTheme.BORDER);
+		g.drawString(font, left, 4, y + 2, TEXT, false);
+		int rightX = w - font.width(right) - 4;
+		if (rightX > 4 + font.width(left) + 8) { // il nome della vista c'è anche nella legenda
+			g.drawString(font, right, rightX, y + 2, MapTheme.ACCENT, false);
+		}
+	}
+
+	/**
+	 * Un gruppo di coordinate della barra informativa (WP-69): {@code name} e il blocco, "Nether: 1234,-567" (virgola
+	 * senza spazio); con {@code hidden} (<i>Nascondi coordinate</i>, WP-50) "Nether: ???,???".
+	 */
+	static String coordsText(String name, int x, int z, boolean hidden) {
+		return name + ": " + CoordText.of(x, hidden) + "," + CoordText.of(z, hidden);
+	}
+
+	/**
+	 * Il testo a sinistra della barra in una vista singola (WP-69): il blocco {@code (x, z)} sotto il cursore e il
+	 * livello, "Nether: 1234,-567   L1".
+	 *
+	 * @param name il nome della vista, già tradotto ({@code Overworld}, {@code Nether}, {@code End}, l'id di una
+	 *             dimensione custom)
+	 */
+	static String infoText(String name, int x, int z, int level, boolean hidden) {
+		return coordsText(name, x, z, hidden) + "   L" + level;
+	}
+
+	/**
+	 * Il testo a sinistra della barra nell'overlay (WP-69): il blocco Overworld {@code (x, z)} sotto il cursore, il blocco
+	 * Nether corrispondente ({@code floorDiv(x, 8)}, {@code floorDiv(z, 8)}, {@link DimTransform}) e il livello,
+	 * "Overworld: 1234,-567   Nether: 154,-71   L1".
+	 *
+	 * @param owName     il nome dell'Overworld, già tradotto
+	 * @param netherName il nome del Nether, già tradotto
+	 */
+	static String overlayInfoText(String owName, String netherName, int x, int z, int level, boolean hidden) {
+		return coordsText(owName, x, z, hidden) + "   "
+				+ coordsText(netherName, DimTransform.overworldToNether(x), DimTransform.overworldToNether(z), hidden)
+				+ "   L" + level;
+	}
+
+	/**
+	 * La riga di stato delle code di navigazione della vista (WP-20, {@link NavLayer#statusLine()}), piccola, sopra la
+	 * barra informativa a sinistra; niente se le code della vista sono vuote.
+	 */
+	private static void drawNavStatus(GuiCanvas g, Font font, MapView view, int h) {
+		for (MapLayer l : view.layers()) {
+			if (l instanceof NavLayer nav && nav.isEnabled()) {
+				String text = nav.statusLine();
+				if (text != null) {
+					int y = h - 2 * BAR_HEIGHT;
+					int x1 = font.width(text) + 8;
+					// WP-70: linguetta appoggiata alla barra, bordo a destra e in alto con l'angolo smussato
+					g.fill(0, y + 1, x1 - 1, y + BAR_HEIGHT, MapTheme.PANEL);
+					g.fill(0, y, x1 - 1, y + 1, MapTheme.BORDER);
+					g.fill(x1 - 1, y + 1, x1, y + BAR_HEIGHT, MapTheme.BORDER);
+					g.drawString(font, text, 4, y + 2, NAV_STATUS_TEXT, false);
+				}
+				return;
+			}
+		}
+	}
+}

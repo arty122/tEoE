@@ -1,0 +1,665 @@
+package com.teoe.map.nav;
+
+import com.teoe.map.action.ActionRegistry;
+import com.teoe.map.action.AreaContext;
+import com.teoe.map.action.MapAction;
+import com.teoe.map.action.MapMessages;
+import com.teoe.map.action.PointContext;
+import com.teoe.map.compat.Client;
+import com.teoe.map.config.TeoeMapConfig;
+import com.teoe.map.core.BlockXZ;
+import com.teoe.map.core.ChunkRect;
+import com.teoe.map.core.DimKey;
+import com.teoe.map.core.DimTransform;
+import com.teoe.map.nav.plan.RowSweepPlanner;
+import com.teoe.map.nav.plan.SpiralPlanner;
+import com.teoe.map.nav.plan.TrailLinePlanner;
+import com.teoe.map.session.MapSession;
+import com.teoe.map.session.SessionManager;
+import com.teoe.map.storage.DimensionStore;
+import com.teoe.map.storage.IoExecutor;
+import com.teoe.map.view.MapView;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
+
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
+
+/**
+ * Le azioni di navigazione (SPEC §15.4), registrate da {@code TeoeMapClient} con {@link #register} subito dopo
+ * {@code MapActions.init} (fino al WP-48 erano un plugin dell'API pubblica): <i>Vai qui</i> ({@value #GOTO_ID}),
+ * dal WP-16 le azioni sui goal della coda ({@link NavGoalActions}), dal WP-17 <i>Spirale da qui</i>
+ * ({@value #SPIRAL_ID}), dal WP-18 l'azione d'area <i>Carica l'area</i> ({@value #SCAN_AREA_ID}), dal WP-19
+ * l'azione d'area <i>Carica in OW le trail del Nether</i> ({@value #SCAN_NETHER_TRAILS_ID}), dal WP-22 <i>Finisci
+ * qui</i> ({@value #FINISH_ID}), dal WP-47 <i>Segui la trail</i> ({@value #FOLLOW_ID}).
+ * <p>
+ * <b>Dove finisce un goal</b> (WP-20, {@link #destination}): nella coda della dimensione della vista, indipendente da
+ * quella del giocatore; nell'overlay nella coda della dimensione del giocatore (Overworld o Nether, altrimenti errore).
+ */
+public final class NavActions {
+	public static final String GOTO_ID = "teoe_map:nav_goto";
+	public static final String FINISH_ID = "teoe_map:nav_finish";
+	public static final String SPIRAL_ID = "teoe_map:nav_spiral";
+	public static final String SCAN_AREA_ID = "teoe_map:nav_scan_area";
+	public static final String SCAN_NETHER_TRAILS_ID = "teoe_map:nav_scan_nether_trails";
+	public static final String FOLLOW_ID = "teoe_map:nav_follow";
+
+	private NavActions() {
+	}
+
+	/** Registra le azioni di navigazione nel registro del menu. */
+	public static void register(ActionRegistry registry) {
+		registry.registerPoint(new GotoAction());
+		registry.registerPoint(new FinishAction());
+		for (MapAction<PointContext> a : NavGoalActions.all()) {
+			registry.registerPoint(a);
+		}
+		registry.registerPoint(new SpiralAction());
+		registry.registerPoint(new FollowAction());
+		registry.registerArea(new AreaScanAction());
+		registry.registerArea(new TrailScanAction());
+	}
+
+	/** La dimensione del giocatore; {@code null} senza sessione o prima del primo level. */
+	static @Nullable DimKey playerDim() {
+		return MapSession.current().map(MapSession::activeDim).orElse(null);
+	}
+
+	/** La modalità della coda di {@code dim}: Nether → elytra (pilota della mod), altrimenti yaw bloccato. */
+	public static NavTask.Mode modeFor(DimKey dim) {
+		return dim.isNether() ? NavTask.Mode.ELYTRA : NavTask.Mode.LOOK;
+	}
+
+	/** {@code true} se la vista del punto è l'overlay (mostra i chunk di più dimensioni). */
+	public static boolean isOverlay(PointContext ctx) {
+		return ctx.dataDims().size() > 1;
+	}
+
+	/**
+	 * La coda in cui finisce un'azione accodata dal punto {@code ctx}, oppure il motivo per cui non si può.
+	 *
+	 * @param dim   la dimensione della coda; {@code null} se c'è un errore
+	 * @param error la chiave di traduzione dell'errore; {@code null} se si può accodare
+	 */
+	public record Destination(@Nullable DimKey dim, @Nullable String error) {
+		/** Overlay con il giocatore fuori da Overworld e Nether (End, dimensione custom o nessun level). */
+		public static final String OVERLAY_WRONG_DIM = "teoe_map.nav.overlay_wrong_dim";
+		/** Vista di una dimensione senza coda (custom). */
+		public static final String NO_QUEUE = "teoe_map.nav.view_no_queue";
+
+		public Destination {
+			if ((dim == null) == (error == null)) {
+				throw new IllegalArgumentException("serve una dimensione oppure un errore");
+			}
+		}
+
+		public boolean ok() {
+			return dim != null;
+		}
+	}
+
+	/**
+	 * Dove finisce un goal accodato dal punto {@code ctx} (WP-20): vista Overworld, Nether o End → la coda di quella
+	 * dimensione, qualunque sia quella del giocatore; overlay → la coda della dimensione del giocatore se è Overworld o
+	 * Nether, altrimenti {@link Destination#OVERLAY_WRONG_DIM}; vista di una dimensione custom →
+	 * {@link Destination#NO_QUEUE}. Java puro.
+	 */
+	public static Destination destination(PointContext ctx, @Nullable DimKey playerDim) {
+		DimKey dim;
+		if (isOverlay(ctx)) {
+			if (playerDim == null || !ctx.shows(playerDim) || !NavQueues.hasQueue(playerDim)) {
+				return new Destination(null, Destination.OVERLAY_WRONG_DIM);
+			}
+			dim = playerDim;
+		} else {
+			dim = ctx.viewDim();
+			if (!NavQueues.hasQueue(dim)) {
+				return new Destination(null, Destination.NO_QUEUE);
+			}
+		}
+		return new Destination(dim, null);
+	}
+
+	/**
+	 * Un'azione accodata, per la conferma.
+	 *
+	 * @param queue    la coda
+	 * @param task     l'azione
+	 * @param position la sua posizione nella coda, da 1
+	 */
+	record Queued(NavQueue queue, NavTask task, int position) {
+	}
+
+	/** Quando parte un'azione appena accodata (WP-28), per la conferma. */
+	enum Start {
+		/** Navigazione attiva e coda della dimensione del giocatore: parte subito. */
+		NOW,
+		/** Navigazione attiva, coda di un'altra dimensione: parte quando il giocatore ci entra. */
+		ON_ENTER,
+		/** Navigazione in pausa: parte con il tasto <i>pausa/riprendi</i>. */
+		ON_KEY
+	}
+
+	/** Quando parte un'azione accodata nella coda di {@code queueDim}. Java puro. */
+	static Start startOf(boolean running, DimKey queueDim, @Nullable DimKey playerDim) {
+		if (!running) {
+			return Start.ON_KEY;
+		}
+		return queueDim.equals(playerDim) ? Start.NOW : Start.ON_ENTER;
+	}
+
+	/**
+	 * La conferma nell'action bar (WP-20, WP-28; WP-50 al posto del toast), in una riga: "Accodato nella coda
+	 * Nether (n° 2) · etichetta dell'azione · quando parte" ({@link #startOf}: subito, quando entri nella dimensione
+	 * della coda o con il tasto). L'etichetta con <i>Nascondi coordinate</i> è mascherata
+	 * ({@link Navigation#shownLabel}).
+	 */
+	static void confirm(Queued q) {
+		DimKey dim = q.queue().dim();
+		Component title = Component.translatable("teoe_map.nav.queued", Navigation.queueName(dim), q.position());
+		NavQueues queues = Navigation.queues();
+		Component when = switch (startOf(queues != null && queues.isRunning(), dim, playerDim())) {
+			case NOW -> Component.translatable("teoe_map.nav.queued.now");
+			case ON_ENTER -> Component.translatable("teoe_map.nav.queued.on_enter", Navigation.queueName(dim));
+			case ON_KEY -> Navigation.startHint("teoe_map.nav.queued.key", "teoe_map.nav.queued.unbound");
+		};
+		MapMessages.info(MapMessages.withDetail(title, Component.translatable("teoe_map.nav.queued.paused",
+				Navigation.shownLabel(q.task()), when)));
+	}
+
+	/** Un errore di {@link #destination} in chat (e nel log). */
+	static void reject(Destination d, @Nullable DimKey playerDim) {
+		MapMessages.error(Component.translatable(Objects.requireNonNull(d.error()),
+				playerDim == null ? "?" : Navigation.queueName(playerDim)));
+	}
+
+	// ------------------------------------------------------------------ azioni da accodare (anche per l'API, WP-49)
+
+	/**
+	 * Un goal ({@link NavTask.Kind#GOTO}) in {@code goal} (blocchi di {@code dim}), nella modalità della coda.
+	 *
+	 * @param label l'etichetta; {@code null} = quella di <i>Vai qui</i> ("Vai a X Z")
+	 */
+	public static NavTask gotoTask(DimKey dim, BlockXZ goal, @Nullable String label) {
+		String l = label != null ? label
+				: Component.translatable("teoe_map.nav.goto.label", goal.x(), goal.z()).getString();
+		return NavTask.create(NavTask.Kind.GOTO, dim, modeFor(dim), l, List.of(goal));
+	}
+
+	/** Un <i>Finisci qui</i> ({@link NavTask.Kind#FINISH}) in {@code goal}, con l'etichetta "Finisci qui X Z". */
+	public static NavTask finishTask(DimKey dim, BlockXZ goal) {
+		String label = Component.translatable("teoe_map.nav.finish.label", goal.x(), goal.z()).getString();
+		return NavTask.create(NavTask.Kind.FINISH, dim, modeFor(dim), label, List.of(goal));
+	}
+
+	/**
+	 * Una spirale ({@link NavTask.Kind#SPIRAL}) di {@code turns} giri distanti {@code gapChunks} chunk di {@code dim},
+	 * centrata in {@code center} (blocchi di {@code dim}), nella modalità della coda.
+	 */
+	public static NavTask spiralTask(DimKey dim, BlockXZ center, int turns, int gapChunks) {
+		String label = Component.translatable("teoe_map.nav.spiral.label", center.x(), center.z(), turns).getString();
+		return NavTask.create(NavTask.Kind.SPIRAL, dim, modeFor(dim), label,
+				SpiralPlanner.plan(center, turns, gapChunks));
+	}
+
+	/**
+	 * La scansione a righe ({@link NavTask.Kind#AREA_SCAN}) di {@code rect} (chunk di {@code dim}) con righe distanti
+	 * {@code gapChunks}, dall'angolo più vicino a {@code start}; etichetta "Area 120×80 chunk (5 righe, ~9.6 km)".
+	 */
+	public static NavTask areaScanTask(DimKey dim, ChunkRect rect, int gapChunks, BlockXZ start) {
+		List<BlockXZ> waypoints = RowSweepPlanner.plan(rect, gapChunks, start);
+		String km = String.format(Locale.ROOT, "%.1f", RowSweepPlanner.length(waypoints) / 1000.0);
+		String label = Component.translatable("teoe_map.nav.area.label", rect.width(), rect.height(),
+				RowSweepPlanner.rowCount(rect, gapChunks), km).getString();
+		return NavTask.create(NavTask.Kind.AREA_SCAN, dim, modeFor(dim), label, waypoints);
+	}
+
+	/** La partenza della scansione di un'area: {@link AreaScanAction#start}. */
+	public static BlockXZ areaScanStart(ChunkRect rect, DimKey dim, @Nullable DimKey playerDim,
+			@Nullable BlockXZ playerPos) {
+		return AreaScanAction.start(rect, dim, playerDim, playerPos);
+	}
+
+	/**
+	 * Avvia la scansione delle trail del Nether di {@code netherRect} (chunk del Nether) con le opzioni della config
+	 * ({@link TrailScanJob}); partenza del planner da {@link TrailScanAction#start}. Main thread.
+	 *
+	 * @param result dall'API pubblica (WP-49): l'esito, senza messaggi; {@code null} dal menu
+	 * @return {@code false} senza sessione (non parte nulla)
+	 */
+	public static boolean scanNetherTrails(ChunkRect netherRect, @Nullable CompletableFuture<UUID> result) {
+		MapSession session = MapSession.current().orElse(null);
+		IoExecutor io = SessionManager.io();
+		if (session == null || io == null || Navigation.queues() == null) {
+			return false;
+		}
+		LocalPlayer player = Minecraft.getInstance().player;
+		BlockXZ playerPos = player == null ? null : new BlockXZ(player.getBlockX(), player.getBlockZ());
+		BlockXZ start = TrailScanAction.start(netherRect, playerDim(), playerPos);
+		TeoeMapConfig config = TeoeMapConfig.get();
+		DimensionStore overworld = config.navTrailSkipLoaded ? session.storage().dimension(DimKey.OVERWORLD) : null;
+		TrailScanJob.start(session.storage().dimension(DimKey.NETHER), io, netherRect, config.navRowGap,
+				List.copyOf(config.navTrailStates), config.navTrailEdgeExclusion, start, config.navTrailFill,
+				config.navTrailFillRadius, overworld, result);
+		return true;
+	}
+
+	/**
+	 * <i>Vai qui</i> (SPEC §15.4): accoda un goal nella coda di {@link #destination}, nella modalità della coda.
+	 * Disponibile con una sessione nelle viste di Overworld, Nether ed End e sempre nell'overlay (dove un giocatore
+	 * fuori da Overworld e Nether riceve un errore).
+	 */
+	static final class GotoAction implements MapAction<PointContext> {
+		@Override
+		public String id() {
+			return GOTO_ID;
+		}
+
+		@Override
+		public Component label(PointContext ctx) {
+			return Component.translatable("teoe_map.action.nav_goto");
+		}
+
+		@Override
+		public boolean isAvailable(PointContext ctx) {
+			return isAvailable(ctx, Navigation.current() != null);
+		}
+
+		@Override
+		public int order() {
+			return 20;
+		}
+
+		@Override
+		public void execute(PointContext ctx) {
+			DimKey playerDim = playerDim();
+			NavQueues queues = Navigation.queues();
+			if (queues == null) {
+				MapMessages.error(Component.translatable("teoe_map.nav.no_session"));
+				return;
+			}
+			Destination d = run(ctx, queues, playerDim, NavActions::confirm);
+			if (!d.ok()) {
+				reject(d, playerDim);
+			}
+		}
+
+		/** La regola di {@link #isAvailable(PointContext)}, senza Minecraft (per i test). */
+		static boolean isAvailable(PointContext ctx, boolean session) {
+			return session && (isOverlay(ctx) || destination(ctx, null).ok());
+		}
+
+		/**
+		 * {@link #execute} senza Minecraft (per i test): accoda il goal nella coda di {@link #destination} e lo passa a
+		 * {@code queued}; con un errore non accoda nulla.
+		 *
+		 * @return la destinazione, con l'eventuale errore
+		 */
+		static Destination run(PointContext ctx, NavQueues queues, @Nullable DimKey playerDim, Consumer<Queued> queued) {
+			Destination d = destination(ctx, playerDim);
+			if (d.ok()) {
+				queued.accept(enqueue(ctx, queues, d.dim()));
+			}
+			return d;
+		}
+
+		/** Accoda il goal del punto {@code ctx} nella coda di {@code dim} (già decisa da {@link #destination}). */
+		static Queued enqueue(PointContext ctx, NavQueues queues, DimKey dim) {
+			NavTask task = gotoTask(dim, ctx.in(dim), null);
+			NavQueue queue = Objects.requireNonNull(queues.get(dim), "nessuna coda");
+			return new Queued(queue, task, queue.enqueue(task));
+		}
+
+	}
+
+	/**
+	 * <i>Finisci qui</i> (SPEC §15.4, WP-22): accoda un goal {@link NavTask.Kind#FINISH} che, raggiunto, mette in pausa
+	 * la navigazione e disconnette dal mondo verso la lista dei server ({@link NavRunner}, {@link Navigation}).
+	 * Disponibilità, coda ({@link #destination}), modalità e conferma come <i>Vai qui</i>.
+	 */
+	static final class FinishAction implements MapAction<PointContext> {
+		@Override
+		public String id() {
+			return FINISH_ID;
+		}
+
+		@Override
+		public Component label(PointContext ctx) {
+			return Component.translatable("teoe_map.action.nav_finish");
+		}
+
+		@Override
+		public boolean isAvailable(PointContext ctx) {
+			return isAvailable(ctx, Navigation.current() != null);
+		}
+
+		/** Lo stesso {@code order} di <i>Vai qui</i>: nel menu sta subito prima (a pari {@code order} vale l'id). */
+		@Override
+		public int order() {
+			return 20;
+		}
+
+		@Override
+		public void execute(PointContext ctx) {
+			DimKey playerDim = playerDim();
+			NavQueues queues = Navigation.queues();
+			if (queues == null) {
+				MapMessages.error(Component.translatable("teoe_map.nav.no_session"));
+				return;
+			}
+			Destination d = run(ctx, queues, playerDim, NavActions::confirm);
+			if (!d.ok()) {
+				reject(d, playerDim);
+			}
+		}
+
+		/** La regola di {@link #isAvailable(PointContext)}, senza Minecraft (per i test): quella di <i>Vai qui</i>. */
+		static boolean isAvailable(PointContext ctx, boolean session) {
+			return GotoAction.isAvailable(ctx, session);
+		}
+
+		/** La coda di <i>Finisci qui</i>: quella di <i>Vai qui</i> ({@link NavActions#destination}). Java puro. */
+		static Destination destination(PointContext ctx, @Nullable DimKey playerDim) {
+			return NavActions.destination(ctx, playerDim);
+		}
+
+		/**
+		 * {@link #execute} senza Minecraft (per i test): accoda il goal nella coda di {@link #destination} e lo passa a
+		 * {@code queued}; con un errore non accoda nulla.
+		 */
+		static Destination run(PointContext ctx, NavQueues queues, @Nullable DimKey playerDim, Consumer<Queued> queued) {
+			Destination d = destination(ctx, playerDim);
+			if (d.ok()) {
+				queued.accept(enqueue(ctx, queues, d.dim()));
+			}
+			return d;
+		}
+
+		/** Accoda il <i>Finisci qui</i> del punto {@code ctx} nella coda di {@code dim} ("Finisci qui X Z"). */
+		static Queued enqueue(PointContext ctx, NavQueues queues, DimKey dim) {
+			NavTask task = finishTask(dim, ctx.in(dim));
+			NavQueue queue = Objects.requireNonNull(queues.get(dim), "nessuna coda");
+			return new Queued(queue, task, queue.enqueue(task));
+		}
+	}
+
+	/**
+	 * <i>Spirale da qui</i> (SPEC §15.4, WP-17): apre {@link SpiralScreen} per scegliere giri e gap; <i>Avvia</i> accoda
+	 * una spirale centrata nel punto, che non fa partire la coda. Dalla modifica dell'operatore del 2026-10-11 la coda è
+	 * quella di <i>Vai qui</i> ({@link #destination(PointContext, DimKey)}): vista Overworld → coda Overworld
+	 * ("guarda lì"), vista Nether → coda del Nether (elytra), vista End → coda dell'End ("guarda lì", WP-73), overlay →
+	 * coda della dimensione del giocatore (Overworld o Nether, altrimenti errore).
+	 */
+	static final class SpiralAction implements MapAction<PointContext> {
+		@Override
+		public String id() {
+			return SPIRAL_ID;
+		}
+
+		@Override
+		public Component label(PointContext ctx) {
+			return Component.translatable("teoe_map.action.nav_spiral");
+		}
+
+		@Override
+		public boolean isAvailable(PointContext ctx) {
+			return isAvailable(ctx, Navigation.current() != null);
+		}
+
+		@Override
+		public int order() {
+			return 24;
+		}
+
+		@Override
+		public void execute(PointContext ctx) {
+			if (Navigation.queues() == null) {
+				MapMessages.error(Component.translatable("teoe_map.nav.no_session"));
+				return;
+			}
+			DimKey playerDim = playerDim();
+			Destination d = destination(ctx, playerDim);
+			if (!d.ok()) {
+				reject(d, playerDim);
+				return;
+			}
+			DimKey dim = Objects.requireNonNull(d.dim());
+			Client.setScreen(SpiralScreen.create(dim, center(ctx, dim)));
+		}
+
+		/**
+		 * La regola di {@link #isAvailable(PointContext)}, senza Minecraft (per i test): come <i>Vai qui</i> (viste di
+		 * Overworld, Nether ed End; sempre nell'overlay, dove gli errori arrivano all'esecuzione).
+		 */
+		static boolean isAvailable(PointContext ctx, boolean session) {
+			return session && (isOverlay(ctx) || destination(ctx, null).ok());
+		}
+
+		/** Il centro della spirale: il punto in coordinate della coda {@code dim} (dall'overlay nel Nether ÷8). */
+		static BlockXZ center(PointContext ctx, DimKey dim) {
+			return ctx.in(dim);
+		}
+
+		/**
+		 * Accoda nella coda di {@code dim} di {@code queues} una spirale di {@code turns} giri distanti {@code gapChunks}
+		 * chunk di {@code dim}, centrata in {@code center} (blocchi di {@code dim}), nella modalità della coda
+		 * ({@link NavActions#modeFor}: Nether → elytra, Overworld ed End → "guarda lì"). La coda non cambia
+		 * stato.
+		 */
+		static Queued enqueue(NavQueues queues, DimKey dim, BlockXZ center, int turns, int gapChunks) {
+			NavTask task = spiralTask(dim, center, turns, gapChunks);
+			NavQueue queue = Objects.requireNonNull(queues.get(dim), "nessuna coda");
+			return new Queued(queue, task, queue.enqueue(task));
+		}
+	}
+
+	/**
+	 * <i>Segui la trail</i> (WP-47): accoda il trail follower in fondo alla coda della dimensione del giocatore (WP-58:
+	 * anche non vuota; parte quando arriva in testa) con il primo goal nel punto cliccato, convertito nella dimensione
+	 * del giocatore ({@link Navigation#startFollow(PointContext)}); il goal successivo lo calcola il navigatore
+	 * all'arrivo. È l'unico modo per il giocatore (il tasto è tolto nel WP-58). Disponibile con una sessione nelle viste
+	 * di Overworld e Nether
+	 * e nell'overlay (i rifiuti, come il giocatore nell'End, arrivano all'esecuzione).
+	 */
+	static final class FollowAction implements MapAction<PointContext> {
+		@Override
+		public String id() {
+			return FOLLOW_ID;
+		}
+
+		@Override
+		public Component label(PointContext ctx) {
+			return Component.translatable("teoe_map.action.nav_follow");
+		}
+
+		@Override
+		public boolean isAvailable(PointContext ctx) {
+			return isAvailable(ctx, Navigation.current() != null);
+		}
+
+		@Override
+		public int order() {
+			return 25;
+		}
+
+		@Override
+		public void execute(PointContext ctx) {
+			Navigation.startFollow(ctx);
+		}
+
+		/** La regola di {@link #isAvailable(PointContext)}, senza Minecraft (per i test). */
+		static boolean isAvailable(PointContext ctx, boolean session) {
+			return session && (isOverlay(ctx) || DimKey.OVERWORLD.equals(ctx.viewDim())
+					|| DimKey.NETHER.equals(ctx.viewDim()));
+		}
+	}
+
+	/**
+	 * <i>Carica l'area</i> (SPEC §15.4, WP-18), azione d'area: percorre a righe l'area selezionata
+	 * ({@link RowSweepPlanner}, righe distanti {@code navRowGap} chunk) con "guarda lì". Disponibile con una sessione
+	 * se lo spazio della vista è l'Overworld (vista Overworld o overlay) o l'End, qualunque sia la dimensione del
+	 * giocatore; il task {@code AREA_SCAN} va nella coda di quella dimensione e non la fa partire. La serpentina parte
+	 * dall'angolo più vicino al giocatore, con la posizione convertita nella dimensione della coda
+	 * ({@link #start}).
+	 */
+	static final class AreaScanAction implements MapAction<AreaContext> {
+		@Override
+		public String id() {
+			return SCAN_AREA_ID;
+		}
+
+		@Override
+		public Component label(AreaContext ctx) {
+			return Component.translatable("teoe_map.action.nav_scan_area");
+		}
+
+		@Override
+		public boolean isAvailable(AreaContext ctx) {
+			return isAvailable(ctx, Navigation.current() != null);
+		}
+
+		@Override
+		public int order() {
+			return 20;
+		}
+
+		@Override
+		public void execute(AreaContext ctx) {
+			NavQueues queues = Navigation.queues();
+			DimKey dim = queueDim(ctx.view());
+			if (queues == null || dim == null) {
+				MapMessages.error(Component.translatable("teoe_map.nav.no_session"));
+				return;
+			}
+			LocalPlayer player = Minecraft.getInstance().player;
+			BlockXZ playerPos = player == null ? null : new BlockXZ(player.getBlockX(), player.getBlockZ());
+			BlockXZ start = start(ctx.rectInViewSpace(), dim, playerDim(), playerPos);
+			confirm(enqueue(queues, dim, ctx.rectInViewSpace(), TeoeMapConfig.get().navRowGap, start));
+		}
+
+		/** La regola di {@link #isAvailable(AreaContext)}, senza Minecraft (per i test). */
+		static boolean isAvailable(AreaContext ctx, boolean session) {
+			return session && queueDim(ctx.view()) != null;
+		}
+
+		/**
+		 * La coda della scansione: quella dello spazio della vista se è l'Overworld (vista Overworld o overlay) o l'End,
+		 * altrimenti {@code null} (vista Nether o di una dimensione custom: la voce non compare). Java puro.
+		 */
+		static @Nullable DimKey queueDim(MapView view) {
+			DimKey dim = view.spaceDim();
+			return dim.equals(DimKey.OVERWORLD) || dim.equals(DimKey.END) ? dim : null;
+		}
+
+		/**
+		 * Da dove parte la serpentina, in blocchi di {@code dim}: la posizione del giocatore se è nella stessa
+		 * dimensione; dal Nether verso l'Overworld la posizione ×8; in ogni altro caso (giocatore nell'End per una coda
+		 * Overworld, fuori dall'End per la coda dell'End, dimensione custom, nessun giocatore) il centro dell'area.
+		 * Java puro.
+		 */
+		static BlockXZ start(ChunkRect rect, DimKey dim, @Nullable DimKey playerDim, @Nullable BlockXZ playerPos) {
+			if (playerPos != null && dim.equals(playerDim)) {
+				return playerPos;
+			}
+			if (playerPos != null && DimKey.NETHER.equals(playerDim) && dim.equals(DimKey.OVERWORLD)) {
+				return DimTransform.netherToOverworldBlock(playerPos.x(), playerPos.z());
+			}
+			return new BlockXZ(RowSweepPlanner.center((int) (((long) rect.minX() + rect.maxX()) >> 1)),
+					RowSweepPlanner.center((int) (((long) rect.minZ() + rect.maxZ()) >> 1)));
+		}
+
+		/**
+		 * Accoda nella coda di {@code dim} di {@code queues} la scansione a righe di {@code rect} (chunk di {@code dim})
+		 * con righe distanti {@code gapChunks}, partendo dall'angolo più vicino a {@code start}, in modalità
+		 * {@link NavActions#modeFor} ("guarda lì"). Etichetta "Area 120×80 chunk (5 righe, ~9.6 km)". La coda non
+		 * cambia stato.
+		 */
+		static Queued enqueue(NavQueues queues, DimKey dim, ChunkRect rect, int gapChunks, BlockXZ start) {
+			NavTask task = areaScanTask(dim, rect, gapChunks, start);
+			NavQueue queue = Objects.requireNonNull(queues.get(dim), "nessuna coda");
+			return new Queued(queue, task, queue.enqueue(task));
+		}
+	}
+
+	/**
+	 * <i>Carica in OW le trail del Nether</i> (SPEC §15.4, WP-19), azione d'area: legge le trail di old chunk del Nether
+	 * dell'area ({@link TrailGridReader}, stati {@code navTrailStates}) e accoda nella <b>coda Overworld</b> un task
+	 * {@code TRAIL_SCAN} con "guarda lì" che le percorre ×8 ({@link TrailLinePlanner}, linee perpendicolari alla
+	 * trail ogni {@code navRowGap} chunk, WP-23, WP-65), senza farla partire. Prima del planner si escludono i chunk delle trail entro
+	 * {@code navTrailEdgeExclusion} passi (4 vicini) da un chunk NEW ({@link
+	 * com.teoe.map.nav.plan.TrailGrid#excludeNearNew}). Disponibile con una sessione nella vista Nether e nell'overlay, qualunque sia la
+	 * dimensione del giocatore; la partenza del planner è la posizione del giocatore in coordinate Overworld (dal
+	 * Nether ×8, dall'End il centro dell'area: {@link AreaScanAction#start}). Lettura e planner in {@link TrailScanJob};
+	 * con {@code navTrailSkipLoaded} (WP-66) il percorso salta le zone già caricate in Overworld.
+	 */
+	static final class TrailScanAction implements MapAction<AreaContext> {
+		@Override
+		public String id() {
+			return SCAN_NETHER_TRAILS_ID;
+		}
+
+		@Override
+		public Component label(AreaContext ctx) {
+			return Component.translatable("teoe_map.action.nav_scan_nether_trails");
+		}
+
+		@Override
+		public boolean isAvailable(AreaContext ctx) {
+			return isAvailable(ctx, Navigation.current() != null);
+		}
+
+		@Override
+		public int order() {
+			return 21;
+		}
+
+		@Override
+		public void execute(AreaContext ctx) {
+			if (!scanNetherTrails(TrailGridReader.netherRect(ctx.view(), ctx.rectInViewSpace()), null)) {
+				MapMessages.error(Component.translatable("teoe_map.nav.no_session"));
+			}
+		}
+
+		/** La regola di {@link #isAvailable(AreaContext)}, senza Minecraft (per i test): vista Nether o overlay. */
+		static boolean isAvailable(AreaContext ctx, boolean session) {
+			return session && ctx.view().shows(DimKey.NETHER);
+		}
+
+		/**
+		 * La partenza del planner in blocchi dell'Overworld: come {@link AreaScanAction#start} per la coda Overworld
+		 * sull'area ×8 (giocatore in Overworld: la sua posizione; nel Nether: ×8; altrimenti il centro dell'area).
+		 */
+		static BlockXZ start(ChunkRect netherRect, @Nullable DimKey playerDim, @Nullable BlockXZ playerPos) {
+			return AreaScanAction.start(TrailGridReader.overworldRect(netherRect), DimKey.OVERWORLD, playerDim,
+					playerPos);
+		}
+
+		/**
+		 * Accoda nella coda Overworld di {@code queues} il percorso {@code plan} delle trail di {@code netherRect} (chunk
+		 * del Nether), in modalità {@link NavActions#modeFor} ("guarda lì"), con l'etichetta di {@link #label}. La coda
+		 * non cambia stato.
+		 */
+		static Queued enqueue(NavQueues queues, ChunkRect netherRect, TrailLinePlanner.Plan plan) {
+			DimKey dim = DimKey.OVERWORLD;
+			String label = label(netherRect, plan).getString();
+			NavTask task = NavTask.create(NavTask.Kind.TRAIL_SCAN, dim, modeFor(dim), label, plan.waypoints());
+			NavQueue queue = Objects.requireNonNull(queues.get(dim), "nessuna coda");
+			return new Queued(queue, task, queue.enqueue(task));
+		}
+
+		/** L'etichetta del task: "Trail del Nether 300×200 chunk (linee, 42 tratti, ~45.2 km)" (WP-23). */
+		static Component label(ChunkRect netherRect, TrailLinePlanner.Plan plan) {
+			String km = String.format(Locale.ROOT, "%.1f", RowSweepPlanner.length(plan.waypoints()) / 1000.0);
+			return Component.translatable("teoe_map.nav.trails.label.lines", netherRect.width(), netherRect.height(),
+					plan.segments(), km);
+		}
+	}
+}

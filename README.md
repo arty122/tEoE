@@ -1,0 +1,215 @@
+# tEoE Map — the Eye of Everything
+
+Mod Fabric **client-only** per Minecraft **1.21.11**, **26.1.2** e **26.2** (un jar per versione). Registra i chunk visitati, li classifica come nuovi o vecchi (NEW / OLD / OLD_GEN) e li mostra su una mappa su larga scala, con overlay tra Nether e Overworld. Pensato per la ricerca di basi.
+
+## Documentazione
+
+In [`docs/`](docs/):
+- [`docs/GUIDE.md`](docs/GUIDE.md) — guida al codice, una sezione per componente
+- [`docs/PLAN.md`](docs/PLAN.md) — processo, stato dei WP della V2, backlog e registro decisioni
+- [`docs/packages/`](docs/packages/) — un file per work package (modello in `WP-TEMPLATE.md`)
+- [`docs/API.md`](docs/API.md) — API per le mod esterne; [`docs/TRAIL_PLANNER.md`](docs/TRAIL_PLANNER.md) — planner delle trail
+
+Specifiche e work package della V1 sono in git al tag `v1.0.1` (`git show v1.0.1:docs/SPEC.md`).
+
+## Comandi
+
+```sh
+./gradlew build                   # compila e testa tutte le versioni; jar in versions/<versione>/build/libs/
+./gradlew test                    # esegue i test JUnit 5 (su tutte le versioni)
+./gradlew :1.21.11:runClient      # avvia il client di sviluppo di una versione (anche :26.1.2, :26.2)
+./gradlew "Reset active project"  # Stonecutter: torna alla versione di git (1.21.11), prima di ogni commit
+```
+
+Un solo sorgente per tutte le versioni di Minecraft, con [Stonecutter](https://stonecutter.kikugie.dev): i jar si
+chiamano `teoe_map-<versione>+<minecraft>.jar`. Per compilare serve il **JDK 25** (Gradle 9.8.2, Fabric Loom 1.19);
+il jar della 1.21.11 gira con Java 21, quelli delle 26.x con Java 25. Dettagli in `docs/GUIDE.md` §2.
+
+I comandi di debug `/teoemap` (dati sintetici, statistiche, diagnostica, prova dell'API) sono nascosti: esistono solo
+avviando il gioco con l'opzione JVM `-Dteoe_map.debugCommands=true`. Fa eccezione `/teoemap elytra dump [raggio]`,
+sempre disponibile: scrive una fotografia del pilota elytra in `<cartella del gioco>/teoe_map/diagnostics/`.
+
+Dipendenze a runtime, della stessa versione di Minecraft del jar: Fabric Loader (0.19.5 per la 1.21.11, 0.20.1 per
+le 26.x), Fabric API, Cloth Config; Mod Menu consigliato. Baritone non serve: la navigazione elytra nel
+Nether (pathfinder, pilota e decollo) è integrata nella mod.
+
+## Configurazione
+
+Le opzioni si cambiano da Mod Menu (schermata di Cloth Config) e stanno in `config/teoe_map.json`. Ogni voce ha un
+tooltip breve; qui ci sono le spiegazioni. Le categorie sono Colori, Overlay, Mappa, Minimappa, Navigazione ed Elytra.
+
+In Opzioni → Controlli ci sono tre tasti: *Apri/chiudi la mappa* (`M`), *Vista successiva* (`V`) e *Navigazione:
+pausa/riprendi* (`C`; è anche il tasto vanilla *Salva hotbar*, che agisce solo in creativa con un numero: Controlli lo
+segna in rosso, ma funzionano entrambi). La mappa si centra sul giocatore a ogni apertura e a ogni cambio di vista, e
+lo zoom di ogni vista resta. *Nascondi coordinate* e *Minimappa attiva* si cambiano da Mod Menu; salta goal e annulla
+azione stanno nel menu del goal e sul click della rotellina.
+
+### Mappa
+
+- **Priorità degli stati** (fissa): con lo zoom lontano una cella contiene più chunk e prende il colore del primo stato
+  presente nell'ordine Nuovi > Vecchi (pre-1.12) > Vecchi (caricati da poco) > Vecchi.
+- **Cella sotto il cursore** (sempre attiva, solo nella mappa grande): si evidenzia il chunk sotto il cursore;
+  nell'overlay il chunk del Nether se sei nel Nether, altrimenti quello dell'Overworld.
+- **Legenda e bottoni** della mappa aperta stanno nella stessa posizione scelta per la minimappa (*Minimappa →
+  Posizione*, nascosta a mappa aperta): sopra il lucchetto, il bottone delle viste e quello della navigazione, sotto la
+  legenda. In alto e al
+  centro i bottoni stanno fermi e la legenda, che cambia altezza con la vista e con le celle presunte delle trail, cresce
+  verso il basso. In basso il blocco sta sopra la barra e la riga di stato delle code e si alza quando la legenda si
+  allunga (al centro solo se la legenda non ci sta).
+- **Bottone delle viste** (a destra del lucchetto): mostra la lettera della vista attuale (`O` Overworld, `N` Nether,
+  `E` End, `+` overlay, `C` dimensione custom); un click passa alla vista successiva, come `V`, e il tooltip dice quale.
+- **Bottone della navigazione** (a destra del bottone delle viste): mette in pausa e riprende la navigazione, come il
+  tasto *pausa/riprendi* (`C`), con gli stessi messaggi. Con la navigazione attiva mostra le barre della pausa
+  (colorate), in pausa il triangolo del play.
+- **Lucchetto** (sopra la legenda, a sinistra del bottone delle viste): blocca la camera sul giocatore, che resta
+  seguito mentre si muove; un altro click la sblocca. Da bloccata il trascinamento non sposta la mappa e lo zoom resta sul giocatore;
+  Shift + trascinamento e menu funzionano come sempre. Vale per tutte le viste, resta chiudendo la mappa e si toglie
+  alla disconnessione. In una vista che non può mostrare il giocatore la camera sta ferma.
+- **Colori**: ARGB (l'alpha è la trasparenza) per dimensione e stato; le dimensioni custom usano i colori
+  dell'Overworld.
+- **Nascondi coordinate** (spenta di default): per giocare o registrare senza mostrare dove sei. Tutti i testi della
+  mappa mostrano `???` al posto delle coordinate di blocchi e chunk: barra in basso (`Nether: ???,???   L1`, e
+  nell'overlay `Overworld: ???,???   Nether: ???,???   L1`), intestazione del menu del punto, tooltip di checkpoint e goal, schermate del
+  checkpoint e della spirale, messaggi di navigazione, etichette delle azioni in coda ("Vai a ??? ???",
+  "Spirale da ??? ??? (5 giri)"). *Copia coordinate* continua a copiare le coordinate vere negli appunti (la conferma
+  dice solo "Coordinate copiate"); code, checkpoint, file, log e API restano con le coordinate vere. Non si nascondono
+  la schermata F3, l'HUD di altre mod, i messaggi già in chat né le coordinate scritte nei nomi dei checkpoint.
+
+**Messaggi:** la mod non usa toast. Errori e rifiuti arrivano in chat in rosso; conferme (coordinate copiate,
+checkpoint creato, azione accodata, goal saltato) e avanzamenti (screenshot, lettura delle trail) nell'action bar,
+sopra la hotbar, visibile anche a mappa aperta. Quando *Finisci qui* (o la fine di una trail) disconnette, il
+messaggio va solo nel log del gioco.
+
+### Navigazione
+
+- **Raggio di arrivo con l'elytra** e **raggio di arrivo dei goal in OW e nell'End**: un goal è raggiunto quando la
+  distanza orizzontale scende sotto il raggio (in blocchi).
+- **Distanza tra le righe**: distanza tra le righe delle scansioni di un'area; conviene circa 2 × la render distance
+  del server. *Carica in OW le trail del Nether* stima la direzione delle trail della selezione e traccia una linea
+  perpendicolare alla trail ogni questa distanza: ogni tratto di trail che una linea attraversa dà due goal agli estremi
+  (una cella sola: un goal), presi dal più vicino. La direzione è una sola per selezione: dopo una curva stretta un
+  tratto può correre parallelo alle linee e cadere tra due di esse. Senza una stima le linee sono orizzontali.
+- **Stati delle trail del Nether**: i chunk del Nether con questi stati contano come trail da caricare in Overworld. Se
+  non ne scegli nessuno si usano Vecchi e Vecchi (pre-1.12).
+- **Esclusione del bordo delle trail**: i chunk di una trail del Nether entro questa distanza (passi in orizzontale o
+  verticale) da un chunk nuovo non si percorrono, così il percorso resta sul cuore della trail. I bordi verso zone non
+  viste restano. 0 = nessuna esclusione.
+- **Riempi i buchi delle trail**: in *Carica in OW le trail del Nether*, prima dell'esclusione del bordo, i chunk mai
+  visti dentro la zona esplorata prendono lo stato del chunk noto più vicino lungo la direzione delle trail (stimata da
+  sola) e diventano vecchi o nuovi *presunti*. Il percorso li tratta come veri, ma non si salvano mai: si vedono sulla
+  mappa finché l'azione è in coda. Selezione massima 4096×4096 chunk del Nether.
+- **Raggio del riempimento dei buchi**: quanto arriva il riempimento, in chunk del Nether (1–64, default 14). Si
+  riempiono le strisce mai viste larghe fino a circa il doppio del raggio, chiuse tra chunk noti; i buchi aperti verso
+  il bordo della selezione restano. Più grande = buchi più larghi, ma calcolo più lento (al limite di 4096×4096 circa
+  11 s con 14, 15 s con 64).
+- **Salta le zone già caricate in OW** (spenta di default): in *Carica in OW le trail del Nether* il
+  percorso non ripassa dove i dati della mod hanno già chunk dell'Overworld. Lungo ogni tratto si guarda un punto per
+  chunk: un punto è già visto se è caricato almeno il 10% dei chunk entro metà della *distanza tra le righe*, così il
+  percorso resta alla larga anche dalle strisce già volate che gli passano di fianco. Le parti già viste si tagliano e
+  l'ordine si calcola sul resto, quindi se interrompi un tratto a metà e rifai la scansione il percorso riprende da dove
+  finisce la zona caricata. Una parte già vista in mezzo a un tratto, più corta della *distanza tra le righe*, non
+  taglia: ci passeresti comunque. Vale al momento della scansione, non durante il volo. Se è già caricato tutto, un
+  messaggio in chat e niente in coda. Il limite di 20.000 goal vale dopo il taglio.
+
+**Distanza rimanente** (sulla mappa aperta): la riga di stato della coda in esecuzione mostra quanti km mancano a
+finirla, dal giocatore al goal corrente e poi di goal in goal fino all'ultimo (`Coda Nether: 3 azioni · 12,3 km · in
+esecuzione`); il numero scende mentre voli. In pausa e in attesa la riga non ha i km. Passando sopra un goal di una
+spirale, di *Carica l'area* o di una *Trail del Nether* il tooltip dice quanti km mancano a finire quell'azione
+(`Mancano 12,3 km`, uguale su tutti i suoi goal; per l'azione in esecuzione conta anche il tratto dal giocatore). È
+la linea retta tra i goal, in blocchi della dimensione della coda (nel Nether non si moltiplica per 8): il volo vero è
+più lungo. Con il trail follower in coda la lunghezza della trail non si conosce e il numero è un minimo (`≥ 12,3 km`).
+Con *Nascondi coordinate* la distanza resta.
+
+### Trail follower
+
+*Segui la trail* (menu delle viste Overworld, Nether e overlay; non c'è un tasto) segue da solo una trail di chunk
+vecchi: nel Nether con il pilota elytra, in Overworld girando la visuale ("guarda lì", voli tu). Si accoda **in fondo**
+alla coda della tua dimensione, anche se ci sono già altre azioni: il bot le esegue e poi segue la trail senza
+fermarsi in mezzo. Un solo follower per coda. Il primo goal è il punto cliccato (portato nella tua dimensione, al
+centro del suo chunk): quando lo raggiungi il follower calcola il goal successivo, e lì devono esserci almeno tanti
+chunk della trail quanti la *finestra della direzione*. Poi accoda un goal alla volta e, quando il goal è finito,
+mette il successivo al suo posto senza fermarsi. Sulla mappa la freccia del goal punta nella direzione della trail
+stimata quando il goal è stato calcolato (per il punto cliccato, dal giocatore al goal). Quando una previsione di
+*Predictive* non trova trail nuova, il goal torna sull'ultimo chunk noto della trail e il bot ci si avvicina a metà
+del raggio di arrivo prima di ripartire. Le opzioni stanno nella tendina *Trail follower* della categoria
+Navigazione. Il follower resta sempre l'ultima azione: accodarne un'altra dopo, *Salta* o *Annulla* lo fermano; la
+pausa lo sospende. Se la trail finisce si disconnette, come *Finisci qui*.
+
+- **Navigatore**:
+  - *Frontier*: fra i chunk della trail ai bordi di ciò che hai visto (la "frontiera") vola al migliore, cioè quello
+    arrivato da poco, nella direzione della trail e lontano dai chunk nuovi. I goal sono vicini: la frontiera sta a una
+    render distance davanti a te.
+  - *Predictive* (default): sceglie il chunk della frontiera come Frontier, ma mette il goal oltre, di *previsione*
+    blocchi, nei chunk non ancora caricati: lungo una media pesata tra la direzione della trail e il *salto* dal chunk
+    scelto prima a quello di adesso (il *peso del salto*: 0,5 = metà e metà come il prototipo, 0 = solo la direzione
+    della trail, 1 = solo il salto, che segue subito le curve ma è più nervoso). Se le due direzioni sono opposte il
+    goal è il chunk della frontiera. Quando hai coperto il 60% della distanza calcola il goal successivo; se nel frattempo la trail non
+    ha mostrato chunk nuovi torna sul chunk della frontiera.
+- **Trail**: *Vecchi + Vecchi (pre-1.12)* (il default in una config nuova: i due tipi sono la stessa trail e si evitano
+  solo i chunk nuovi), oppure *Vecchi* (con i *caricati da poco*) o *Vecchi (pre-1.12)* da soli, e l'altro tipo si evita
+  come i chunk nuovi.
+- **Dimensione del registro**: il follower ricorda gli ultimi chunk ricevuti in ordine di arrivo, per stato e per
+  dimensione (Overworld e Nether), anche su disco (`trail-log.bin` nella cartella della dimensione): dopo una chiusura
+  del gioco riparte da dove era. Il registro è sempre attivo; cambiarne la dimensione vale al prossimo ingresso nel
+  mondo. *Noto* per il follower vuol dire "nel registro", non nella mappa: ripassando su una trail già mappata la trail
+  non sembra finita.
+- **Finestra della direzione**: quanti degli ultimi chunk della trail servono a stimarne la direzione (asse con la
+  "continuità per direzione" a passi di 5 gradi, come il riempimento dei buchi; verso dall'ordine di arrivo).
+- **Pesi**: *recenza* (chunk della frontiera arrivati da poco), *direzione* (allineati con la trail), *penalità dei
+  NEW* (lontano dai chunk nuovi e dall'altro tipo di old).
+- Costanti: candidati fra 8 e 64 chunk da te (oltre, se non c'è altro, qualunque), goal finito al più tardi nel raggio
+  di arrivo della coda; nel Nether, dopo 30 s senza avvicinarsi, il goal si abbandona e se ne sceglie un altro.
+
+### Elytra
+
+- **Modalità di volo**:
+  - *Legit*: il volo di Baritone, che imita un giocatore con la planata e i fuochi d'artificio (adatto ai server con
+    anticheat).
+  - *Vanilla*: il pilota imposta direttamente la velocità verso il percorso, senza fuochi, alla velocità scelta;
+    l'elytra resta aperta e si consuma.
+  - *Packet*: come Vanilla, ma a ogni tick apre e chiude l'elytra con i pacchetti, così non si consuma.
+
+  Gli anticheat si accorgono subito di Vanilla e Packet: vanno usate solo sui server senza controlli sul movimento.
+- **Velocità** (Vanilla, Packet): il pilota si ferma in aria se i chunk davanti non sono ancora
+  caricati, quindi più veloce del server non va. Con la **distanza dai chunk non caricati** (stesse modalità) non entra
+  nei chunk a meno di quella distanza da un chunk non ancora caricato e lì aspetta in aria; 0 = si ferma solo prima dei
+  chunk non caricati.
+- **Previsione del terreno** e **seme del Nether**: il percorso elytra prevede il terreno dei chunk non ancora caricati
+  con il generatore del Nether di prima della 1.16 e il seme (default quello di 2b2t, come in Baritone). Vale solo per
+  il terreno vecchio: il terreno nuovo e gli scavi dei giocatori non si prevedono. Con un seme sbagliato la previsione
+  è sbagliata: meglio spegnerla (le zone non caricate contano come aria).
+- **Decollo automatico**: da terra il pilota sceglie una direzione libera (preferendo quella del percorso), salta, apre
+  l'elytra all'apice del salto e usa un razzo; dalla lava apre l'elytra subito, dentro la lava (dall'acqua no). Spento:
+  salti tu da un punto alto e il pilota apre l'elytra mentre cadi.
+- **Togli e rimetti l'elytra ai setback** (spento di default): se il server blocca il volo rimandando indietro il
+  giocatore per 5 secondi di fila, il pilota toglie l'elytra (il server chiude la planata), la rimette dopo un secondo e
+  riparte verso il goal; se succede ancora lo rifà. In aria il giocatore cade per quel secondo (circa 14 blocchi) e il
+  pilota riapre l'elytra in caduta. Serve uno slot libero nell'inventario: con l'inventario pieno non lo fa.
+- **Atterraggio d'emergenza**: il pilota atterra da solo quando restano pochi fuochi o l'elytra è quasi rotta senza
+  ricambio; poi la navigazione va in pausa.
+- **Telecamera** (sempre libera): in volo il pilota gira il giocatore solo per il server e per il volo, e tu puoi
+  guardarti intorno.
+- **Linee nel mondo** (sempre visibili attraverso i blocchi): il tratto vicino del percorso è rosso, il punto mirato
+  verde, la traiettoria simulata azzurra; con i comandi di debug attivi, senza volo, si vede l'anteprima di `/teoemap elytra path`. I raggi degli
+  ostacoli (debug) sono verdi se liberi e blu se bloccati, e possono essere migliaia. Solo nel Nether.
+
+### Old chunk caricati da poco (Nether)
+
+Sempre attivo. Un chunk vecchio del Nether in cui, nei primi 3 secondi dopo il caricamento, arrivano fluidi che
+scorrono in almeno 2 pacchetti del server è stato caricato da qualcuno per poco tempo: diventa *Vecchi (caricati da
+poco)*, con un colore proprio, e di default non conta come trail. I fluidi entro 8 blocchi da te non contano (il flusso
+puoi averlo causato tu).
+
+### Costanti
+
+Valori fissi, che non sono più opzioni: cache della mappa 128 MB di dati, 256 texture e 8 upload per frame; salvataggio
+della mappa su disco ogni 30 s; screenshot di un'area fino a 32768 px per lato; distanza minima del pilota dai blocchi
+0,2 (il valore di Baritone: prova prima il doppio, poi 0,2, e solo nei passaggi stretti nessun margine).
+
+## Licenza
+
+La mod è [CC0-1.0](LICENSE), tranne il package `com.teoe.map.elytra` (e i suoi sotto-package), sotto
+**LGPL-3.0-or-later** ([`LICENSE-LGPL`](LICENSE-LGPL), che rimanda alla GPL-3.0 in [`COPYING`](COPYING)): è il codice
+dell'elytra nel Nether derivato da [Baritone](https://github.com/cabaletta/baritone) (branch `1.21.4`, commit
+`62297706`), modificato per la mod. Ogni file di quel package lo dice nell'intestazione; i sorgenti sono in questo
+repository e nel `-sources.jar`. Altre note legali in `docs/GUIDE.md` §20.

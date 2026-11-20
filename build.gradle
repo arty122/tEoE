@@ -1,0 +1,221 @@
+// WP-55: questo script gira una volta per ogni versione di Minecraft (sottoprogetti versions/<ver>/ di Stonecutter, GUIDE §2).
+// La 1.21.11 è offuscata (fabric-loom-remap, Mojmap, Java 21); dalla 26.1 Minecraft non è offuscato (fabric-loom, Java 25).
+def minecraftVersion = stonecutter.current.version
+def obfuscated = stonecutter.eval(minecraftVersion, '<26')
+def javaVersion = obfuscated ? 21 : 25
+def modVersion = project.version.toString()
+def modId = rootProject.name
+
+apply plugin: obfuscated ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+apply plugin: 'maven-publish'
+
+// Jar teoe_map-<versione>+<minecraft>.jar; il fabric.mod.json resta con la sola versione della mod.
+version = "${modVersion}+${minecraftVersion}"
+base.archivesName = modId
+
+repositories {
+	// Add repositories to retrieve artifacts from in here.
+	// You should only use this when depending on other mods because
+	// Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
+	// See https://docs.gradle.org/current/userguide/declaring_repositories.html
+	// for more information about repositories.
+	maven {
+		name = 'TerraformersMC'
+		url = 'https://maven.terraformersmc.com/'
+	}
+	maven {
+		name = 'Shedaniel'
+		url = 'https://maven.shedaniel.me/'
+	}
+}
+
+// WP-55: l'access widener è scritto con i nomi Mojang (intestazione "named", come vuole Loom con la rimappatura).
+// Dalla 26.1 i nomi Mojang sono quelli ufficiali e Loom vuole "official": stesse voci, si cambia solo l'intestazione
+// (la prima riga del file, dove Stonecutter non può mettere condizioni). Loom legge il file mentre configura il progetto,
+// quindi la copia si scrive qui (in .gradle/, che clean non cancella) e non in un task.
+def accessWidenerHeader = { String line ->
+	line == 'accessWidener v2 named' ? 'accessWidener v2 official' : line
+}
+def officialAccessWidener = null
+if (!obfuscated) {
+	def source = rootProject.file("src/main/resources/teoe_map.accesswidener")
+	officialAccessWidener = file(".gradle/teoe_map.accesswidener")
+	def text = source.readLines('UTF-8').collect(accessWidenerHeader).join('\n') + '\n'
+	if (!officialAccessWidener.exists() || officialAccessWidener.getText('UTF-8') != text) {
+		officialAccessWidener.parentFile.mkdirs()
+		officialAccessWidener.setText(text, 'UTF-8')
+	}
+}
+
+loom {
+	splitEnvironmentSourceSets()
+
+	// WP-11, WP-71: accesso al palette di PalettedContainer per il classificatore dei chunk.
+	accessWidenerPath = obfuscated ? rootProject.file("src/main/resources/teoe_map.accesswidener") : officialAccessWidener
+
+	mods {
+		"teoe_map" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+// I test dei moduli Java puri (core, storage, lod) girano contro le classi del source set client.
+sourceSets {
+	test {
+		compileClasspath += sourceSets.client.output
+		runtimeClasspath += sourceSets.client.output
+	}
+}
+
+dependencies {
+	// To change the versions see the versions/<ver>/gradle.properties file
+	// WP-55: senza offuscamento non ci sono mappings né configurazioni mod* (le mod si usano come librerie normali).
+	def modImplementation = obfuscated ? 'modImplementation' : 'implementation'
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	if (obfuscated) {
+		mappings loom.officialMojangMappings()
+	}
+	add(modImplementation, "net.fabricmc:fabric-loader:${project.loader_version}")
+
+	// Fabric API. This is technically optional, but you probably want it anyway.
+	add(modImplementation, "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}")
+
+	add(modImplementation, "com.terraformersmc:modmenu:${project.modmenu_version}") {
+		exclude(group: "net.fabricmc.fabric-api")
+	}
+	add(modImplementation, "me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
+		exclude(group: "net.fabricmc.fabric-api")
+	}
+
+	testImplementation platform("org.junit:junit-bom:${project.junit_version}")
+	testImplementation "org.junit.jupiter:junit-jupiter"
+	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+test {
+	useJUnitPlatform {
+		// I benchmark (@Tag("bench")) si lanciano a parte con ./gradlew benchTest
+		excludeTags 'bench', 'heap'
+	}
+}
+
+// WP10: il test di memoria dello screenshot gira in una JVM con poco heap (fa parte di check/build).
+tasks.register('heapTest', Test) {
+	description = 'Esegue i test di memoria (@Tag("heap")) con -Xmx112m.'
+	group = 'verification'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	maxHeapSize = '112m'
+	useJUnitPlatform {
+		includeTags 'heap'
+	}
+	testLogging {
+		showStandardStreams = true
+	}
+}
+check.dependsOn heapTest
+
+// WP-55: i benchmark girano solo sulla versione in git (vcsVersion): il codice misurato è Java puro, uguale su tutte.
+// (tree è anche una Map: in Groovy tree.vcs cercherebbe la chiave "vcs", serve getVcs())
+if (stonecutter.current.project == stonecutter.tree.getVcs().project) {
+	// WP12: benchmark JUnit (@Tag("bench")), esclusi da test e da check. Dati in build/bench-data, cancellati alla fine.
+	// Parametri facoltativi: -PbenchTrailsRadius=<chunk> (default 100000 = 200k × 200k), -PbenchFrames=<n> (default 10000),
+	// -PbenchKeep=true (non cancella i dati generati).
+	tasks.register('benchTest', Test) {
+		description = 'Esegue i benchmark JUnit (@Tag("bench")): storage, fill sintetico, simulazione della camera.'
+		group = 'verification'
+		testClassesDirs = sourceSets.test.output.classesDirs
+		classpath = sourceSets.test.runtimeClasspath
+		maxHeapSize = '1g'
+		useJUnitPlatform {
+			includeTags 'bench'
+		}
+		systemProperty 'teoe_map.bench.dir', layout.buildDirectory.dir('bench-data').get().asFile.absolutePath
+		['benchTrailsRadius', 'benchFrames', 'benchKeep'].each { p ->
+			if (project.hasProperty(p)) {
+				systemProperty "teoe_map.${p}", project.property(p)
+			}
+		}
+		testLogging {
+			showStandardStreams = true
+		}
+		outputs.upToDateWhen { false }
+	}
+
+	// Nome storico del WP02.
+	tasks.register('bench') {
+		description = 'Alias di benchTest.'
+		group = 'verification'
+		dependsOn 'benchTest'
+	}
+}
+
+// WP-55: i valori che cambiano con la versione di Minecraft stanno nei gradle.properties di versions/<ver>/.
+// Vale per main (fabric.mod.json, access widener) e client (mixin del client).
+tasks.withType(ProcessResources).configureEach {
+	def metadata = [
+		"version": modVersion,
+		"loader_version": project.loader_version,
+		"minecraft_dependency": project.minecraft_dependency,
+		"java_version": javaVersion
+	]
+	inputs.properties metadata
+	inputs.property "obfuscated", obfuscated
+
+	filesMatching("fabric.mod.json") {
+		expand metadata
+	}
+	filesMatching("*.mixins.json") {
+		expand "java_version": javaVersion
+	}
+	if (!obfuscated) {
+		filesMatching("teoe_map.accesswidener") {
+			filter accessWidenerHeader
+		}
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = javaVersion
+}
+
+java {
+	// Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
+	// if it is present.
+	// If you remove this line, sources will not be generated.
+	withSourcesJar()
+
+	sourceCompatibility = JavaVersion.toVersion(javaVersion)
+	targetCompatibility = JavaVersion.toVersion(javaVersion)
+}
+
+jar {
+	def projectName = modId
+	inputs.property "projectName", projectName
+
+	// WP-32: il package com.teoe.map.elytra è LGPL-3.0 (codice portato, GUIDE §16.6): nel jar vanno anche la LGPL e la GPL
+	from(rootProject.files("LICENSE", "LICENSE-LGPL", "COPYING")) {
+		rename { "${it}_$projectName"}
+	}
+}
+
+// configure the maven publication
+publishing {
+	publications {
+		// WP-55: com.teoe.map:teoe_map:<versione>+<minecraft>, una pubblicazione per versione (docs/API.md)
+		create("mavenJava", MavenPublication) {
+			artifactId = modId
+			from components.java
+		}
+	}
+
+	// See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
+	repositories {
+		// Add repositories to publish to here.
+		// Notice: This block does NOT have the same function as the block in the top level.
+		// The repositories here will be used for publishing your artifact, not for
+		// retrieving dependencies.
+	}
+}

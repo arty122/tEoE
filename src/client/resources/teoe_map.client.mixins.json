@@ -1,0 +1,21 @@
+{
+	"required": true,
+	"package": "com.teoe.map.mixin",
+	"compatibilityLevel": "JAVA_${java_version}",
+	"client": [
+		"ClientCommonPacketListenerImplMixin",
+		"ClientPacketListenerMixin",
+		"KeyboardHandlerMixin",
+		"KeyboardInputMixin",
+		"LivingEntityMixin",
+		"LocalPlayerMixin",
+		"MinecraftMixin",
+		"MouseHandlerMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

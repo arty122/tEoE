@@ -1,0 +1,9 @@
+plugins {
+	id 'dev.kikugie.stonecutter'
+	// WP-55: Loom 1.19 contiene entrambi i plugin; build.gradle applica quello della versione (remap solo per la 1.21.11).
+	id 'net.fabricmc.fabric-loom-remap' version "${loom_version}" apply false
+	id 'net.fabricmc.fabric-loom' version "${loom_version}" apply false
+}
+
+// WP-55: versione attiva del sorgente condiviso. In git resta sempre 1.21.11 (la vcsVersion di settings.gradle).
+stonecutter.active '1.21.11'

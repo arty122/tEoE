@@ -1,0 +1,13 @@
+accessWidener v2 named
+
+# WP-11, WP-71: il classificatore dei chunk legge il palette delle sezioni (PalettedContainer.data.palette()).
+accessible class net/minecraft/world/level/chunk/PalettedContainer$Data
+accessible field net/minecraft/world/level/chunk/PalettedContainer data Lnet/minecraft/world/level/chunk/PalettedContainer$Data;
+
+# WP-33: il pilota elytra riconosce il fuoco d'artificio attaccato al giocatore (IFireworkRocketEntity di Baritone).
+accessible field net/minecraft/world/entity/projectile/FireworkRocketEntity attachedToEntity Lnet/minecraft/world/entity/LivingEntity;
+
+# WP-36: linee del volo elytra nel mondo (IRenderPipelines e IRenderType del Baritone di Meteor). Fabric API le apre
+# già con i suoi access widener transitivi; le voci qui le rendono esplicite.
+accessible field net/minecraft/client/renderer/RenderPipelines LINES_SNIPPET Lcom/mojang/blaze3d/pipeline/RenderPipeline$Snippet;
+accessible method net/minecraft/client/renderer/rendertype/RenderType create (Ljava/lang/String;Lnet/minecraft/client/renderer/rendertype/RenderSetup;)Lnet/minecraft/client/renderer/rendertype/RenderType;

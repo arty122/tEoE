@@ -1,0 +1,53 @@
+package com.teoe.map;
+
+import com.teoe.map.action.MapActions;
+import com.teoe.map.bridge.GameHost;
+import com.teoe.map.checkpoint.Checkpoints;
+import com.teoe.map.classify.Classifiers;
+import com.teoe.map.config.Keybinds;
+import com.teoe.map.config.TeoeMapConfig;
+import com.teoe.map.debug.DebugCommands;
+import com.teoe.map.debug.DebugOverlay;
+import com.teoe.map.elytra.ElytraPilot;
+import com.teoe.map.elytra.ElytraWorld;
+import com.teoe.map.elytra.look.RotationControl;
+import com.teoe.map.elytra.render.ElytraWorldRenderer;
+import com.teoe.map.minimap.Minimap;
+import com.teoe.map.nav.NavActions;
+import com.teoe.map.nav.NavQuickClick;
+import com.teoe.map.nav.Navigation;
+import com.teoe.map.session.SessionManager;
+import com.teoe.map.view.MapController;
+
+import net.fabricmc.api.ClientModInitializer;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class TeoeMapClient implements ClientModInitializer {
+	public static final String MOD_ID = "teoe_map";
+
+	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+
+	@Override
+	public void onInitializeClient() {
+		TeoeMapConfig.get(); // legge (o crea) config/teoe_map.json
+		Keybinds.register();
+		Classifiers.initFromSystemProperty();
+		SessionManager.init();
+		Checkpoints.init(); // dopo SessionManager: al JOIN la sessione è già aperta
+		Navigation.init(); // coda di navigazione (SPEC §15), come i checkpoint
+		ElytraWorld.init(); // contesto del pathfinder elytra del Nether (WP-32)
+		RotationControl.init(); // rotazioni del pilota elytra con free look (WP-33)
+		ElytraPilot.init(); // dopo RotationControl: l'aim processor fa tick prima del pilota (WP-33)
+		ElytraWorldRenderer.init(); // volo e anteprima elytra disegnati nel mondo (WP-36)
+		MapController.init();
+		Minimap.init(); // dopo MapController: ne usa vista, zoom e cache
+		MapActions.init(); // menu contestuale con le azioni di action (WP-49: azioni interne)
+		NavActions.register(MapActions.registry()); // le azioni di navigazione (action non dipende da nav)
+		NavQuickClick.init(); // dopo MapActions: click della rotellina sulla mappa (WP-31)
+		DebugCommands.init(); // /teoemap … solo con -Dteoe_map.debugCommands=true, tranne elytra dump (WP12, WP-49, WP-53)
+		DebugOverlay.init(); // dopo MapController: si disegna sopra la mappa
+		GameHost.init(); // in fondo (WP-49): API pubblica pronta, poi i plugin dell'entrypoint "teoe_map"
+	}
+}
