@@ -687,6 +687,114 @@ class NavLayerTest {
 		assertEquals(List.of(0L, 0L), statusKm(layer, queues, DimKey.OVERWORLD, new NavDistance.Pos(1000.5, 1000.5)));
 	}
 
+	// ------------------------------------------------------------------ WP-82: tempo stimato
+
+	@Test
+	void theRunningQueueHasTheEstimatedTimeAfterTheKilometres() {
+		// 5000 blocchi di goal più 2000 dal giocatore = 7000 blocchi; a 20 blocchi/s sono 350 s, 6 min (5,83 per eccesso).
+		NavQueues queues = queues(spiral(DimKey.NETHER, new BlockXZ(0, 0), new BlockXZ(3000, 4000)));
+		queues.resume(DimKey.NETHER);
+		NavLayer layer = new NavLayer(NETHER_ONLY);
+		NavDistance.Pos player = new NavDistance.Pos(0.5, -1999.5);
+
+		TranslatableContents part = tc(layer.statusParts(queues, DimKey.NETHER, player, 20).getFirst());
+		assertEquals("teoe_map.nav.status.distance_eta", part.getKey());
+		assertEquals(5, part.getArgs().length);
+		assertEquals(1, part.getArgs()[1]);
+		assertEquals(List.of(7L, 0L), km(part.getArgs()[2]));
+		TranslatableContents approx = tc(part.getArgs()[3]);
+		assertEquals("teoe_map.nav.eta.approx", approx.getKey());
+		TranslatableContents time = tc(approx.getArgs()[0]);
+		assertEquals("teoe_map.nav.eta.minutes", time.getKey());
+		assertEquals(List.of(6L), List.of(time.getArgs()));
+		assertEquals("teoe_map.nav.state.running", tc(part.getArgs()[4]).getKey());
+
+		// Più lento: 1 h 57 min (7000 / 1 = 7000 s = 116,67 min → 117).
+		TranslatableContents slow = tc(tc(tc(layer.statusParts(queues, DimKey.NETHER, player, 1).getFirst())
+				.getArgs()[3]).getArgs()[0]);
+		assertEquals("teoe_map.nav.eta.hours_minutes", slow.getKey());
+		assertEquals(List.of(1L, 5L, 7L), List.of(slow.getArgs()));
+	}
+
+	@Test
+	void withoutAMeasuredSpeedTheLineIsTheOneWithTheKilometres() {
+		NavQueues queues = queues(spiral(DimKey.NETHER, new BlockXZ(0, 0), new BlockXZ(1000, 0)));
+		queues.resume(DimKey.NETHER);
+		NavLayer layer = new NavLayer(NETHER_ONLY);
+		NavDistance.Pos player = new NavDistance.Pos(0.5, 0.5);
+		for (double speed : new double[] {Double.NaN, 0, NavEta.MIN_SPEED / 2, -20}) {
+			TranslatableContents part = tc(layer.statusParts(queues, DimKey.NETHER, player, speed).getFirst());
+			assertEquals("teoe_map.nav.status.distance", part.getKey(), "velocità " + speed);
+			assertEquals(4, part.getArgs().length);
+		}
+		// Le versioni senza velocità (WP-67) non hanno il tempo.
+		assertEquals("teoe_map.nav.status.distance",
+				tc(layer.statusParts(queues, DimKey.NETHER, player).getFirst()).getKey());
+		assertEquals(layer.statusLine(queues, DimKey.NETHER, player),
+				layer.statusLine(queues, DimKey.NETHER, player, Double.NaN));
+	}
+
+	@Test
+	void pausedAndWaitingQueuesHaveNoTime() {
+		NavQueues queues = queues(spiral(DimKey.OVERWORLD, new BlockXZ(0, 0), new BlockXZ(0, 2500)),
+				spiral(DimKey.NETHER, new BlockXZ(0, 0), new BlockXZ(1000, 0)));
+		NavLayer overlay = new NavLayer(BOTH);
+		NavDistance.Pos origin = new NavDistance.Pos(0.5, 0.5);
+		// In pausa: nessuna coda ha km né tempo, anche con una velocità.
+		for (Component p : overlay.statusParts(queues, DimKey.NETHER, origin, 20)) {
+			assertEquals("teoe_map.nav.status", tc(p).getKey());
+		}
+		// Attiva nel Nether: la coda OW è in attesa, senza tempo; quella del Nether ce l'ha.
+		queues.resume(DimKey.NETHER);
+		List<Component> parts = overlay.statusParts(queues, DimKey.NETHER, origin, 20);
+		assertEquals("teoe_map.nav.status", tc(parts.get(0)).getKey());
+		assertEquals("teoe_map.nav.state.waiting", tc(tc(parts.get(0)).getArgs()[2]).getKey());
+		assertEquals("teoe_map.nav.status.distance_eta", tc(parts.get(1)).getKey());
+	}
+
+	@Test
+	void withTheFollowerTheTimeIsAMinimum() {
+		NavTask follow = NavTask.create(NavTask.Kind.TRAIL_FOLLOW, DimKey.NETHER, NavTask.Mode.ELYTRA, "F",
+				List.of(new BlockXZ(1000, 2000)));
+		NavQueues queues = queues(spiral(DimKey.NETHER, new BlockXZ(0, 0), new BlockXZ(1000, 0)), follow);
+		queues.resume(DimKey.NETHER);
+		TranslatableContents part = tc(new NavLayer(NETHER_ONLY)
+				.statusParts(queues, DimKey.NETHER, new NavDistance.Pos(0.5, 0.5), 1).getFirst());
+		assertEquals("teoe_map.nav.status.distance_eta", part.getKey());
+		assertEquals("teoe_map.nav.distance.min", tc(part.getArgs()[2]).getKey());
+		TranslatableContents min = tc(part.getArgs()[3]);
+		assertEquals("teoe_map.nav.distance.min", min.getKey(), "≥ e non ~");
+		TranslatableContents time = tc(min.getArgs()[0]);
+		assertEquals("teoe_map.nav.eta.minutes", time.getKey(), "3000 blocchi a 1 blocco/s: 50 min");
+		assertEquals(List.of(50L), List.of(time.getArgs()));
+	}
+
+	@Test
+	void theEtaText() {
+		assertNull(NavLayer.etaText(Double.NaN, false));
+		assertEquals("teoe_map.nav.eta.under_minute", tc(tc(NavLayer.etaText(10, false)).getArgs()[0]).getKey());
+		TranslatableContents approx = tc(NavLayer.etaText(3900, false));
+		assertEquals("teoe_map.nav.eta.approx", approx.getKey());
+		assertEquals(List.of(1L, 0L, 5L), List.of(tc(approx.getArgs()[0]).getArgs()));
+		assertEquals("teoe_map.nav.distance.min", tc(NavLayer.etaText(3900, true)).getKey());
+	}
+
+	@Test
+	void theTimeKeysAreTranslatedInBothLanguages() throws IOException {
+		JsonObject it = lang("it_it");
+		JsonObject en = lang("en_us");
+		assertEquals("Coda %s: %s azioni · %s · %s · %s", it.get("teoe_map.nav.status.distance_eta").getAsString());
+		assertEquals("%s queue: %s actions · %s · %s · %s", en.get("teoe_map.nav.status.distance_eta").getAsString());
+		for (JsonObject l : List.of(it, en)) {
+			assertEquals("~%s", l.get("teoe_map.nav.eta.approx").getAsString());
+			assertEquals("< 1 min", l.get("teoe_map.nav.eta.under_minute").getAsString());
+			assertEquals("%s min", l.get("teoe_map.nav.eta.minutes").getAsString());
+			// I minuti a due cifre sono due argomenti, decine e unità: niente Locale né String.format.
+			assertEquals("%s h %s%s min", l.get("teoe_map.nav.eta.hours_minutes").getAsString());
+			assertEquals("%s h", l.get("teoe_map.nav.eta.hours").getAsString());
+		}
+	}
+
 	private static JsonObject lang(String name) throws IOException {
 		String path = "/assets/teoe_map/lang/" + name + ".json";
 		try (InputStream in = NavLayerTest.class.getResourceAsStream(path)) {
