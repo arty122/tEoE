@@ -5,12 +5,10 @@ import com.teoe.map.view.MapView;
 
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * La geometria dei goal delle azioni di navigazione nello spazio di una vista, calcolata una volta e tenuta finché
@@ -180,7 +178,17 @@ final class NavGeometryCache {
 
 		/** Il livello {@code level}, calcolato al primo uso; si tengono gli ultimi {@link #MAX_LEVELS} usati. */
 		Level level(int level, long now) {
+			return level(level, now, true);
+		}
+
+		/**
+		 * Il livello {@code level}; se non è ancora calcolato e {@code mayBuild} è falso, il livello già calcolato più
+		 * vicino (si calcola comunque se non ce n'è nessuno). Così un cambio di zoom con tante azioni grandi calcola i
+		 * livelli nuovi in più frame ({@link NavDrawPlan#LEVEL_BUILD_BUDGET}).
+		 */
+		Level level(int level, long now, boolean mayBuild) {
 			int oldest = 0;
+			Level nearest = null;
 			for (int i = 0; i < levels.length; i++) {
 				Level l = levels[i];
 				if (l != null && l.level == level) {
@@ -191,9 +199,16 @@ final class NavGeometryCache {
 					oldest = i;
 					break;
 				}
+				if (nearest == null || Math.abs(l.level - level) < Math.abs(nearest.level - level)) {
+					nearest = l;
+				}
 				if (l.lastUsed < levels[oldest].lastUsed) {
 					oldest = i;
 				}
+			}
+			if (!mayBuild && nearest != null) {
+				nearest.lastUsed = now;
+				return nearest;
 			}
 			Level l = new Level(this, level);
 			l.lastUsed = now;
@@ -292,13 +307,38 @@ final class NavGeometryCache {
 			}
 
 			// doppioni (stessi pixel del livello agli estremi): si tiene l'ultimo
-			Set<SegmentKey> seen = new HashSet<>();
+			// (tabella a indirizzamento aperto sugli estremi impacchettati: niente oggetti per tratto)
+			long[] keyA = new long[sc];
+			long[] keyB = new long[sc];
+			int mask = Integer.highestOneBit(Math.max(2, sc) * 2) * 2 - 1;
+			int[] table = new int[mask + 1]; // 0 = vuota, altrimenti posizione del tratto + 1
 			boolean[] drop = new boolean[sc];
 			int dropped = 0;
 			for (int i = sc - 1; i >= 0; i--) {
-				if (!seen.add(SegmentKey.of(pixel(x[a[i]]), pixel(z[a[i]]), pixel(x[b[i]]), pixel(z[b[i]])))) {
+				long ka = pack(x[a[i]], z[a[i]]);
+				long kb = pack(x[b[i]], z[b[i]]);
+				if (ka > kb) { // senza verso
+					long tmp = ka;
+					ka = kb;
+					kb = tmp;
+				}
+				keyA[i] = ka;
+				keyB[i] = kb;
+				int h = (int) (mix(ka * 0x9E3779B97F4A7C15L + kb) & mask);
+				boolean dup = false;
+				while (table[h] != 0) {
+					int o = table[h] - 1;
+					if (keyA[o] == ka && keyB[o] == kb) {
+						dup = true;
+						break;
+					}
+					h = (h + 1) & mask;
+				}
+				if (dup) {
 					drop[i] = true;
 					dropped++;
+				} else {
+					table[h] = i + 1;
 				}
 			}
 			int count = sc - dropped;
@@ -327,9 +367,21 @@ final class NavGeometryCache {
 			}
 		}
 
-		/** Il pixel del livello della coordinata {@code v} della vista. */
-		private long pixel(double v) {
-			return (long) Math.floor(v * scale);
+		/**
+		 * Il pixel del livello del punto {@code (vx, vz)} della vista, impacchettato: 32 bit per asse (al livello più alto,
+		 * 64 px per chunk, il Nether ×8 al bordo del mondo arriva a ~10^9 px, dentro un {@code int}).
+		 */
+		private long pack(double vx, double vz) {
+			long px = (long) Math.floor(vx * scale);
+			long pz = (long) Math.floor(vz * scale);
+			return (px << 32) | (pz & 0xFFFFFFFFL);
+		}
+
+		/** Il mescolamento finale di SplitMix64, per la tabella dei doppioni. */
+		private static long mix(long v) {
+			v = (v ^ (v >>> 30)) * 0xBF58476D1CE4E5B9L;
+			v = (v ^ (v >>> 27)) * 0x94D049BB133111EBL;
+			return v ^ (v >>> 31);
 		}
 
 		/** La posizione in {@link #kept} del primo goal tenuto con indice maggiore di {@code index}. */
@@ -386,16 +438,6 @@ final class NavGeometryCache {
 			int[] out = new int[n];
 			System.arraycopy(a, 0, out, 0, n);
 			return out;
-		}
-	}
-
-	/** Gli estremi di un tratto in pixel del livello, senza verso. */
-	private record SegmentKey(long x0, long z0, long x1, long z1) {
-		static SegmentKey of(long x0, long z0, long x1, long z1) {
-			if (x0 > x1 || (x0 == x1 && z0 > z1)) {
-				return new SegmentKey(x1, z1, x0, z0);
-			}
-			return new SegmentKey(x0, z0, x1, z1);
 		}
 	}
 }

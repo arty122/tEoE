@@ -45,6 +45,12 @@ final class NavDrawPlan {
 	static final int MARGIN = 16;
 	/** Sotto questa lunghezza, in pixel della GUI, un tratto ritagliato non si disegna. */
 	static final double MIN_LINE = 0.5;
+	/**
+	 * Goal oltre i quali in un frame non si calcolano altri livelli di dettaglio: dopo un cambio di zoom le azioni
+	 * rimaste si disegnano per qualche frame col livello già pronto più vicino (con 20 azioni da 20.000 goal un livello
+	 * nuovo costa ~10 ms in tutto, 2–3 ms per frame così).
+	 */
+	static final int LEVEL_BUILD_BUDGET = 100_000;
 
 	private double[] seg = new double[256];
 	private int[] segColor = new int[64];
@@ -118,6 +124,7 @@ final class NavDrawPlan {
 		cache.sweep();
 		long now = cache.now();
 		int level = NavGeometryCache.levelFor(cam.pixelsPerChunk());
+		int budget = LEVEL_BUILD_BUDGET;
 		setRect(cam);
 		for (NavQueue q : queues.all()) {
 			if (!dims.contains(q.dim())) {
@@ -136,12 +143,21 @@ final class NavDrawPlan {
 				if (g == null) {
 					break; // la dimensione della coda non si mostra in questa vista
 				}
-				Level lv = g.level(level, now);
 				int s = t.index();
 				double sx = cam.chunkToScreenX(g.x[s]);
 				double sy = cam.chunkToScreenZ(g.z[s]);
-				int p = firstKeptAfterCurrent(g, lv, s);
 				boolean visible = g.maxX >= minVX && g.minX <= maxVX && g.maxZ >= minVZ && g.minZ <= maxVZ;
+				// un'azione fuori dallo schermo non chiede nemmeno il livello: restano le linee verso il goal corrente
+				Level lv = null;
+				int p = 0;
+				if (visible) {
+					int builds = g.levelBuilds;
+					lv = g.level(level, now, budget > 0);
+					if (g.levelBuilds != builds) {
+						budget -= g.size();
+					}
+					p = firstKeptAfterCurrent(g, lv, s);
+				}
 				boolean allMarkers = t.kind() == NavTask.Kind.FINISH || t.kind() == NavTask.Kind.TRAIL_FOLLOW;
 				boolean currentOnScreen = onScreen(sx, sy);
 				int count = visible ? keptOnScreen(g, lv, p, cam, currentOnScreen ? 1 : 0, allMarkers) : 0;
@@ -226,7 +242,7 @@ final class NavDrawPlan {
 				if (g.maxX < cx - r || g.minX > cx + r || g.maxZ < cz - r || g.minZ > cz + r) {
 					continue;
 				}
-				Level lv = g.level(level, now);
+				Level lv = g.level(level, now, false); // il livello del frame disegnato (o il più vicino pronto)
 				int s = t.index();
 				hit.check(t, s, q.dim(), n + 1, cam.chunkToScreenX(g.x[s]), cam.chunkToScreenZ(g.z[s]));
 				int p = firstKeptAfterCurrent(g, lv, s);

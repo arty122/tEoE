@@ -142,16 +142,25 @@ class NavLayerBenchTest {
 			cam.setPixelsPerChunk(cam.minPixelsPerChunk());
 			double[] c = center(queues, OVERLAY);
 			cam.centerOn(c[0], c[1]);
+			Set<DimKey> dims = Set.of(DimKey.OVERWORLD, DimKey.NETHER);
+			double minPpc = cam.minPixelsPerChunk();
 			long best = Long.MAX_VALUE;
+			long bestLevel = Long.MAX_VALUE;
 			for (int run = 0; run < 5; run++) {
 				NavGeometryCache cache = new NavGeometryCache();
+				cam.setPixelsPerChunk(minPpc);
 				long s = System.nanoTime();
-				new NavDrawPlan().compute(queues, Set.of(DimKey.OVERWORLD, DimKey.NETHER), OVERLAY, cam, null,
-						Double.NaN, Double.NaN, cache);
+				new NavDrawPlan().compute(queues, dims, OVERLAY, cam, null, Double.NaN, Double.NaN, cache);
 				best = Math.min(best, System.nanoTime() - s);
+				// zoom al livello dopo: la geometria c'è già, si calcola solo il livello nuovo
+				cam.setPixelsPerChunk(minPpc * 2);
+				s = System.nanoTime();
+				new NavDrawPlan().compute(queues, dims, OVERLAY, cam, null, Double.NaN, Double.NaN, cache);
+				bestLevel = Math.min(bestLevel, System.nanoTime() - s);
 			}
-			System.out.printf(Locale.ROOT, "[WP-77] primo frame (geometria e livello) %s, overlay, max zoom-out: %.2f ms"
-					+ " (migliore di 5)%n", set, best / 1e6);
+			System.out.printf(Locale.ROOT, "[WP-77] primo frame (geometria e livello) %s, overlay, max zoom-out: %.2f ms;"
+					+ " primo frame dopo un cambio di livello (al più NavDrawPlan.LEVEL_BUILD_BUDGET goal): %.2f ms"
+					+ " (migliori di 5)%n", set, best / 1e6, bestLevel / 1e6);
 		}
 	}
 

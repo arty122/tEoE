@@ -318,6 +318,29 @@ class NavDrawPlanTest {
 	}
 
 	@Test
+	void aZoomChangeBuildsTheNewLevelsOverMoreFrames() {
+		NavTask[] tasks = new NavTask[3];
+		for (int t = 0; t < 3; t++) {
+			List<BlockXZ> goals = new ArrayList<>();
+			for (int i = 0; i < NavDrawPlan.LEVEL_BUILD_BUDGET / 2; i++) { // due azioni esauriscono il budget
+				goals.add(new BlockXZ(i % 200 * 8 - 800, t * 100 + i / 200));
+			}
+			tasks[t] = task(NavTask.Kind.AREA_SCAN, DimKey.OVERWORLD, goals);
+		}
+		NavQueues q = queues(tasks);
+		NavGeometryCache cache = new NavGeometryCache();
+		NavDrawPlan plan = new NavDrawPlan();
+		plan.compute(q, OW_ONLY, OVERWORLD, camera(1), null, Double.NaN, Double.NaN, cache);
+		List<NavGeometryCache.Geometry> g = q.get(DimKey.OVERWORLD).tasks().stream()
+				.map(t -> cache.get(t, OVERWORLD)).toList();
+		assertEquals(List.of(1, 1, 1), g.stream().map(x -> x.levelBuilds).toList(), "nessun livello pronto: tutti");
+		plan.compute(q, OW_ONLY, OVERWORLD, camera(0.5), null, Double.NaN, Double.NaN, cache);
+		assertEquals(List.of(2, 2, 1), g.stream().map(x -> x.levelBuilds).toList(), "oltre il budget: il livello vecchio");
+		plan.compute(q, OW_ONLY, OVERWORLD, camera(0.5), null, Double.NaN, Double.NaN, cache);
+		assertEquals(List.of(2, 2, 2), g.stream().map(x -> x.levelBuilds).toList());
+	}
+
+	@Test
 	void duplicateSegmentsAreDrawnOnceAndTheLineStartsAtTheCurrentGoal() {
 		// Spirale fitta vista da lontano: le spire si sovrappongono nello stesso pixel.
 		NavTask spiral = task(NavTask.Kind.SPIRAL, DimKey.OVERWORLD, SpiralPlanner.plan(new BlockXZ(0, 0), 2000, 1));
