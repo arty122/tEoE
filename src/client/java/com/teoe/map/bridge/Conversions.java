@@ -109,17 +109,19 @@ public final class Conversions {
 
 	public static MapPin toApi(Pin p) {
 		return new MapPin(p.id(), toApi(p.dim()), p.blockX(), p.blockZ(), p.icon(), p.label(), p.source(),
-				p.createdAt());
+				p.createdAt(), p.worldSize());
 	}
 
 	/**
 	 * Il pin interno con gli stessi campi.
 	 *
-	 * @throws IllegalArgumentException se {@code source}, {@code icon} o {@code label} non sono validi per un
+	 * @throws IllegalArgumentException se {@code source}, {@code icon}, {@code label} o {@code worldSize} non sono
+	 *                                  validi per un
 	 *                                  {@link Pin}
 	 */
 	public static Pin toInternal(MapPin p) {
-		return new Pin(p.id(), toInternal(p.dim()), p.x(), p.z(), p.createdAt(), p.source(), p.icon(), p.label());
+		return new Pin(p.id(), toInternal(p.dim()), p.x(), p.z(), p.createdAt(), p.source(), p.icon(), p.label(),
+				p.worldSize());
 	}
 
 	public static List<MapPin> toApiPins(List<Pin> list) {

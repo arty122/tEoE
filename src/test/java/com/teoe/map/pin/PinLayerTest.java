@@ -37,8 +37,22 @@ class PinLayerTest {
 	private static final MapView NETHER = new MapView("nether", Component.literal("N"), DimKey.NETHER, List.of());
 	private static final Set<DimKey> OVERLAY = Set.of(DimKey.OVERWORLD, DimKey.NETHER);
 
+	/**
+	 * Una grandezza nel mondo (WP-86) con cui il pin è grande {@link PinDrawPlan#ICON_SIZE} fino a 4 px per chunk, lo
+	 * zoom di default (la regola unica del WP-85).
+	 */
+	private static final int LOCAL = PinDrawPlan.ICON_SIZE * 4;
+	/** Pixel per chunk da cui un pin di {@link #LOCAL} blocchi è grande {@link PinDrawPlan#ICON_SIZE}. */
+	private static final double FULL_PPC = 16.0 * PinDrawPlan.ICON_SIZE / LOCAL;
+
+	/** Un pin del giocatore: grandezza senza limite. */
 	private static Pin at(DimKey dim, int x, int z) {
 		return Pin.ofPlayer(dim, x, z, 0);
+	}
+
+	/** Un pin grande al più {@code worldSize} blocchi nel mondo (WP-86). */
+	private static Pin sized(DimKey dim, int x, int z, int worldSize) {
+		return new Pin(UUID.randomUUID(), dim, x, z, 0, null, null, null, worldSize);
 	}
 
 	/** 200 × 200 px, {@code ppc} px per chunk, centro in {@code (cx, cz)}: il chunk c sta in 100 + ppc · (c − cx). */
@@ -47,6 +61,14 @@ class PinLayerTest {
 		cam.setViewport(200, 200, 1);
 		cam.setPixelsPerChunk(ppc);
 		cam.centerOn(cx, cz);
+		return cam;
+	}
+
+	/** 200 × 20000 px, {@code ppc} px per chunk, centro nel chunk (0, 100). */
+	private static Camera tall(double ppc) {
+		Camera cam = camera(ppc, 0, 0);
+		cam.setViewport(200, 20000, 1);
+		cam.centerOn(0, 100);
 		return cam;
 	}
 
@@ -159,21 +181,25 @@ class PinLayerTest {
 		assertEquals(List.of(b, same), pins(plan.visible(index, OVERWORLD, camera(5, 0, 0))));
 		// Più vicino: a e b distano 8 px e si vedono entrambi; c e same restano uno.
 		assertEquals(List.of(a, b, same), pins(plan.visible(index, OVERWORLD, camera(8, 0, 0))));
-		// Più lontano si diradano: resta il più recente (finché l'icona è grande almeno mezzo pixel).
-		double far = PinDrawPlan.FULL_SIZE_PPC / PinDrawPlan.ICON_SIZE;
-		assertEquals(1, PinDrawPlan.iconSize(far));
-		assertEquals(List.of(same), pins(plan.visible(index, OVERWORLD, camera(far, 0, 0))));
-		// Molto lontano (WP-85) l'icona sarebbe sotto mezzo pixel: spariscono.
-		assertEquals(List.of(), plan.visible(index, OVERWORLD, camera(1 / 64.0, 0, 0)));
+		// Più lontano si diradano: resta il più recente, anche molto lontano (grandezza senza limite, WP-86).
+		assertEquals(List.of(same), pins(plan.visible(index, OVERWORLD, camera(FULL_PPC / PinDrawPlan.ICON_SIZE, 0, 0))));
+		assertEquals(List.of(same), pins(plan.visible(index, OVERWORLD, camera(1 / 4096.0, 0, 0))));
+		// Con una grandezza nel mondo (WP-85) da molto lontano l'icona sarebbe sotto mezzo pixel: spariscono.
+		PinIndex local = PinIndex.of(List.of(sized(DimKey.OVERWORLD, 0, 0, LOCAL), sized(DimKey.OVERWORLD, 64, 0, LOCAL)));
+		double far = FULL_PPC / PinDrawPlan.ICON_SIZE;
+		assertEquals(1, PinDrawPlan.iconSize(far, LOCAL));
+		assertEquals(1, plan.visible(local, OVERWORLD, camera(far, 0, 0)).size());
+		assertEquals(List.of(), plan.visible(local, OVERWORLD, camera(1 / 64.0, 0, 0)));
 	}
 
 	@Test
 	void keptPinsAreAlwaysAtLeastSixPixelsApart() {
 		Random rnd = new Random(7);
 		List<Pin> all = new ArrayList<>();
+		int[] sizes = {Pin.UNLIMITED_SIZE, LOCAL, 16, 1000};
 		for (int i = 0; i < 4000; i++) {
-			all.add(at(i % 3 == 0 ? DimKey.NETHER : DimKey.OVERWORLD, rnd.nextInt(8001) - 4000,
-					rnd.nextInt(8001) - 4000));
+			all.add(sized(i % 3 == 0 ? DimKey.NETHER : DimKey.OVERWORLD, rnd.nextInt(8001) - 4000,
+					rnd.nextInt(8001) - 4000, sizes[rnd.nextInt(sizes.length)]));
 		}
 		PinIndex index = PinIndex.of(all);
 		double min2 = PinDrawPlan.MIN_SPACING * PinDrawPlan.MIN_SPACING;
@@ -182,9 +208,12 @@ class PinLayerTest {
 			Camera cam = camera(ppc, 0, 0);
 			cam.setViewport(2000, 2000, 1);
 			cam.centerOn(0, 0);
-			// Sullo schermo, allo zoom vero: almeno 6 px tra due pin disegnati (nessuno, se lì sono sotto mezzo pixel).
+			// Sullo schermo, allo zoom vero: almeno 6 px tra due pin disegnati, nessuno sotto mezzo pixel (WP-86).
 			List<PinDrawPlan.Placed> placed = plan.visible(index, OVERWORLD, cam);
-			assertEquals(PinDrawPlan.iconSize(ppc) == 0, placed.isEmpty(), "a " + ppc + " px per chunk");
+			assertFalse(placed.isEmpty(), "a " + ppc + " px per chunk");
+			for (PinDrawPlan.Placed p : placed) {
+				assertTrue(p.size() > 0, "a " + ppc + " px per chunk");
+			}
 			for (int i = 0; i < placed.size(); i++) {
 				for (int j = i + 1; j < placed.size(); j++) {
 					double dx = placed.get(i).x() - placed.get(j).x();
@@ -192,8 +221,8 @@ class PinLayerTest {
 					assertTrue(dx * dx + dy * dy >= min2 - 1e-6, "a " + ppc + " px per chunk");
 				}
 			}
-			// Su tutta la vista, alla scala del livello: i tenuti distano almeno 6 px, e ogni pin tolto ha un pin
-			// tenuto più recente a meno di 6 px.
+			// Su tutta la vista, alla scala del livello: i tenuti distano almeno 6 px, e ogni pin tolto è sotto mezzo
+			// pixel alla scala del livello (WP-86) o ha un pin tenuto più recente a meno di 6 px.
 			double levelPpc = Math.scalb(1.0, PinDrawPlan.levelFor(ppc));
 			List<Pin> keptList = plan.level(index, OVERWORLD, PinDrawPlan.levelFor(ppc)).kept().all();
 			Set<Pin> kept = new HashSet<>(keptList);
@@ -208,7 +237,8 @@ class PinLayerTest {
 			}
 			for (int i = 0; i < all.size(); i++) {
 				Pin p = all.get(i);
-				if (kept.contains(p)) {
+				double scale = PinDrawPlan.scaleFor(DimKey.OVERWORLD, p.dim());
+				if (kept.contains(p) || PinDrawPlan.iconSize(levelPpc * scale, p.worldSize()) == 0) {
 					continue;
 				}
 				double[] v = PinDrawPlan.viewPos(OVERWORLD, p);
@@ -296,27 +326,37 @@ class PinLayerTest {
 		assertNull(plan.hitTest(index, OVERWORLD, cam, 101, top + s + 1));
 	}
 
-	/** WP-85: ICON_SIZE dallo zoom di default in su, sotto in proporzione allo zoom (fissa nel mondo), poi 0. */
+	/**
+	 * WP-85 e WP-86: ICON_SIZE finché la grandezza nel mondo la riempie, sotto in proporzione allo zoom (fissa nel
+	 * mondo), poi 0; senza limite sempre ICON_SIZE.
+	 */
 	@Test
 	void iconsShrinkWithTheMapAndVanishBelowHalfAPixel() {
 		int max = PinDrawPlan.ICON_SIZE;
-		double full = PinDrawPlan.FULL_SIZE_PPC;
-		assertEquals(max, PinDrawPlan.iconSize(32));
-		assertEquals(max, PinDrawPlan.iconSize(full));
-		assertEquals(Math.round(max / 2.0), PinDrawPlan.iconSize(full / 2));
-		assertEquals(Math.round(max / 4.0), PinDrawPlan.iconSize(full / 4));
-		assertEquals(1, PinDrawPlan.iconSize(full / max));
-		assertEquals(0, PinDrawPlan.iconSize(full / max / 2.5), "sotto mezzo pixel");
-		assertEquals(0, PinDrawPlan.iconSize(1 / 4096.0));
-		assertEquals(0, PinDrawPlan.iconSize(0));
+		double full = FULL_PPC;
+		assertEquals(max, PinDrawPlan.iconSize(32, LOCAL));
+		assertEquals(max, PinDrawPlan.iconSize(full, LOCAL));
+		assertEquals(Math.round(max / 2.0), PinDrawPlan.iconSize(full / 2, LOCAL));
+		assertEquals(Math.round(max / 4.0), PinDrawPlan.iconSize(full / 4, LOCAL));
+		assertEquals(1, PinDrawPlan.iconSize(full / max, LOCAL));
+		assertEquals(0, PinDrawPlan.iconSize(full / max / 2.5, LOCAL), "sotto mezzo pixel");
+		assertEquals(0, PinDrawPlan.iconSize(1 / 4096.0, LOCAL));
+		assertEquals(0, PinDrawPlan.iconSize(0, LOCAL));
 		int previous = Integer.MAX_VALUE;
 		for (double ppc = 32; ppc > 1e-4; ppc *= 0.9) {
-			int size = PinDrawPlan.iconSize(ppc);
+			int size = PinDrawPlan.iconSize(ppc, LOCAL);
 			assertTrue(size <= previous && size >= 0 && size <= max, ppc + "");
 			// Fissa nel mondo: al più mezzo pixel dalla grandezza proporzionale.
 			assertTrue(Math.abs(size - Math.min(max, max * ppc / full)) <= 0.5, ppc + "");
 			previous = size;
+			assertEquals(max, PinDrawPlan.iconSize(ppc, Pin.UNLIMITED_SIZE), "senza limite: " + ppc);
 		}
+		// Il lato è worldSize blocchi sullo schermo: 1 blocco a 32 px per chunk = 2 px; 1000 blocchi pieni a lungo.
+		assertEquals(2, PinDrawPlan.iconSize(32, 1));
+		assertEquals(max, PinDrawPlan.iconSize(16.0 * max / 1000, 1000));
+		assertEquals(Math.round(max / 2.0), PinDrawPlan.iconSize(8.0 * max / 1000, 1000));
+		assertEquals(max, PinDrawPlan.iconSize(1e-9, Pin.UNLIMITED_SIZE));
+		assertEquals(max, PinDrawPlan.iconSize(0, Pin.UNLIMITED_SIZE));
 		// Bandierina di 4 px: la punta dell'asta sul bordo sinistro; icona della mod centrata.
 		Pin flag = at(DimKey.OVERWORLD, 0, 0);
 		Pin icon = new Pin(UUID.randomUUID(), DimKey.OVERWORLD, 0, 0, 0, "mymod", "mymod:x.png", null);
@@ -329,12 +369,12 @@ class PinLayerTest {
 	/** WP-85: a metà zoom disegno e hit-test usano l'icona piccola; da molto lontano niente pin né hit-test. */
 	@Test
 	void farAwayTheIconIsSmallerAndThenGone() {
-		Pin a = at(DimKey.OVERWORLD, 0, 0);
+		Pin a = sized(DimKey.OVERWORLD, 0, 0, LOCAL);
 		PinIndex index = PinIndex.of(List.of(a));
 		PinDrawPlan plan = new PinDrawPlan(Set.of(DimKey.OVERWORLD));
-		double half = PinDrawPlan.FULL_SIZE_PPC / 2;
+		double half = FULL_PPC / 2;
 		Camera cam = camera(half, 0, 0);
-		int small = PinDrawPlan.iconSize(half);
+		int small = PinDrawPlan.iconSize(half, LOCAL);
 		assertTrue(small > 0 && small < PinDrawPlan.ICON_SIZE);
 		PinDrawPlan.Placed p = plan.visible(index, OVERWORLD, cam).getFirst();
 		assertEquals(small, p.size());
@@ -348,5 +388,54 @@ class PinLayerTest {
 		assertEquals(List.of(), plan.visible(index, OVERWORLD, far));
 		PinDrawPlan.Placed center = new PinDrawPlan(Set.of(DimKey.OVERWORLD)).visible(index, OVERWORLD, cam).getFirst();
 		assertNull(plan.hitTest(index, OVERWORLD, far, center.x(), center.y()), "sparito: la rotellina non lo vede");
+	}
+
+	/** WP-86: ogni pin ha la sua grandezza; senza limite resta grande da lontano, gli altri spariscono prima. */
+	@Test
+	void eachPinHasItsOwnWorldSize() {
+		Pin always = at(DimKey.OVERWORLD, 0, 0);
+		Pin local = sized(DimKey.OVERWORLD, 0, 1600, LOCAL); // 100 chunk più in basso
+		Pin tiny = sized(DimKey.OVERWORLD, 0, 3200, 4);
+		PinIndex index = PinIndex.of(List.of(always, local, tiny));
+		PinDrawPlan plan = new PinDrawPlan(Set.of(DimKey.OVERWORLD));
+		List<PinDrawPlan.Placed> placed = plan.visible(index, OVERWORLD, tall(32));
+		assertEquals(List.of(always, local, tiny), pins(placed));
+		assertEquals(List.of(PinDrawPlan.ICON_SIZE, PinDrawPlan.ICON_SIZE, 8),
+				placed.stream().map(PinDrawPlan.Placed::size).toList(), "4 blocchi a 2 px per blocco");
+		placed = plan.visible(index, OVERWORLD, tall(1));
+		assertEquals(List.of(always, local), pins(placed), "il pin di 4 blocchi è già sparito");
+		assertEquals(List.of(PinDrawPlan.ICON_SIZE, PinDrawPlan.iconSize(1, LOCAL)),
+				placed.stream().map(PinDrawPlan.Placed::size).toList());
+		assertTrue(placed.get(1).size() < PinDrawPlan.ICON_SIZE);
+		Camera far = tall(1 / 1024.0);
+		assertEquals(List.of(always), pins(plan.visible(index, OVERWORLD, far)));
+		PinDrawPlan.Placed p = plan.visible(index, OVERWORLD, far).getFirst();
+		assertSame(always, plan.hitTest(index, OVERWORLD, far, p.x(), p.y() - 2));
+	}
+
+	/** WP-86: un pin che da lontano è sotto mezzo pixel non toglie col diradamento un pin più grande lì vicino. */
+	@Test
+	void aVanishedPinDoesNotThinOutABiggerOne() {
+		Pin big = at(DimKey.OVERWORLD, 0, 0);
+		Pin small = sized(DimKey.OVERWORLD, 16, 0, 4); // più recente, a un chunk
+		PinIndex index = PinIndex.of(List.of(big, small));
+		PinDrawPlan plan = new PinDrawPlan(Set.of(DimKey.OVERWORLD));
+		assertEquals(List.of(small), pins(plan.visible(index, OVERWORLD, camera(4, 0, 0))), "vicino vince il recente");
+		assertEquals(List.of(big), pins(plan.visible(index, OVERWORLD, camera(1 / 16.0, 0, 0))));
+		assertSame(big, plan.hitTest(index, OVERWORLD, camera(1 / 16.0, 0, 0), 100, 98));
+	}
+
+	/** WP-86: la grandezza è in blocchi della dimensione del pin: nell'overlay un pin del Nether copre 8 volte tanto. */
+	@Test
+	void theWorldSizeIsInBlocksOfThePinsDimension() {
+		Pin nether = sized(DimKey.NETHER, 0, 0, LOCAL);
+		Pin ow = sized(DimKey.OVERWORLD, 0, 0, LOCAL);
+		PinDrawPlan plan = new PinDrawPlan(OVERLAY);
+		double ppc = FULL_PPC / 8;
+		List<PinDrawPlan.Placed> placed = plan.visible(PinIndex.of(List.of(nether)), OVERWORLD, camera(ppc, 0, 0));
+		assertEquals(PinDrawPlan.ICON_SIZE, placed.getFirst().size());
+		placed = plan.visible(PinIndex.of(List.of(ow)), OVERWORLD, camera(ppc, 0, 0));
+		assertEquals(PinDrawPlan.iconSize(ppc, LOCAL), placed.getFirst().size());
+		assertTrue(placed.getFirst().size() < PinDrawPlan.ICON_SIZE);
 	}
 }

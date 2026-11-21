@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.TreeMap;
+import java.util.function.ToIntFunction;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -50,7 +51,8 @@ import java.util.concurrent.TimeUnit;
  *   <li>{@code pin add [icona]} (alla posizione del giocatore, WP-80), {@code pin list} (conteggi e i primi
  *       {@value #MAX_LISTED_PINS} di teoemap_debug), {@code pin removeown}, {@code pin fill <n> <raggio> [icona]}
  *       ({@code n} pin a caso entro {@code raggio} blocchi dal giocatore con un solo {@code addAll}, per provare il
- *       carico);</li>
+ *       carico); {@code pin size <blocchi> add|fill …} come {@code add} e {@code fill} con la grandezza nel mondo
+ *       (WP-86, senza: illimitata);</li>
  *   <li>{@code goal <x> <z>} (coda della dimensione del giocatore), {@code cancel <uuid>}, {@code pause},
  *       {@code resume};</li>
  *   <li>{@code events on|off}: conta gli eventi della classificazione per stato e le riconsiderazioni e li scrive nel
@@ -93,23 +95,13 @@ final class ApiDebugCommands {
 						.then(literal("list").executes(c -> run(c, () -> checkpointList(c.getSource()))))
 						.then(literal("removeown").executes(c -> run(c, () -> checkpointRemoveOwn(c.getSource())))))
 				.then(literal("pin")
-						.then(literal("add").executes(c -> run(c, () -> pinAdd(c.getSource(), null)))
-								.then(argument("icon", StringArgumentType.greedyString())
-										.executes(c -> run(c, () -> pinAdd(c.getSource(),
-												StringArgumentType.getString(c, "icon"))))))
+						.then(pinAddNode(c -> PinApi.UNLIMITED_SIZE))
 						.then(literal("list").executes(c -> run(c, () -> pinList(c.getSource()))))
 						.then(literal("removeown").executes(c -> run(c, () -> pinRemoveOwn(c.getSource()))))
-						.then(literal("fill").then(argument("count", IntegerArgumentType.integer(1,
-										PinApi.MAX_PINS_PER_MOD))
-								.then(argument("radius", IntegerArgumentType.integer(0, PinApi.MAX_COORDINATE))
-										.executes(c -> run(c, () -> pinFill(c.getSource(),
-												IntegerArgumentType.getInteger(c, "count"),
-												IntegerArgumentType.getInteger(c, "radius"), null)))
-										.then(argument("icon", StringArgumentType.greedyString())
-												.executes(c -> run(c, () -> pinFill(c.getSource(),
-														IntegerArgumentType.getInteger(c, "count"),
-														IntegerArgumentType.getInteger(c, "radius"),
-														StringArgumentType.getString(c, "icon")))))))))
+						.then(pinFillNode(c -> PinApi.UNLIMITED_SIZE))
+						.then(literal("size").then(argument("blocks", IntegerArgumentType.integer(1))
+								.then(pinAddNode(c -> IntegerArgumentType.getInteger(c, "blocks")))
+								.then(pinFillNode(c -> IntegerArgumentType.getInteger(c, "blocks"))))))
 				.then(literal("goal").then(argument("x", IntegerArgumentType.integer())
 						.then(argument("z", IntegerArgumentType.integer()).executes(c -> run(c, () -> goal(
 								c.getSource(), IntegerArgumentType.getInteger(c, "x"),
@@ -166,11 +158,34 @@ final class ApiDebugCommands {
 
 	// ------------------------------------------------------------------ pin (WP-80)
 
-	private static void pinAdd(FabricClientCommandSource src, @Nullable String icon) {
+	/** {@code add [icona]} con la grandezza nel mondo {@code size} (WP-86). */
+	private static LiteralArgumentBuilder<FabricClientCommandSource> pinAddNode(
+			ToIntFunction<CommandContext<FabricClientCommandSource>> size) {
+		return literal("add").executes(c -> run(c, () -> pinAdd(c.getSource(), null, size.applyAsInt(c))))
+				.then(argument("icon", StringArgumentType.greedyString())
+						.executes(c -> run(c, () -> pinAdd(c.getSource(), StringArgumentType.getString(c, "icon"),
+								size.applyAsInt(c)))));
+	}
+
+	/** {@code fill <n> <raggio> [icona]} con la grandezza nel mondo {@code size} (WP-86). */
+	private static LiteralArgumentBuilder<FabricClientCommandSource> pinFillNode(
+			ToIntFunction<CommandContext<FabricClientCommandSource>> size) {
+		return literal("fill").then(argument("count", IntegerArgumentType.integer(1, PinApi.MAX_PINS_PER_MOD))
+				.then(argument("radius", IntegerArgumentType.integer(0, PinApi.MAX_COORDINATE))
+						.executes(c -> run(c, () -> pinFill(c.getSource(), IntegerArgumentType.getInteger(c, "count"),
+								IntegerArgumentType.getInteger(c, "radius"), null, size.applyAsInt(c))))
+						.then(argument("icon", StringArgumentType.greedyString())
+								.executes(c -> run(c, () -> pinFill(c.getSource(),
+										IntegerArgumentType.getInteger(c, "count"),
+										IntegerArgumentType.getInteger(c, "radius"),
+										StringArgumentType.getString(c, "icon"), size.applyAsInt(c)))))));
+	}
+
+	private static void pinAdd(FabricClientCommandSource src, @Nullable String icon, int worldSize) {
 		LocalPlayer p = player();
-		MapPin pin = api().pins().add(playerDim(), p.getBlockX(), p.getBlockZ(), icon, null);
+		MapPin pin = api().pins().add(playerDim(), p.getBlockX(), p.getBlockZ(), icon, null, worldSize);
 		src.sendFeedback(Component.translatable("teoe_map.debug.api.pin.added", pin.x(), pin.z(), pin.dim().id(),
-				iconText(pin), pin.id().toString()));
+				iconText(pin), sizeText(pin), pin.id().toString()));
 	}
 
 	private static void pinList(FabricClientCommandSource src) {
@@ -180,7 +195,7 @@ final class ApiDebugCommands {
 		for (int i = Math.max(0, own.size() - MAX_LISTED_PINS); i < own.size(); i++) { // i più recenti
 			MapPin pin = own.get(i);
 			src.sendFeedback(Component.translatable("teoe_map.debug.api.pin.entry", pin.x(), pin.z(), pin.dim().id(),
-					iconText(pin), pin.id().toString()).withStyle(ChatFormatting.AQUA));
+					iconText(pin), sizeText(pin), pin.id().toString()).withStyle(ChatFormatting.AQUA));
 		}
 		if (own.size() > MAX_LISTED_PINS) {
 			src.sendFeedback(Component.translatable("teoe_map.debug.api.pin.more", own.size() - MAX_LISTED_PINS)
@@ -194,7 +209,8 @@ final class ApiDebugCommands {
 	}
 
 	/** {@code count} pin a caso (distribuzione uniforme) entro {@code radius} blocchi per asse dal giocatore. */
-	private static void pinFill(FabricClientCommandSource src, int count, int radius, @Nullable String icon) {
+	private static void pinFill(FabricClientCommandSource src, int count, int radius, @Nullable String icon,
+			int worldSize) {
 		LocalPlayer p = player();
 		MapDimension dim = playerDim();
 		Random rnd = new Random();
@@ -202,7 +218,7 @@ final class ApiDebugCommands {
 		for (int i = 0; i < count; i++) {
 			int x = clampCoordinate((long) p.getBlockX() + rnd.nextInt(2 * radius + 1) - radius);
 			int z = clampCoordinate((long) p.getBlockZ() + rnd.nextInt(2 * radius + 1) - radius);
-			requests.add(new PinRequest(dim, x, z, icon, "fill " + (i + 1)));
+			requests.add(new PinRequest(dim, x, z, icon, "fill " + (i + 1), worldSize));
 		}
 		long t0 = System.nanoTime();
 		api().pins().addAll(requests);
@@ -218,6 +234,12 @@ final class ApiDebugCommands {
 
 	private static Component iconText(MapPin pin) {
 		return pin.icon() == null ? Component.translatable("teoe_map.debug.api.pin.flag") : Component.literal(pin.icon());
+	}
+
+	/** La grandezza nel mondo del pin (WP-86): "illimitata" o i blocchi. */
+	private static Component sizeText(MapPin pin) {
+		return pin.unlimitedSize() ? Component.translatable("teoe_map.debug.api.pin.unlimited")
+				: Component.translatable("teoe_map.debug.api.pin.blocks", pin.worldSize());
 	}
 
 	// ------------------------------------------------------------------ navigazione

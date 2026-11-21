@@ -18,9 +18,17 @@ import java.util.concurrent.CompletableFuture;
  * <p>
  * <b>Icone:</b> {@code icon} è l'id di una texture nel formato {@code namespace:percorso}, che la mod mette nel suo jar
  * (per esempio {@code "miamod:textures/pin/portal.png"} → {@code assets/miamod/textures/pin/portal.png}). La texture
- * deve essere quadrata, da 8 × 8 a 64 × 64 px; si disegna fino a 18 × 18 px della GUI (a zoom lontano rimpicciolisce
- * con la mappa e sotto mezzo pixel non si vede), senza sfumature (pixel art), centrata sul blocco. Una texture mancante o non adatta si disegna come la bandierina di tEoE Map (con un warning
+ * deve essere quadrata, da 8 × 8 a 64 × 64 px; si disegna fino a 18 × 18 px della GUI, senza sfumature (pixel art),
+ * centrata sul blocco. Una texture mancante o non adatta si disegna come la bandierina di tEoE Map (con un warning
  * nel log, una volta per icona). {@code null} = la bandierina, con la punta dell'asta sul blocco.
+ * <p>
+ * <b>Grandezza</b> (dalla 3.0.0, WP-86): ogni pin ha un lato massimo nel mondo, {@code worldSize} in blocchi della
+ * sua dimensione ({@link MapPin#worldSize()}). Sullo schermo l'icona è grande quanto {@code worldSize} blocchi, al più
+ * 18 px della GUI: allontanando lo zoom, un pin con un limite rimpicciolisce con la mappa e sotto mezzo pixel non si
+ * vede né si colpisce (per i pin "locali", che da lontano non devono coprire la mappa). Con {@link #UNLIMITED_SIZE}
+ * (il default, anche dei pin del giocatore) il pin resta grande 18 px a ogni zoom (per le posizioni da vedere
+ * sempre). Per esempio con {@code worldSize} = 72 il pin è grande 18 px fino allo zoom di default della mappa
+ * (4 px per chunk), 9 px a 2 px per chunk, sparisce sotto 1/9 di px per chunk.
  * <p>
  * <b>Persistenza:</b> i pin si salvano su disco con quelli del giocatore e restano nelle sessioni successive, finché
  * qualcuno non li toglie. Le scritture si raggruppano: migliaia di modifiche di fila costano una scrittura.
@@ -40,6 +48,8 @@ public interface PinApi {
 	int MAX_COORDINATE = 30_000_000;
 	/** Lunghezza massima della {@code label}: una più lunga si tronca. */
 	int MAX_LABEL_LENGTH = 64;
+	/** {@code worldSize} senza limite: il pin è grande uguale a ogni zoom (il default, WP-86). */
+	int UNLIMITED_SIZE = Integer.MAX_VALUE;
 
 	/** Tutti i pin (del giocatore e di tutte le mod), in ordine di inserimento (l'ultimo è il più recente). */
 	List<MapPin> all();
@@ -69,6 +79,14 @@ public interface PinApi {
 	CompletableFuture<Void> loaded();
 
 	/**
+	 * Mette un pin di questa mod, con la grandezza senza limite ({@link #UNLIMITED_SIZE}): come
+	 * {@link #add(MapDimension, int, int, String, String, int)}. Main thread.
+	 */
+	default MapPin add(MapDimension dim, int x, int z, @Nullable String icon, @Nullable String label) {
+		return add(dim, x, z, icon, label, UNLIMITED_SIZE);
+	}
+
+	/**
 	 * Mette un pin di questa mod. Main thread.
 	 *
 	 * @param x     X del blocco, in {@code dim}, entro ±{@value #MAX_COORDINATE}
@@ -77,11 +95,14 @@ public interface PinApi {
 	 *              minuscole, cifre e {@code _ - .}, più {@code /} nel percorso); {@code null} = la bandierina
 	 * @param label il testo del tooltip, senza spazi ai lati e al massimo {@value #MAX_LABEL_LENGTH} caratteri (più
 	 *              lungo si tronca); {@code null} o vuoto = nessuno
-	 * @throws IllegalArgumentException con coordinate fuori dal mondo o un id dell'icona non valido
+	 * @param worldSize il lato massimo dell'icona nel mondo, in blocchi di {@code dim}, almeno 1 (vedi
+	 *                  <i>Grandezza</i>); {@link #UNLIMITED_SIZE} = grande uguale a ogni zoom
+	 * @throws IllegalArgumentException con coordinate fuori dal mondo, un id dell'icona non valido o
+	 *                                  {@code worldSize} &lt; 1
 	 * @throws IllegalStateException    senza sessione, fuori dal main thread o con già {@value #MAX_PINS_PER_MOD} pin
 	 *                                  di questa mod
 	 */
-	MapPin add(MapDimension dim, int x, int z, @Nullable String icon, @Nullable String label);
+	MapPin add(MapDimension dim, int x, int z, @Nullable String icon, @Nullable String label, int worldSize);
 
 	/**
 	 * Mette più pin di questa mod in una volta: una sola notifica ai listener di {@link #onChange} e una sola
@@ -96,14 +117,20 @@ public interface PinApi {
 	List<MapPin> addAll(Collection<PinRequest> requests);
 
 	/**
-	 * Cambia posizione, icona e testo di un pin di questa mod (la dimensione non si cambia: si toglie e si rimette).
-	 * Main thread.
+	 * Cambia posizione, icona e testo di un pin di questa mod; la grandezza resta quella che aveva. Come
+	 * {@link #update(UUID, int, int, String, String, int)}. Main thread.
+	 */
+	MapPin update(UUID id, int x, int z, @Nullable String icon, @Nullable String label);
+
+	/**
+	 * Cambia posizione, icona, testo e grandezza di un pin di questa mod (la dimensione non si cambia: si toglie e si
+	 * rimette). Main thread.
 	 *
 	 * @throws IllegalArgumentException se il pin non c'è, non è di questa mod (anche se è del giocatore), o con
 	 *                                  argomenti non validi come in {@link #add}
 	 * @throws IllegalStateException    senza sessione o fuori dal main thread
 	 */
-	MapPin update(UUID id, int x, int z, @Nullable String icon, @Nullable String label);
+	MapPin update(UUID id, int x, int z, @Nullable String icon, @Nullable String label, int worldSize);
 
 	/**
 	 * Toglie un pin di questa mod. Main thread.

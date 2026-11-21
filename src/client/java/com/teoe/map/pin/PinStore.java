@@ -49,10 +49,12 @@ import java.util.function.Predicate;
  * <p>
  * <b>File:</b> JSON con {@code "version": 1} e la lista {@code "pins"}, una voce per riga; ogni voce ha {@code id},
  * {@code dim}, {@code x}, {@code z} (blocchi), {@code createdAt} (millisecondi epoch) e i facoltativi {@code source},
- * {@code icon}, {@code label} (WP-80), scritti solo se non nulli. Lettura e scrittura sul thread di IO, scrittura
- * atomica. Una voce non valida si scarta con un warning; {@code source} o {@code icon} non validi diventano
- * {@code null} con un warning (la voce resta); una {@code label} oltre {@value Pin#MAX_LABEL_LENGTH} caratteri si
- * taglia. Un file illeggibile o di un'altra versione si rinomina in {@code pins.json.corrupt} e lo store parte vuoto.
+ * {@code icon}, {@code label} (WP-80), scritti solo se non nulli, e {@code worldSize} (WP-86, blocchi), scritto solo
+ * se non è {@link Pin#UNLIMITED_SIZE} (assente = senza limite: i file di prima si leggono così). Lettura e scrittura
+ * sul thread di IO, scrittura atomica. Una voce non valida si scarta con un warning; {@code source} o {@code icon} non
+ * validi diventano {@code null} e un {@code worldSize} non valido diventa senza limite, con un warning (la voce
+ * resta); una {@code label} oltre {@value Pin#MAX_LABEL_LENGTH} caratteri si taglia. Un file illeggibile o di
+ * un'altra versione si rinomina in {@code pins.json.corrupt} e lo store parte vuoto.
  * <p>
  * <b>Scritture raggruppate</b> (a differenza dei checkpoint, perché dal WP-80 le mod possono mettere molti pin di
  * seguito): una modifica segna lo store "da scrivere"; {@link #tick()} (main thread, a ogni tick del client) avvia la
@@ -537,6 +539,9 @@ public final class PinStore {
 			if (p.label() != null) {
 				o.addProperty("label", p.label());
 			}
+			if (!p.unlimitedSize()) {
+				o.addProperty("worldSize", p.worldSize());
+			}
 			sb.append(i == 0 ? "\n    " : ",\n    ").append(GSON.toJson(o));
 		}
 		sb.append(list.isEmpty() ? "]\n}\n" : "\n  ]\n}\n");
@@ -587,7 +592,26 @@ public final class PinStore {
 		String source = optionalString(o.get("source"), id, "source", Checkpoint::isValidSource);
 		String icon = optionalString(o.get("icon"), id, "icon", Pin::isValidIcon);
 		String label = optionalString(o.get("label"), id, "label", s -> true);
-		return new Pin(id, dim, x, z, createdAt, source, icon, Pin.sanitizeLabel(label));
+		return new Pin(id, dim, x, z, createdAt, source, icon, Pin.sanitizeLabel(label),
+				worldSize(o.get("worldSize"), id));
+	}
+
+	/**
+	 * Il campo {@code worldSize} (WP-86): assente o {@code null} → senza limite; non un intero ≥ 1 → senza limite con
+	 * un warning.
+	 */
+	private static int worldSize(@Nullable JsonElement e, UUID id) {
+		if (e == null || e.isJsonNull()) {
+			return Pin.UNLIMITED_SIZE;
+		}
+		if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber()) {
+			double v = e.getAsDouble();
+			if (v >= 1 && v <= Pin.UNLIMITED_SIZE && v == Math.rint(v)) {
+				return (int) v;
+			}
+		}
+		TeoeMapClient.LOGGER.warn("Pin {}: worldSize non valido {}, senza limite", id, e);
+		return Pin.UNLIMITED_SIZE;
 	}
 
 	/** Un campo facoltativo: assente o {@code null} → {@code null}; non stringa o non valido → {@code null} con un warning. */
