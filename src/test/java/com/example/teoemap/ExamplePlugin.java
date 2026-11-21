@@ -1,5 +1,6 @@
 package com.example.teoemap;
 
+import com.teoe.map.api.ChunkArea;
 import com.teoe.map.api.ChunkState;
 import com.teoe.map.api.MapCheckpoint;
 import com.teoe.map.api.MapDimension;
@@ -15,19 +16,26 @@ import org.slf4j.LoggerFactory;
 /**
  * L'esempio di {@code docs/API.md}: in ogni sessione crea il proprio checkpoint "Spawn" (una volta sola), accoda un
  * goal verso lo spawn se la coda dell'Overworld è vuota e conta i chunk NEW classificati, scritti nel log all'uscita.
+ * Segna i portali con un pin e la sua icona ({@link #markPortal}, WP-80) e tiene il conto dei suoi pin, anche quando
+ * il giocatore ne toglie uno dalla mappa.
  */
 public class ExamplePlugin implements TeoeMapPlugin {
 	private static final Logger LOGGER = LoggerFactory.getLogger("example");
+	/** L'icona dei portali: {@code assets/example_mod/textures/pin/portal.png} nel jar della mod (16 × 16). */
+	private static final String PORTAL_ICON = "example_mod:textures/pin/portal.png";
 
 	private TeoeMapApi api;
 	private @Nullable Subscription counter;
 	private int newChunks;
+	private int portals;
 
 	@Override
 	public void onInitialize(TeoeMapApi api) {
 		this.api = api;
 		api.onSessionStart(this::onJoin);
 		api.onSessionEnd(this::onLeave);
+		// Dopo ogni modifica ai pin, anche del giocatore (che può togliere i nostri dalla mappa) e a fine caricamento.
+		api.pins().onChange(() -> portals = api.pins().own().size());
 	}
 
 	/** Main thread, all'ingresso in un server o mondo. */
@@ -53,6 +61,18 @@ public class ExamplePlugin implements TeoeMapPlugin {
 		}
 	}
 
+	/**
+	 * Segna un portale in {@code dim} (per esempio quando il giocatore ne attraversa uno), se lì vicino non ce n'è già
+	 * uno nostro. Main thread, in una sessione. I pin restano salvati nelle sessioni successive.
+	 */
+	public void markPortal(MapDimension dim, int x, int z) {
+		// in(dim, area) usa l'indice della mappa: costa poco anche con migliaia di pin.
+		boolean known = api.pins().in(dim, ChunkArea.around(x >> 4, z >> 4, 1)).stream().anyMatch(api.pins()::isMine);
+		if (!known) {
+			api.pins().add(dim, x, z, PORTAL_ICON, "Portale");
+		}
+	}
+
 	/** Main thread, all'uscita. */
 	private void onLeave(SessionInfo session) {
 		if (counter != null) {
@@ -65,5 +85,10 @@ public class ExamplePlugin implements TeoeMapPlugin {
 	/** I chunk NEW della sessione corrente. */
 	public int newChunks() {
 		return newChunks;
+	}
+
+	/** I portali segnati da questa mod. */
+	public int portals() {
+		return portals;
 	}
 }

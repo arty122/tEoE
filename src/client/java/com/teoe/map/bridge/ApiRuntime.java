@@ -8,6 +8,7 @@ import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.nav.NavQueueStore;
 import com.teoe.map.nav.follow.TrailFollower;
+import com.teoe.map.pin.PinStore;
 import com.teoe.map.storage.IoExecutor;
 import com.teoe.map.storage.MapStorage;
 
@@ -23,7 +24,7 @@ import java.util.function.Consumer;
 
 /**
  * Lo stato dell'API pubblica condiviso da tutte le mod (WP-49): le dipendenze ({@link Host}), i listener di checkpoint,
- * code e sessione, le scansioni delle trail in corso e la sessione per cui sono già stati emessi gli eventi. In gioco
+ * pin, code e sessione, le scansioni delle trail in corso e la sessione per cui sono già stati emessi gli eventi. In gioco
  * ce n'è uno ({@link GameHost}); nei test uno per test, con un {@link Host} finto.
  */
 final class ApiRuntime {
@@ -39,6 +40,9 @@ final class ApiRuntime {
 
 		/** Lo store dei checkpoint della sessione; {@code null} senza sessione. Qualsiasi thread (dal main lo apre). */
 		@Nullable CheckpointStore checkpoints();
+
+		/** Lo store dei pin della sessione (WP-80); {@code null} senza sessione. Qualsiasi thread (dal main lo apre). */
+		@Nullable PinStore pins();
 
 		/** Lo store delle code della sessione; {@code null} senza sessione. Qualsiasi thread (dal main lo apre). */
 		@Nullable NavQueueStore navigation();
@@ -70,6 +74,7 @@ final class ApiRuntime {
 
 	final Host host;
 	final ListenerList<Runnable> checkpointChanges = new ListenerList<>("checkpoints.onChange");
+	final ListenerList<Runnable> pinChanges = new ListenerList<>("pins.onChange");
 	final ListenerList<Runnable> navigationChanges = new ListenerList<>("navigation.onChange");
 	final ListenerList<Consumer<SessionInfo>> sessionStarts = new ListenerList<>("onSessionStart");
 	final ListenerList<Consumer<SessionInfo>> sessionEnds = new ListenerList<>("onSessionEnd");
@@ -95,6 +100,16 @@ final class ApiRuntime {
 	CheckpointStore requireCheckpoints() {
 		requireMainThread();
 		CheckpointStore s = host.checkpoints();
+		if (s == null) {
+			throw noSession();
+		}
+		return s;
+	}
+
+	/** Lo store dei pin della sessione dal main thread, oppure {@link IllegalStateException} (WP-80). */
+	PinStore requirePins() {
+		requireMainThread();
+		PinStore s = host.pins();
 		if (s == null) {
 			throw noSession();
 		}

@@ -274,4 +274,81 @@ class PinStoreTest {
 		assertEquals(0, s.removeIf(p -> false));
 		assertEquals(2, notified.get());
 	}
+
+	/** WP-80: dopo un {@code addAll} l'indice si ricostruisce una volta sola, e solo quando si legge. */
+	@Test
+	void theIndexIsRebuiltOnceAfterAddAllAndOnlyWhenRead() throws Exception {
+		PinStore s = openLoaded();
+		s.index();
+		int builds = s.indexBuilds();
+		List<Pin> many = new ArrayList<>();
+		for (int i = 0; i < 20_000; i++) {
+			many.add(new Pin(UUID.randomUUID(), DimKey.OVERWORLD, i * 16, 0, i, "mymod", null, null));
+		}
+		s.addAll(many);
+		assertEquals(builds, s.indexBuilds(), "nessuna ricostruzione senza letture");
+		assertEquals(20_000, s.index().size());
+		s.index();
+		s.index();
+		assertEquals(builds + 1, s.indexBuilds());
+		// Tante modifiche singole di fila (stesso frame): una ricostruzione alla lettura dopo.
+		for (int i = 0; i < 100; i++) {
+			s.add(pin(DimKey.NETHER, i, i));
+		}
+		assertEquals(builds + 1, s.indexBuilds());
+		assertEquals(20_100, s.index().size());
+		assertEquals(builds + 2, s.indexBuilds());
+		// E una scrittura sola per tutte, un secondo dopo l'ultima.
+		int writes = s.writesStarted();
+		s.tick();
+		clock.addAndGet(SECOND);
+		s.tick();
+		s.tick();
+		assertEquals(writes + 1, s.writesStarted());
+		assertEquals(20_100, onDisk().size());
+	}
+
+	/** WP-80: {@code get} e {@code count} restano al passo con ogni modifica, singola o in blocco. */
+	@Test
+	void lookupsAndCountsFollowEveryChange() throws Exception {
+		PinStore s = openLoaded();
+		Pin player = pin(DimKey.OVERWORLD, 1, 1);
+		Pin a = new Pin(UUID.randomUUID(), DimKey.OVERWORLD, 2, 2, 0, "mymod", null, null);
+		Pin b = new Pin(UUID.randomUUID(), DimKey.NETHER, 3, 3, 0, "othermod", null, null);
+		s.add(player);
+		s.addAll(List.of(a, b));
+		assertEquals(1, s.count(null));
+		assertEquals(1, s.count("mymod"));
+		assertEquals(1, s.count("othermod"));
+		assertEquals(0, s.count("nessuna"));
+		assertSame(a, s.get(a.id()));
+
+		// Stesso id, altra mod: si sostituisce al suo posto e i conteggi seguono.
+		Pin moved = new Pin(a.id(), DimKey.OVERWORLD, 9, 9, 0, "othermod", "othermod:x.png", "X");
+		s.add(moved);
+		assertEquals(List.of(player, moved, b), s.all());
+		assertEquals(0, s.count("mymod"));
+		assertEquals(2, s.count("othermod"));
+		assertSame(moved, s.get(a.id()));
+
+		assertEquals(1, s.removeAll(List.of(b.id(), UUID.randomUUID())));
+		assertNull(s.get(b.id()));
+		assertEquals(1, s.count("othermod"));
+		assertEquals(0, s.removeAll(List.of()));
+		assertTrue(s.remove(player.id()));
+		assertEquals(0, s.count(null));
+		assertEquals(List.of(moved), s.all());
+		assertEquals(1, s.removeIf(p -> true));
+		assertEquals(0, s.count("othermod"));
+		assertNull(s.get(a.id()));
+
+		// Dopo il caricamento i pin letti dal disco contano anche loro.
+		s.addAll(List.of(a, b, player));
+		s.flushNow();
+		io.drain().get(5, TimeUnit.SECONDS);
+		PinStore reopened = openLoaded();
+		assertEquals(1, reopened.count("mymod"));
+		assertEquals(1, reopened.count(null));
+		assertEquals(b, reopened.get(b.id()));
+	}
 }

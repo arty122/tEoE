@@ -13,6 +13,8 @@ import com.teoe.map.nav.NavActions;
 import com.teoe.map.nav.NavQueueStore;
 import com.teoe.map.nav.Navigation;
 import com.teoe.map.nav.follow.TrailFollower;
+import com.teoe.map.pin.PinStore;
+import com.teoe.map.pin.Pins;
 import com.teoe.map.session.MapSession;
 import com.teoe.map.session.SessionManager;
 import com.teoe.map.storage.IoExecutor;
@@ -34,11 +36,11 @@ import java.util.concurrent.Executor;
 
 /**
  * Il collante dell'API pubblica con la mod e con Minecraft (WP-49): l'{@link ApiRuntime.Host} del gioco, gli agganci
- * agli store di checkpoint e code di ogni sessione, gli eventi di sessione e la chiamata dei plugin dell'entrypoint
+ * agli store di checkpoint, pin (WP-80) e code di ogni sessione, gli eventi di sessione e la chiamata dei plugin dell'entrypoint
  * {@code "teoe_map"}.
  * <p>
- * Gli store di checkpoint e code si aprono dal main thread ({@code Checkpoints.current()},
- * {@code Navigation.current()}); da un altro thread si legge l'ultimo store aperto, se è del mondo della sessione
+ * Gli store di checkpoint, pin e code si aprono dal main thread ({@code Checkpoints.current()},
+ * {@code Pins.current()}, {@code Navigation.current()}); da un altro thread si legge l'ultimo store aperto, se è del mondo della sessione
  * corrente.
  */
 public final class GameHost implements ApiRuntime.Host {
@@ -53,13 +55,14 @@ public final class GameHost implements ApiRuntime.Host {
 	}
 
 	private volatile @Nullable Opened<CheckpointStore> checkpointStore;
+	private volatile @Nullable Opened<PinStore> pinStore;
 	private volatile @Nullable Opened<NavQueueStore> navStore;
 
 	private GameHost() {
 	}
 
 	/**
-	 * Chiamato una volta alla fine di {@code onInitializeClient}, dopo checkpoint, navigazione e sessione: installa
+	 * Chiamato una volta alla fine di {@code onInitializeClient}, dopo checkpoint, pin, navigazione e sessione: installa
 	 * l'API e chiama i plugin.
 	 */
 	public static void init() {
@@ -68,6 +71,10 @@ public final class GameHost implements ApiRuntime.Host {
 		Checkpoints.addOpenListener(store -> {
 			host.checkpointStore = new Opened<>(store.worldId(), store);
 			store.addListener(() -> runtime.checkpointChanges.dispatch(Runnable::run));
+		});
+		Pins.addOpenListener(store -> {
+			host.pinStore = new Opened<>(store.worldId(), store);
+			store.addListener(() -> runtime.pinChanges.dispatch(Runnable::run));
 		});
 		Navigation.addOpenListener(store -> {
 			host.navStore = new Opened<>(store.worldId(), store);
@@ -121,6 +128,11 @@ public final class GameHost implements ApiRuntime.Host {
 	@Override
 	public @Nullable CheckpointStore checkpoints() {
 		return isMainThread() ? Checkpoints.current() : ifCurrent(checkpointStore);
+	}
+
+	@Override
+	public @Nullable PinStore pins() {
+		return isMainThread() ? Pins.current() : ifCurrent(pinStore);
 	}
 
 	@Override

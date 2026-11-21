@@ -43,7 +43,10 @@ final class PinDrawPlan {
 	static final int MAX_LEVEL = 6;
 	/** Lato dell'icona sullo schermo, in pixel della GUI. */
 	static final int ICON_SIZE = 12;
-	/** Dove sta la punta dell'asta nell'icona: l'icona va da {@code x - ICON_TIP_X} a {@code x - ICON_TIP_X + 12}. */
+	/**
+	 * Dove sta la punta dell'asta nella bandierina: l'icona va da {@code x - ICON_TIP_X} a {@code x - ICON_TIP_X + 12}.
+	 * Le icone delle mod (WP-80) stanno invece centrate sul blocco ({@link #iconLeft}).
+	 */
 	static final int ICON_TIP_X = 1;
 	/** {@code log2} del lato delle celle dell'indice dei pin tenuti, in pixel alla scala del livello. */
 	static final int CELL_SHIFT_PX = 6;
@@ -222,24 +225,42 @@ final class PinDrawPlan {
 
 	/**
 	 * Il pin sotto il cursore {@code (x, y)}: tra i pin tenuti allo zoom della camera, quelli con l'icona (12 × 12 px,
-	 * con 1 px in più intorno) sotto il cursore; vince il più recente (disegnato sopra). {@code null} se non c'è.
+	 * con 1 px in più intorno, {@link #iconContains}) sotto il cursore; vince il più recente (disegnato sopra).
+	 * {@code null} se non c'è.
 	 */
 	@Nullable Pin hitTest(PinIndex index, MapView view, Camera cam, double x, double y) {
 		List<Placed> near = placedIn(index, view, cam, x - MARGIN, y - MARGIN, x + MARGIN, y + MARGIN);
 		for (int i = near.size() - 1; i >= 0; i--) {
 			Placed p = near.get(i);
-			if (iconContains(p.x(), p.y(), x, y)) {
+			if (iconContains(p.pin(), p.x(), p.y(), x, y)) {
 				return p.pin();
 			}
 		}
 		return null;
 	}
 
-	/** {@code true} se {@code (x, y)} sta sull'icona del pin con la punta in {@code (px, py)}, con 1 px di tolleranza. */
-	static boolean iconContains(double px, double py, double x, double y) {
-		double left = Math.round(px) - ICON_TIP_X;
-		double top = Math.round(py) - ICON_SIZE;
+	/**
+	 * {@code true} se {@code (x, y)} sta sull'icona del pin {@code pin} con la punta in {@code (px, py)}, con 1 px di
+	 * tolleranza.
+	 */
+	static boolean iconContains(Pin pin, double px, double py, double x, double y) {
+		double left = iconLeft(pin, px);
+		double top = iconTop(pin, py);
 		return x >= left - 1 && x < left + ICON_SIZE + 1 && y >= top - 1 && y < top + ICON_SIZE + 1;
+	}
+
+	/**
+	 * Il bordo sinistro dell'icona del pin con la punta in {@code px}: la bandierina ha la punta dell'asta a
+	 * {@link #ICON_TIP_X} px dal bordo; un pin con un'icona della mod ({@link Pin#icon()}, WP-80) sta centrato sul blocco,
+	 * anche quando la sua texture manca e si disegna la bandierina (la forma dipende solo dal pin, non dal caricamento).
+	 */
+	static int iconLeft(Pin pin, double px) {
+		return (int) Math.round(px) - (pin.icon() == null ? ICON_TIP_X : ICON_SIZE / 2);
+	}
+
+	/** Il bordo in alto dell'icona del pin con la punta in {@code py}: sopra il blocco la bandierina, centrata l'icona. */
+	static int iconTop(Pin pin, double py) {
+		return (int) Math.round(py) - (pin.icon() == null ? ICON_SIZE : ICON_SIZE / 2);
 	}
 
 	/** I pin tenuti con la punta nel rettangolo dello schermo {@code [x0, x1] × [y0, y1]}, in ordine di disegno. */

@@ -4,6 +4,7 @@ import com.teoe.map.TeoeMapClient;
 import com.teoe.map.api.CheckpointApi;
 import com.teoe.map.api.ChunkApi;
 import com.teoe.map.api.NavigationApi;
+import com.teoe.map.api.PinApi;
 import com.teoe.map.api.SessionInfo;
 import com.teoe.map.api.Subscription;
 import com.teoe.map.api.TeoeMapApi;
@@ -21,7 +22,8 @@ import java.util.function.Supplier;
 
 /**
  * {@link TeoeMapApi} per una mod (WP-49): un'istanza per mod id ({@link #forMod}), con le sue
- * {@link CheckpointApiImpl}, {@link NavigationApiImpl} e {@link ChunkApiImpl} sullo stesso {@link ApiRuntime}. Il
+ * {@link CheckpointApiImpl}, {@link PinApiImpl} (WP-80), {@link NavigationApiImpl} e {@link ChunkApiImpl} sullo stesso
+ * {@link ApiRuntime}. Il
  * runtime del gioco si installa una volta alla fine dell'inizializzazione ({@link #install}); prima {@link #forMod}
  * lancia {@link IllegalStateException}.
  */
@@ -32,6 +34,7 @@ public final class TeoeMapApiImpl implements TeoeMapApi {
 	private final String modId;
 	private final ApiRuntime runtime;
 	private final CheckpointApiImpl checkpoints;
+	private final PinApiImpl pins;
 	private final NavigationApiImpl navigation;
 	private final ChunkApiImpl chunks;
 
@@ -39,6 +42,7 @@ public final class TeoeMapApiImpl implements TeoeMapApi {
 		this.modId = validateModId(modId);
 		this.runtime = Objects.requireNonNull(runtime, "runtime");
 		this.checkpoints = new CheckpointApiImpl(modId, runtime);
+		this.pins = new PinApiImpl(modId, runtime);
 		this.navigation = new NavigationApiImpl(modId, runtime);
 		this.chunks = new ChunkApiImpl(modId, runtime);
 	}
@@ -116,6 +120,11 @@ public final class TeoeMapApiImpl implements TeoeMapApi {
 	@Override
 	public CheckpointApi checkpoints() {
 		return checkpoints;
+	}
+
+	@Override
+	public PinApi pins() {
+		return pins;
 	}
 
 	@Override

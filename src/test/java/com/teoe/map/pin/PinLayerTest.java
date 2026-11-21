@@ -57,18 +57,36 @@ class PinLayerTest {
 	@Test
 	void tooltipHasTitleOrLabelAndTheCoordinatesOfItsDimension() {
 		Pin nether = at(DimKey.NETHER, 1200, -340);
-		List<String> lines = PinLayer.tooltipLines(nether, false);
-		assertEquals(2, lines.size());
+		List<String> lines = PinLayer.tooltipLines(nether, false, id -> "mai");
+		assertEquals(2, lines.size(), "i pin del giocatore non dicono di chi sono");
 		assertEquals(Component.translatable("teoe_map.pin.title").getString(), lines.get(0));
 		assertEquals(ViewManager.dimName(DimKey.NETHER).getString() + ": X 1200  Z -340", lines.get(1));
-		Pin labelled = new Pin(UUID.randomUUID(), DimKey.OVERWORLD, 1, 2, 0, "mymod", null, "Stash");
-		assertEquals("Stash", PinLayer.tooltipLines(labelled, false).get(0));
+		Pin labelled = new Pin(UUID.randomUUID(), DimKey.OVERWORLD, 1, 2, 0, null, null, "Stash");
+		assertEquals("Stash", PinLayer.tooltipLines(labelled, false, id -> "mai").get(0));
+	}
+
+	/** WP-80: un pin di una mod ha la terza riga "Pin di" e il nome della mod (il mod id se non è caricata). */
+	@Test
+	void tooltipOfAModPinSaysWhichModPutIt() {
+		Pin byMod = new Pin(UUID.randomUUID(), DimKey.OVERWORLD, 1, 2, 0, "mymod", "mymod:textures/pin/portal.png",
+				"Portale");
+		List<String> lines = PinLayer.tooltipLines(byMod, true, id -> id.equals("mymod") ? "My Mod" : id);
+		assertEquals(3, lines.size());
+		assertEquals("Portale", lines.get(0));
+		assertTrue(lines.get(1).endsWith("X ???  Z ???"), lines.get(1));
+		assertEquals(Component.translatable("teoe_map.pin.by_mod", "My Mod").getString(), lines.get(2));
+		Pin unlabelled = new Pin(UUID.randomUUID(), DimKey.NETHER, 1, 2, 0, "othermod", null, null);
+		List<String> other = PinLayer.tooltipLines(unlabelled, false, id -> id);
+		assertEquals(Component.translatable("teoe_map.pin.title").getString(), other.get(0));
+		assertEquals(Component.translatable("teoe_map.pin.by_mod", "othermod").getString(), other.get(2));
+		// Fuori dal gioco Fabric Loader non conosce la mod: resta il mod id.
+		assertEquals("othermod", PinLayer.modName("othermod"));
 	}
 
 	/** WP-50: con <i>Nascondi coordinate</i> la riga delle coordinate ha {@code ???}; il titolo resta. */
 	@Test
 	void tooltipHidesCoordinatesWhenAsked() {
-		List<String> lines = PinLayer.tooltipLines(at(DimKey.NETHER, 1200, -340), true);
+		List<String> lines = PinLayer.tooltipLines(at(DimKey.NETHER, 1200, -340), true, id -> id);
 		assertEquals(2, lines.size());
 		assertTrue(lines.get(1).endsWith("X ???  Z ???"), lines.get(1));
 		assertFalse(lines.get(1).matches(".*\\d.*"), lines.get(1));
@@ -243,5 +261,25 @@ class PinLayerTest {
 		// Il pin tolto dal diradamento non si colpisce: a 4 px per chunk a e b sono nello stesso punto.
 		Camera farCam = camera(4, 0, 0);
 		assertEquals(List.of(b, far), pins(plan.visible(index, OVERWORLD, farCam)));
+	}
+
+	/** WP-80: l'icona di una mod sta centrata sul blocco (da x − 6 a x + 6), anche quando la texture manca. */
+	@Test
+	void modIconsAreCenteredOnTheBlock() {
+		Pin icon = new Pin(UUID.randomUUID(), DimKey.OVERWORLD, 0, 0, 0, "mymod", "mymod:textures/pin/portal.png",
+				null);
+		PinIndex index = PinIndex.of(List.of(icon));
+		PinDrawPlan plan = new PinDrawPlan(Set.of(DimKey.OVERWORLD));
+		Camera cam = camera(32, 0, 0); // punta in (101, 101)
+		assertEquals(95, PinDrawPlan.iconLeft(icon, 101));
+		assertEquals(95, PinDrawPlan.iconTop(icon, 101));
+		assertEquals(100, PinDrawPlan.iconLeft(at(DimKey.OVERWORLD, 0, 0), 101), "la bandierina no");
+		assertEquals(89, PinDrawPlan.iconTop(at(DimKey.OVERWORLD, 0, 0), 101));
+		assertSame(icon, plan.hitTest(index, OVERWORLD, cam, 101, 101), "il blocco sta al centro dell'icona");
+		assertSame(icon, plan.hitTest(index, OVERWORLD, cam, 94, 106));
+		assertSame(icon, plan.hitTest(index, OVERWORLD, cam, 107.5, 94));
+		assertNull(plan.hitTest(index, OVERWORLD, cam, 101, 90), "sopra l'icona, dove sarebbe la bandierina");
+		assertNull(plan.hitTest(index, OVERWORLD, cam, 93, 101));
+		assertNull(plan.hitTest(index, OVERWORLD, cam, 101, 108));
 	}
 }

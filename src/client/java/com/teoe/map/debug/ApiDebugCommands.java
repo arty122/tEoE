@@ -14,6 +14,9 @@ import com.teoe.map.api.ChunkGrid;
 import com.teoe.map.api.ChunkState;
 import com.teoe.map.api.MapCheckpoint;
 import com.teoe.map.api.MapDimension;
+import com.teoe.map.api.MapPin;
+import com.teoe.map.api.PinApi;
+import com.teoe.map.api.PinRequest;
 import com.teoe.map.api.Subscription;
 import com.teoe.map.api.TeoeMapApi;
 import com.teoe.map.compat.Client;
@@ -28,9 +31,11 @@ import net.minecraft.network.chat.Component;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -42,6 +47,10 @@ import java.util.concurrent.TimeUnit;
  * <ul>
  *   <li>{@code checkpoint add <nome>} (alla posizione del giocatore), {@code checkpoint list},
  *       {@code checkpoint removeown};</li>
+ *   <li>{@code pin add [icona]} (alla posizione del giocatore, WP-80), {@code pin list} (conteggi e i primi
+ *       {@value #MAX_LISTED_PINS} di teoemap_debug), {@code pin removeown}, {@code pin fill <n> <raggio> [icona]}
+ *       ({@code n} pin a caso entro {@code raggio} blocchi dal giocatore con un solo {@code addAll}, per provare il
+ *       carico);</li>
  *   <li>{@code goal <x> <z>} (coda della dimensione del giocatore), {@code cancel <uuid>}, {@code pause},
  *       {@code resume};</li>
  *   <li>{@code events on|off}: conta gli eventi della classificazione per stato e le riconsiderazioni e li scrive nel
@@ -55,6 +64,7 @@ final class ApiDebugCommands {
 	static final String MOD_ID = "teoemap_debug";
 	static final int EVENTS_LOG_SEC = 5;
 	static final int MAX_GRID_RADIUS = 8;
+	static final int MAX_LISTED_PINS = 10;
 	private static final int CHECKPOINT_COLOR = 0xFF26C6DA;
 	private static final long EVENTS_LOG_NANOS = TimeUnit.SECONDS.toNanos(EVENTS_LOG_SEC);
 
@@ -82,6 +92,24 @@ final class ApiDebugCommands {
 										StringArgumentType.getString(c, "name"))))))
 						.then(literal("list").executes(c -> run(c, () -> checkpointList(c.getSource()))))
 						.then(literal("removeown").executes(c -> run(c, () -> checkpointRemoveOwn(c.getSource())))))
+				.then(literal("pin")
+						.then(literal("add").executes(c -> run(c, () -> pinAdd(c.getSource(), null)))
+								.then(argument("icon", StringArgumentType.greedyString())
+										.executes(c -> run(c, () -> pinAdd(c.getSource(),
+												StringArgumentType.getString(c, "icon"))))))
+						.then(literal("list").executes(c -> run(c, () -> pinList(c.getSource()))))
+						.then(literal("removeown").executes(c -> run(c, () -> pinRemoveOwn(c.getSource()))))
+						.then(literal("fill").then(argument("count", IntegerArgumentType.integer(1,
+										PinApi.MAX_PINS_PER_MOD))
+								.then(argument("radius", IntegerArgumentType.integer(0, PinApi.MAX_COORDINATE))
+										.executes(c -> run(c, () -> pinFill(c.getSource(),
+												IntegerArgumentType.getInteger(c, "count"),
+												IntegerArgumentType.getInteger(c, "radius"), null)))
+										.then(argument("icon", StringArgumentType.greedyString())
+												.executes(c -> run(c, () -> pinFill(c.getSource(),
+														IntegerArgumentType.getInteger(c, "count"),
+														IntegerArgumentType.getInteger(c, "radius"),
+														StringArgumentType.getString(c, "icon")))))))))
 				.then(literal("goal").then(argument("x", IntegerArgumentType.integer())
 						.then(argument("z", IntegerArgumentType.integer()).executes(c -> run(c, () -> goal(
 								c.getSource(), IntegerArgumentType.getInteger(c, "x"),
@@ -134,6 +162,62 @@ final class ApiDebugCommands {
 	private static void checkpointRemoveOwn(FabricClientCommandSource src) {
 		int n = api().checkpoints().removeAllOwn();
 		src.sendFeedback(Component.translatable("teoe_map.debug.api.checkpoint.removed", n));
+	}
+
+	// ------------------------------------------------------------------ pin (WP-80)
+
+	private static void pinAdd(FabricClientCommandSource src, @Nullable String icon) {
+		LocalPlayer p = player();
+		MapPin pin = api().pins().add(playerDim(), p.getBlockX(), p.getBlockZ(), icon, null);
+		src.sendFeedback(Component.translatable("teoe_map.debug.api.pin.added", pin.x(), pin.z(), pin.dim().id(),
+				iconText(pin), pin.id().toString()));
+	}
+
+	private static void pinList(FabricClientCommandSource src) {
+		PinApi pins = api().pins();
+		List<MapPin> own = pins.own();
+		src.sendFeedback(Component.translatable("teoe_map.debug.api.pin.list", pins.all().size(), own.size()));
+		for (int i = Math.max(0, own.size() - MAX_LISTED_PINS); i < own.size(); i++) { // i più recenti
+			MapPin pin = own.get(i);
+			src.sendFeedback(Component.translatable("teoe_map.debug.api.pin.entry", pin.x(), pin.z(), pin.dim().id(),
+					iconText(pin), pin.id().toString()).withStyle(ChatFormatting.AQUA));
+		}
+		if (own.size() > MAX_LISTED_PINS) {
+			src.sendFeedback(Component.translatable("teoe_map.debug.api.pin.more", own.size() - MAX_LISTED_PINS)
+					.withStyle(ChatFormatting.GRAY));
+		}
+	}
+
+	private static void pinRemoveOwn(FabricClientCommandSource src) {
+		int n = api().pins().removeAllOwn();
+		src.sendFeedback(Component.translatable("teoe_map.debug.api.pin.removed", n));
+	}
+
+	/** {@code count} pin a caso (distribuzione uniforme) entro {@code radius} blocchi per asse dal giocatore. */
+	private static void pinFill(FabricClientCommandSource src, int count, int radius, @Nullable String icon) {
+		LocalPlayer p = player();
+		MapDimension dim = playerDim();
+		Random rnd = new Random();
+		List<PinRequest> requests = new ArrayList<>(count);
+		for (int i = 0; i < count; i++) {
+			int x = clampCoordinate((long) p.getBlockX() + rnd.nextInt(2 * radius + 1) - radius);
+			int z = clampCoordinate((long) p.getBlockZ() + rnd.nextInt(2 * radius + 1) - radius);
+			requests.add(new PinRequest(dim, x, z, icon, "fill " + (i + 1)));
+		}
+		long t0 = System.nanoTime();
+		api().pins().addAll(requests);
+		long ms = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+		TeoeMapClient.LOGGER.info("API pin fill: {} pin in {} ms", count, ms);
+		src.sendFeedback(Component.translatable("teoe_map.debug.api.pin.filled", count, radius, ms,
+				api().pins().own().size()));
+	}
+
+	private static int clampCoordinate(long v) {
+		return (int) Math.max(-PinApi.MAX_COORDINATE, Math.min(PinApi.MAX_COORDINATE, v));
+	}
+
+	private static Component iconText(MapPin pin) {
+		return pin.icon() == null ? Component.translatable("teoe_map.debug.api.pin.flag") : Component.literal(pin.icon());
 	}
 
 	// ------------------------------------------------------------------ navigazione

@@ -13,6 +13,11 @@ import net.minecraft.resources.Identifier;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+
 /**
  * Il {@link PinStore} della sessione corrente (WP-79), come {@link com.teoe.map.checkpoint.Checkpoints}: si apre al
  * JOIN (nella cartella dello storage della sessione) e si lascia al DISCONNECT.
@@ -30,6 +35,8 @@ public final class Pins {
 	/** La fase di {@code CLIENT_STOPPING} che scrive i pin prima della chiusura del thread di IO. */
 	private static final Identifier STOPPING_PHASE = Identifier.fromNamespaceAndPath(TeoeMapClient.MOD_ID, "pins");
 	private static volatile @Nullable PinStore store;
+	/** Chi vuole sapere quando si apre lo store di una sessione (WP-80: l'API pubblica vi aggancia i suoi listener). */
+	private static final List<Consumer<PinStore>> OPEN_LISTENERS = new CopyOnWriteArrayList<>();
 
 	private Pins() {
 	}
@@ -80,8 +87,23 @@ public final class Pins {
 					opened.all().size()));
 			store = opened;
 			s = opened;
+			for (Consumer<PinStore> l : OPEN_LISTENERS) {
+				try {
+					l.accept(opened);
+				} catch (RuntimeException e) {
+					TeoeMapClient.LOGGER.error("Errore in un listener dell'apertura dei pin", e);
+				}
+			}
 		}
 		return s;
+	}
+
+	/**
+	 * {@code listener} si chiama sul main thread ogni volta che si apre lo store di una sessione, prima che il
+	 * caricamento finisca (WP-80, come {@code Checkpoints.addOpenListener}).
+	 */
+	public static void addOpenListener(Consumer<PinStore> listener) {
+		OPEN_LISTENERS.add(Objects.requireNonNull(listener, "listener"));
 	}
 
 	private static void releaseCurrent() {
