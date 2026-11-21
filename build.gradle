@@ -23,10 +23,6 @@ repositories {
 		name = 'TerraformersMC'
 		url = 'https://maven.terraformersmc.com/'
 	}
-	maven {
-		name = 'Shedaniel'
-		url = 'https://maven.shedaniel.me/'
-	}
 }
 
 // WP-55: l'access widener è scritto con i nomi Mojang (intestazione "named", come vuole Loom con la rimappatura).
@@ -82,10 +78,14 @@ dependencies {
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	add(modImplementation, "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}")
 
-	add(modImplementation, "com.terraformersmc:modmenu:${project.modmenu_version}") {
+	// WP-76: Mod Menu è facoltativo (solo l'entrypoint "modmenu" di config.ModMenuIntegration): si compila contro la
+	// sua API e c'è solo nel runClient, non tra le dipendenze del jar. Cloth Config non serve più (schermata propria).
+	def modCompileOnly = obfuscated ? 'modCompileOnly' : 'compileOnly'
+	def modLocalRuntime = obfuscated ? 'modLocalRuntime' : 'localRuntime'
+	add(modCompileOnly, "com.terraformersmc:modmenu:${project.modmenu_version}") {
 		exclude(group: "net.fabricmc.fabric-api")
 	}
-	add(modImplementation, "me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
+	add(modLocalRuntime, "com.terraformersmc:modmenu:${project.modmenu_version}") {
 		exclude(group: "net.fabricmc.fabric-api")
 	}
 

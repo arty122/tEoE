@@ -8,7 +8,8 @@ import java.util.Objects;
 /**
  * Il blocco dei controlli della mappa aperta (WP-68): la riga dei bottoni (lucchetto della camera,
  * {@link MapCameraLock}, a destra il bottone delle viste, {@link MapViewButton}, e ancora a destra quello di pausa e
- * ripresa della navigazione, {@link MapNavButton}, WP-72) e, staccata di {@value #GAP} px sotto, la legenda. Il blocco sta nella posizione scelta per la minimappa ({@code minimapPosition}): con la mappa
+ * ripresa della navigazione, {@link MapNavButton}, WP-72, e in fondo quello delle opzioni, {@link MapConfigButton},
+ * WP-76) e, staccata di {@value #GAP} px sotto, la legenda. Il blocco sta nella posizione scelta per la minimappa ({@code minimapPosition}): con la mappa
  * aperta la minimappa è nascosta, quindi non si sovrappongono. Java puro, coordinate in pixel della GUI.
  * <p>
  * Regole (scelta dell'operatore dopo le prove: i bottoni non si muovono quando la legenda cambia altezza, tranne in
@@ -25,8 +26,9 @@ import java.util.Objects;
  * @param lock    il bottone del lucchetto
  * @param viewBtn il bottone delle viste
  * @param navBtn  il bottone di pausa e ripresa della navigazione (WP-72)
+ * @param configBtn il bottone delle opzioni (WP-76), l'ultimo a destra
  */
-record MapControlsLayout(Rect legend, Rect lock, Rect viewBtn, Rect navBtn) {
+record MapControlsLayout(Rect legend, Rect lock, Rect viewBtn, Rect navBtn, Rect configBtn) {
 	/** Distanza del blocco dai bordi dello schermo (e dalle barre in basso). */
 	static final int MARGIN = 4;
 	/** Distanza tra la riga dei bottoni e la legenda. */
@@ -35,8 +37,10 @@ record MapControlsLayout(Rect legend, Rect lock, Rect viewBtn, Rect navBtn) {
 	static final int BUTTON = 14;
 	/** Distanza tra due bottoni vicini. */
 	static final int BUTTON_GAP = 2;
-	/** Larghezza della riga dei bottoni (tre dal WP-72). */
-	static final int BUTTONS_WIDTH = 3 * BUTTON + 2 * BUTTON_GAP;
+	/** Numero dei bottoni della riga (tre dal WP-72, quattro dal WP-76). */
+	static final int BUTTONS = 4;
+	/** Larghezza della riga dei bottoni (62 px dal WP-76). */
+	static final int BUTTONS_WIDTH = BUTTONS * BUTTON + (BUTTONS - 1) * BUTTON_GAP;
 
 	/** Lettera del bottone delle viste per l'overlay Nether+Overworld. */
 	static final String OVERLAY_LETTER = "+";
@@ -46,6 +50,7 @@ record MapControlsLayout(Rect legend, Rect lock, Rect viewBtn, Rect navBtn) {
 		Objects.requireNonNull(lock);
 		Objects.requireNonNull(viewBtn);
 		Objects.requireNonNull(navBtn);
+		Objects.requireNonNull(configBtn);
 	}
 
 	/** Un rettangolo con l'angolo in alto a sinistra in {@code (x, y)}. */
@@ -91,7 +96,8 @@ record MapControlsLayout(Rect legend, Rect lock, Rect viewBtn, Rect navBtn) {
 				new Rect(legendX, y + BUTTON + GAP, legendW, legendH),
 				new Rect(buttonsX, buttonsY, BUTTON, BUTTON),
 				new Rect(buttonsX + BUTTON + BUTTON_GAP, buttonsY, BUTTON, BUTTON),
-				new Rect(buttonsX + 2 * (BUTTON + BUTTON_GAP), buttonsY, BUTTON, BUTTON));
+				new Rect(buttonsX + 2 * (BUTTON + BUTTON_GAP), buttonsY, BUTTON, BUTTON),
+				new Rect(buttonsX + 3 * (BUTTON + BUTTON_GAP), buttonsY, BUTTON, BUTTON));
 	}
 
 	/**

@@ -38,8 +38,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Configurazione del mod (SPEC §11), serializzata con Gson in {@code config/teoe_map.json}. Un solo oggetto condiviso,
- * {@link #get()}; i campi si modificano dal main thread (la schermata di Cloth Config) e poi si chiama {@link #save()},
- * che li normalizza, li scrive e avvisa i listener ({@link #addListener}).
+ * {@link #get()}; i campi si modificano dal main thread (la schermata della config, {@link ConfigScreen}, WP-76) e poi
+ * si chiama {@link #save()}, che li normalizza, li scrive e avvisa i listener ({@link #addListener}).
  * <p>
  * <b>Colori:</b> per ogni dimensione nota (Overworld, Nether, End) e stato, stringhe {@code "#AARRGGBB"}. Le dimensioni
  * custom usano i colori dell'Overworld; una voce nel JSON con l'id di un'altra dimensione ne sovrascrive i colori.

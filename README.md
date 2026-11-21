@@ -28,18 +28,25 @@ avviando il gioco con l'opzione JVM `-Dteoe_map.debugCommands=true`. Fa eccezion
 sempre disponibile: scrive una fotografia del pilota elytra in `<cartella del gioco>/teoe_map/diagnostics/`.
 
 Dipendenze a runtime, della stessa versione di Minecraft del jar: Fabric Loader (0.19.5 per la 1.21.11, 0.20.1 per
-le 26.x), Fabric API, Cloth Config; Mod Menu consigliato. Baritone non serve: la navigazione elytra nel
+le 26.x) e Fabric API; Mod Menu facoltativo (Cloth Config non serve più). Baritone non serve: la navigazione elytra nel
 Nether (pathfinder, pilota e decollo) è integrata nella mod.
 
 ## Configurazione
 
-Le opzioni si cambiano da Mod Menu (schermata di Cloth Config) e stanno in `config/teoe_map.json`. Ogni voce ha un
-tooltip breve; qui ci sono le spiegazioni. Le categorie sono Colori, Overlay, Mappa, Minimappa, Navigazione ed Elytra.
+Le opzioni si cambiano dalla schermata della mod, che si apre dal bottone con l'ingranaggio della mappa aperta o, se
+c'è Mod Menu, da *Mod Menu → tEoE Map → Configura* (anche dal menu principale, senza un mondo), e stanno in
+`config/teoe_map.json`. Ogni voce ha un tooltip breve (col cursore sul nome); qui ci sono le spiegazioni. Le categorie,
+una scheda ciascuna, sono Colori, Overlay, Mappa, Minimappa, Navigazione ed Elytra; i gruppi (i colori di ogni
+dimensione, gli stati delle trail, il *Trail follower*) si aprono e chiudono con un click sull'intestazione. Il bottone
+↺ di ogni riga rimette il default. Le modifiche valgono con *Fatto*; *Annulla* ed `ESC` chiudono senza cambiare nulla.
+Un valore non valido (lettere, fuori intervallo) colora il campo di rosso e blocca *Fatto*. I numeri decimali si
+scrivono con il punto o con la virgola, i colori come `#AARRGGBB` (o `#RRGGBB`, opaco). Aperta dalla mappa, alla
+chiusura la mappa si riapre com'era.
 
 In Opzioni → Controlli ci sono tre tasti: *Apri/chiudi la mappa* (`M`), *Vista successiva* (`V`) e *Navigazione:
 pausa/riprendi* (`C`; è anche il tasto vanilla *Salva hotbar*, che agisce solo in creativa con un numero: Controlli lo
 segna in rosso, ma funzionano entrambi). La mappa si centra sul giocatore a ogni apertura e a ogni cambio di vista, e
-lo zoom di ogni vista resta. *Nascondi coordinate* e *Minimappa attiva* si cambiano da Mod Menu; salta goal e annulla
+lo zoom di ogni vista resta. *Nascondi coordinate* e *Minimappa attiva* si cambiano dalla schermata delle opzioni; salta goal e annulla
 azione stanno nel menu del goal e sul click della rotellina.
 
 ### Mappa
@@ -49,8 +56,8 @@ azione stanno nel menu del goal e sul click della rotellina.
 - **Cella sotto il cursore** (sempre attiva, solo nella mappa grande): si evidenzia il chunk sotto il cursore;
   nell'overlay il chunk del Nether se sei nel Nether, altrimenti quello dell'Overworld.
 - **Legenda e bottoni** della mappa aperta stanno nella stessa posizione scelta per la minimappa (*Minimappa →
-  Posizione*, nascosta a mappa aperta): sopra il lucchetto, il bottone delle viste e quello della navigazione, sotto la
-  legenda. In alto e al
+  Posizione*, nascosta a mappa aperta): sopra il lucchetto, il bottone delle viste, quello della navigazione e quello
+  delle opzioni, sotto la legenda. In alto e al
   centro i bottoni stanno fermi e la legenda, che cambia altezza con la vista e con le celle presunte delle trail, cresce
   verso il basso. In basso il blocco sta sopra la barra e la riga di stato delle code e si alza quando la legenda si
   allunga (al centro solo se la legenda non ci sta).
@@ -59,6 +66,8 @@ azione stanno nel menu del goal e sul click della rotellina.
 - **Bottone della navigazione** (a destra del bottone delle viste): mette in pausa e riprende la navigazione, come il
   tasto *pausa/riprendi* (`C`), con gli stessi messaggi. Con la navigazione attiva mostra le barre della pausa
   (colorate), in pausa il triangolo del play.
+- **Bottone delle opzioni** (l'ingranaggio, in fondo alla riga): chiude la mappa e apre la schermata delle opzioni;
+  chiudendola (*Fatto* o *Annulla*) la mappa si riapre com'era.
 - **Lucchetto** (sopra la legenda, a sinistra del bottone delle viste): blocca la camera sul giocatore, che resta
   seguito mentre si muove; un altro click la sblocca. Da bloccata il trascinamento non sposta la mappa e lo zoom resta sul giocatore;
   Shift + trascinamento e menu funzionano come sempre. Vale per tutte le viste, resta chiudendo la mappa e si toglie

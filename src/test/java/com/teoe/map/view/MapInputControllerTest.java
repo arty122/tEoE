@@ -41,6 +41,8 @@ class MapInputControllerTest {
 	private static final double ON_VIEW_Y = LAYOUT.viewBtn().y() + MapControlsLayout.BUTTON / 2.0;
 	private static final double ON_NAV_X = LAYOUT.navBtn().x() + MapControlsLayout.BUTTON / 2.0;
 	private static final double ON_NAV_Y = LAYOUT.navBtn().y() + MapControlsLayout.BUTTON / 2.0;
+	private static final double ON_CONFIG_X = LAYOUT.configBtn().x() + MapControlsLayout.BUTTON / 2.0;
+	private static final double ON_CONFIG_Y = LAYOUT.configBtn().y() + MapControlsLayout.BUTTON / 2.0;
 
 	private final Camera camera = new Camera();
 	private final List<ChunkRect> selections = new ArrayList<>();
@@ -49,6 +51,7 @@ class MapInputControllerTest {
 	private int toggles;
 	private int cycles;
 	private int navToggles;
+	private int configOpens;
 	private @Nullable MapControlsLayout controls = LAYOUT;
 	private MapInputController input;
 
@@ -90,6 +93,7 @@ class MapInputControllerTest {
 			toggles++;
 		}, () -> cycles++, () -> navToggles++, () -> controls);
 		input.setAreaSelectionHandler(selections::add);
+		input.setConfigButtonHandler(() -> configOpens++);
 	}
 
 	private void drag(int modifiers, double fromX, double fromY, double toX, double toY) {
@@ -350,6 +354,76 @@ class MapInputControllerTest {
 		popup = new FakePopup(false);
 		input.onMouseButton(LEFT, PRESS, 0, ON_NAV_X, ON_NAV_Y);
 		assertEquals(1, navToggles);
+	}
+
+	// ------------------------------------------------------------------ bottone delle opzioni (WP-76)
+
+	@Test
+	void clickOnConfigButtonOpensTheOptionsWithoutPanning() {
+		drag(0, ON_CONFIG_X, ON_CONFIG_Y, 300, 300);
+		assertEquals(1, configOpens);
+		assertEquals(0, navToggles);
+		assertEquals(0, cycles);
+		assertEquals(0, toggles);
+		assertCameraAt(100, 200);
+	}
+
+	@Test
+	void shiftClickOnConfigButtonOpensWithoutSelecting() {
+		input.onMouseButton(LEFT, PRESS, SHIFT, ON_CONFIG_X, ON_CONFIG_Y);
+		assertEquals(1, configOpens);
+		assertFalse(input.isSelecting());
+		input.onFrame(300, 300);
+		input.onMouseButton(LEFT, RELEASE, SHIFT, 300, 300);
+		assertTrue(selections.isEmpty());
+	}
+
+	@Test
+	void onlyTheLeftPressOpensTheOptions() {
+		input.onMouseButton(RIGHT, PRESS, 0, ON_CONFIG_X, ON_CONFIG_Y);
+		input.onMouseButton(LEFT, RELEASE, 0, ON_CONFIG_X, ON_CONFIG_Y);
+		assertEquals(0, configOpens);
+	}
+
+	@Test
+	void gapBetweenNavAndConfigButtonsIsMap() {
+		double between = LAYOUT.navBtn().right() + MapControlsLayout.BUTTON_GAP / 2.0;
+		drag(0, between, ON_CONFIG_Y, between + 40, ON_CONFIG_Y);
+		assertEquals(0, configOpens);
+		assertEquals(0, navToggles);
+		assertCameraAt(90, 200);
+	}
+
+	@Test
+	void openPopupGetsTheConfigButtonClickFirst() {
+		FakePopup consuming = new FakePopup(true);
+		popup = consuming;
+		input.onMouseButton(LEFT, PRESS, 0, ON_CONFIG_X, ON_CONFIG_Y);
+		assertEquals(1, consuming.presses);
+		assertEquals(0, configOpens);
+		popup = new FakePopup(false);
+		input.onMouseButton(LEFT, PRESS, 0, ON_CONFIG_X, ON_CONFIG_Y);
+		assertEquals(1, configOpens);
+	}
+
+	@Test
+	void noConfigButtonBeforeTheFirstFrame() {
+		controls = null;
+		drag(SHIFT, ON_CONFIG_X, ON_CONFIG_Y, ON_CONFIG_X - 40, ON_CONFIG_Y + 40);
+		assertEquals(0, configOpens);
+		assertEquals(1, selections.size());
+	}
+
+	@Test
+	void configButtonWithoutHandlerDoesNothing() {
+		MapInputController bare = new MapInputController(() -> camera, () -> null, () -> false, () -> {
+		}, () -> {
+		}, () -> {
+		}, () -> LAYOUT);
+		bare.onMouseButton(LEFT, PRESS, 0, ON_CONFIG_X, ON_CONFIG_Y);
+		bare.onFrame(300, 300);
+		bare.onMouseButton(LEFT, RELEASE, 0, 300, 300);
+		assertCameraAt(100, 200); // niente pan
 	}
 
 	@Test

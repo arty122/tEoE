@@ -46,7 +46,8 @@ import java.util.Set;
  * <p>
  * <b>Blocco dei controlli (WP-68):</b> il lucchetto della camera (WP-62, {@link MapCameraLock}) con a destra il
  * bottone delle viste ({@link MapViewButton}), a destra di questo quello di pausa e ripresa della navigazione
- * ({@link MapNavButton}, WP-72, stato da {@code NavQueues.isRunning}) e sotto la legenda ({@link MapLegend}), nella posizione della minimappa
+ * ({@link MapNavButton}, WP-72, stato da {@code NavQueues.isRunning}), in fondo quello delle opzioni
+ * ({@link MapConfigButton}, WP-76) e sotto la legenda ({@link MapLegend}), nella posizione della minimappa
  * ({@code minimapPosition}, letta a ogni frame: un cambio vale subito). Il layout ({@link MapControlsLayout}) si calcola
  * a ogni frame, dopo la misura della legenda, e resta in {@link #controls()} per i click del frame dopo; senza mappa
  * disegnata (chiusa, senza sessione) non c'è. Le posizioni in basso stanno sopra la barra e la riga di stato delle code,
@@ -179,7 +180,8 @@ final class MapHud {
 	}
 
 	/**
-	 * Il blocco dei controlli (WP-68): legenda, lucchetto, bottone delle viste, bottone della navigazione (WP-72) e, con il cursore sopra un bottone (e
+	 * Il blocco dei controlli (WP-68): legenda, lucchetto, bottone delle viste, bottone della navigazione (WP-72),
+	 * bottone delle opzioni (WP-76) e, con il cursore sopra un bottone (e
 	 * {@code tooltips}: niente popup né selezione), il suo tooltip. Tiene il layout per i click.
 	 */
 	private void drawControls(GuiCanvas g, Font font, MapView view, DimKey playerDim, TileTextureCache cache,
@@ -195,15 +197,19 @@ final class MapHud {
 		NavQueues queues = Navigation.queues();
 		boolean running = queues != null && queues.isRunning();
 		boolean onNav = tooltips && layout.navBtn().contains(mx, my);
+		boolean onConfig = tooltips && layout.configBtn().contains(mx, my);
 		MapCameraLock.render(g, layout.lock(), locked, onLock);
 		MapViewButton.render(g, font, layout.viewBtn(), view, onView);
 		MapNavButton.render(g, layout.navBtn(), running, onNav);
+		MapConfigButton.render(g, layout.configBtn(), onConfig);
 		if (onLock) {
 			MapCameraLock.renderTooltip(g, font, locked, mx, my, w, h);
 		} else if (onView) {
 			MapViewButton.renderTooltip(g, font, controller.views().next(view, playerDim), mx, my, w, h);
 		} else if (onNav) {
 			MapNavButton.renderTooltip(g, font, running, mx, my, w, h);
+		} else if (onConfig) {
+			MapConfigButton.renderTooltip(g, font, mx, my, w, h);
 		}
 	}
 

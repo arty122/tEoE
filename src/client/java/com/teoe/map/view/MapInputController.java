@@ -32,6 +32,9 @@ import java.util.function.Supplier;
  * <b>Bottone della navigazione (WP-72):</b> il tasto sinistro premuto su {@link MapNavButton} fa lo stesso del tasto
  * <i>pausa/riprendi</i> e non inizia pan né selezione, anche con {@code Shift}.
  * <p>
+ * <b>Bottone delle opzioni (WP-76):</b> il tasto sinistro premuto su {@link MapConfigButton} chiama il gestore di
+ * {@link #setConfigButtonHandler} (la schermata di config) e non inizia pan né selezione, anche con {@code Shift}.
+ * <p>
  * <b>Inerzia (WP-70, {@link PanInertia}):</b> lasciato il trascinamento la mappa continua a scivolare e rallenta. Un
  * tasto qualsiasi premuto, il blocco della camera e {@link #reset()} fermano la scivolata; la rotellina no.
  * <p>
@@ -74,6 +77,8 @@ public final class MapInputController {
 	private AreaSelectionHandler areaSelectionHandler = rect -> {
 	};
 	private MiddleClickHandler middleClickHandler = (x, y, modifiers) -> {
+	};
+	private Runnable configButtonHandler = () -> {
 	};
 
 	private boolean panning;
@@ -126,6 +131,11 @@ public final class MapInputController {
 		middleClickHandler = Objects.requireNonNull(handler);
 	}
 
+	/** Il click sul bottone delle opzioni (WP-76); di default non fa nulla. */
+	public void setConfigButtonHandler(Runnable handler) {
+		configButtonHandler = Objects.requireNonNull(handler);
+	}
+
 	/** Click destro: chiama il gestore del WP08. */
 	public void onRightClick(double screenX, double screenY) {
 		rightClickHandler.onRightClick(screenX, screenY);
@@ -157,6 +167,8 @@ public final class MapInputController {
 					cycleView.run();
 				} else if (c != null && c.navBtn().contains(x, y)) {
 					toggleNavigation.run();
+				} else if (c != null && c.configBtn().contains(x, y)) {
+					configButtonHandler.run();
 				} else if ((modifiers & GLFW.GLFW_MOD_SHIFT) != 0) {
 					selecting = true;
 					selStartX = x;
