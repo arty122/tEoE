@@ -37,6 +37,9 @@ import java.util.Objects;
  * del livello dell'immagine è dentro se il suo centro è dentro ({@link ChunkShape#cellSpans}, una riga di intervalli
  * per riga di pixel). La forma è immutabile: si legge dal thread di IO. Senza forma (selezione rettangolare) nulla
  * cambia.
+ * <p>
+ * <b>Marker</b> (WP-81): checkpoint e pin ({@link ScreenshotMarkers}, immutabili) si disegnano sopra ogni striscia,
+ * dopo i chunk e la maschera, così un marker sul bordo del poligono non si taglia.
  */
 public final class ScreenshotRenderer {
 	/** Un layer chunk da comporre: la dimensione dei dati, il suo stile e lo store da cui leggere. */
@@ -54,19 +57,30 @@ public final class ScreenshotRenderer {
 	private final int strips;
 	private final int[] buffer;
 	private final @Nullable ChunkShape mask;
+	private final ScreenshotMarkers markers;
 
 	public ScreenshotRenderer(ScreenshotPlan plan, List<Layer> layers, ColorPalette palette) {
 		this(plan, layers, palette, null);
 	}
 
 	/**
-	 * Come {@link #ScreenshotRenderer(ScreenshotPlan, List, ColorPalette)}, con le celle fuori da {@code mask} (nello
-	 * spazio della vista; {@code null} = nessuna maschera) trasparenti (WP-84).
+	 * Come {@link #ScreenshotRenderer(ScreenshotPlan, List, ColorPalette, ChunkShape, ScreenshotMarkers)}, senza
+	 * marker.
 	 */
 	public ScreenshotRenderer(ScreenshotPlan plan, List<Layer> layers, ColorPalette palette,
 			@Nullable ChunkShape mask) {
+		this(plan, layers, palette, mask, ScreenshotMarkers.EMPTY);
+	}
+
+	/**
+	 * Come {@link #ScreenshotRenderer(ScreenshotPlan, List, ColorPalette)}, con le celle fuori da {@code mask} (nello
+	 * spazio della vista; {@code null} = nessuna maschera) trasparenti (WP-84) e i {@code markers} sopra (WP-81).
+	 */
+	public ScreenshotRenderer(ScreenshotPlan plan, List<Layer> layers, ColorPalette palette,
+			@Nullable ChunkShape mask, ScreenshotMarkers markers) {
 		this.plan = Objects.requireNonNull(plan);
 		this.mask = mask;
+		this.markers = Objects.requireNonNull(markers, "markers");
 		this.layers = new LayerState[layers.size()];
 		for (int i = 0; i < layers.size(); i++) {
 			this.layers[i] = new LayerState(layers.get(i), plan, palette);
@@ -103,6 +117,7 @@ public final class ScreenshotRenderer {
 				clearOutside(buf, r * width, mask.cellSpans(z0 + r, plan.level()));
 			}
 		}
+		markers.draw(buf, width, z0 - plan.cellMinZ(), rows);
 		for (int r = 0; r < rows; r++) {
 			out.writeRow(buf, r * width);
 		}

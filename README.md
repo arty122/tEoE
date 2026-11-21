@@ -105,6 +105,12 @@ azione stanno nel menu del goal e sul click della rotellina, i pin si mettono co
   (quelli del Nether ×8, con un puntino viola alla base) e nella minimappa. Allontanando lo zoom i pin troppo vicini
   si diradano (resta il più recente): non spariscono. *Mostra i pin* (categoria Mappa, acceso di default), spento, li
   nasconde dalla mappa e dalla minimappa e non si possono togliere con la rotellina; aggiungerli funziona ancora.
+- **Checkpoint e pin negli screenshot** (*Checkpoint negli screenshot* e *Pin negli screenshot*, categoria Mappa,
+  accese di default): lo *Screenshot* di un'area disegna sopra i chunk i checkpoint (il rombo, senza nome) e i pin
+  (anche quelli delle mod con la loro icona) che ci stanno dentro, come sulla mappa; nell'overlay quelli del Nether
+  hanno il bordo o il puntino viola. Hanno una grandezza fissa in pixel dell'immagine (rombo di 7 px, pin di 12 px):
+  in uno screenshot ridotto di un'area enorme sono piccoli rispetto all'area. I goal di navigazione non compaiono
+  mai; *Mostra i pin* non conta.
 - **Colori**: ARGB (l'alpha è la trasparenza) per dimensione e stato; le dimensioni custom usano i colori
   dell'Overworld.
 - **Nascondi coordinate** (spenta di default): per giocare o registrare senza mostrare dove sei. Tutti i testi della

@@ -3,8 +3,18 @@ package com.teoe.map.select;
 import com.teoe.map.TeoeMapClient;
 import com.teoe.map.action.AreaContext;
 import com.teoe.map.action.MapMessages;
+import com.teoe.map.checkpoint.Checkpoint;
+import com.teoe.map.checkpoint.CheckpointStore;
+import com.teoe.map.checkpoint.Checkpoints;
+import com.teoe.map.config.TeoeMapConfig;
+import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.ChunkShape;
+import com.teoe.map.core.DimKey;
 import com.teoe.map.core.WorldId;
+import com.teoe.map.pin.Pin;
+import com.teoe.map.pin.PinIndex;
+import com.teoe.map.pin.PinStore;
+import com.teoe.map.pin.Pins;
 import com.teoe.map.render.ChunkLayer;
 import com.teoe.map.render.ColorPalette;
 import com.teoe.map.render.MapLayer;
@@ -29,8 +39,11 @@ import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -38,10 +51,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * una seconda richiesta viene rifiutata con un errore in chat (WP-50: errori in chat, avanzamento nell'action bar,
  * niente toast; {@link MapMessages}).
  * <p>
- * <b>Thread:</b> {@link #start} sul main thread prepara piano, layer, palette e nome del file; la generazione gira sul
- * thread di IO ({@link SessionManager#io()}) <b>una striscia per task</b>: ogni striscia accoda la successiva in fondo
- * alla coda, così le letture della mappa e i flush non aspettano la fine di uno screenshot enorme. Avanzamento, errori
- * e risultato tornano sul main thread ({@code Minecraft.execute}).
+ * <b>Thread:</b> {@link #start} sul main thread prepara piano, layer, palette, nome del file e l'istantanea dei
+ * checkpoint e dei pin dell'area (WP-81, con le opzioni {@code screenshotCheckpoints} e {@code screenshotPins}: liste
+ * immutabili); la generazione gira sul thread di IO ({@link SessionManager#io()}) <b>una striscia per task</b>: ogni
+ * striscia accoda la successiva in fondo alla coda, così le letture della mappa e i flush non aspettano la fine di uno
+ * screenshot enorme. Il primo task legge anche le icone dei pin dalle risorse ({@link MarkerSprites#load}) e prepara i
+ * marker. Avanzamento, errori e risultato tornano sul main thread ({@code Minecraft.execute}).
  * <p>
  * Il file si scrive come {@code *.png.part} e si rinomina alla fine; in caso di errore (anche disconnessione: lo
  * storage chiuso fa fallire la lettura dei tile) il file parziale si cancella.
@@ -54,18 +69,47 @@ final class ScreenshotJob {
 	private static final AtomicBoolean RUNNING = new AtomicBoolean();
 
 	private final IoExecutor io;
-	private final ScreenshotRenderer renderer;
+	private final ScreenshotPlan plan;
+	private final List<ScreenshotRenderer.Layer> layers;
+	private final ColorPalette palette;
+	private final ChunkShape shape;
+	private final MarkerSnapshot snapshot;
 	private final Path dir;
 	private final String fileName;
+	/** Creato dal primo task, sul thread di IO. */
+	private ScreenshotRenderer renderer;
 	private Path target;
 	private Path part;
 	private StreamingPngWriter writer;
 	private int next;
 	private long lastProgress;
 
-	private ScreenshotJob(IoExecutor io, ScreenshotRenderer renderer, Path dir, String fileName) {
+	/**
+	 * I checkpoint e i pin da disegnare (WP-81), presi sul main thread: liste immutabili, i pin già ristretti all'area.
+	 */
+	record MarkerSnapshot(List<Pin> pins, List<Checkpoint> checkpoints) {
+		static final MarkerSnapshot NONE = new MarkerSnapshot(List.of(), List.of());
+
+		/** Gli id delle icone dei pin, senza doppioni, nell'ordine dei pin. */
+		List<String> iconIds() {
+			LinkedHashSet<String> ids = new LinkedHashSet<>();
+			for (Pin p : pins) {
+				if (p.icon() != null) {
+					ids.add(p.icon());
+				}
+			}
+			return List.copyOf(ids);
+		}
+	}
+
+	private ScreenshotJob(IoExecutor io, ScreenshotPlan plan, List<ScreenshotRenderer.Layer> layers,
+			ColorPalette palette, ChunkShape shape, MarkerSnapshot snapshot, Path dir, String fileName) {
 		this.io = io;
-		this.renderer = renderer;
+		this.plan = plan;
+		this.layers = layers;
+		this.palette = palette;
+		this.shape = shape;
+		this.snapshot = snapshot;
 		this.dir = dir;
 		this.fileName = fileName;
 	}
@@ -93,17 +137,18 @@ final class ScreenshotJob {
 			return;
 		}
 		ColorPalette palette = MapController.get().cache().palette();
-		// WP-84: con un poligono le celle fuori sono trasparenti; i limiti del piano valgono sul rettangolo che lo contiene
-		ChunkShape mask = ctx.shape().isRect() ? null : ctx.shape();
-		ScreenshotRenderer renderer = new ScreenshotRenderer(plan, chunkLayers(ctx.view(), session.storage()), palette,
-				mask);
+		List<ScreenshotRenderer.Layer> layers = chunkLayers(ctx.view(), session.storage());
+		TeoeMapConfig config = TeoeMapConfig.get();
+		MarkerSnapshot snapshot = markers(ScreenshotMarkers.scaleShifts(layers), plan.area(),
+				config.screenshotCheckpoints, config.screenshotPins);
 		Path dir = Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots").resolve(FOLDER);
 		String name = fileName(ctx.world(), ctx.view().id(), LocalDateTime.now());
 
 		RUNNING.set(true);
-		ScreenshotJob job = new ScreenshotJob(io, renderer, dir, name);
-		TeoeMapClient.LOGGER.info("Screenshot {}: area {}{}, livello {}, {}×{} px", name, plan.area(),
-				mask == null ? "" : " (poligono " + mask + ")", plan.level(), plan.width(), plan.height());
+		ScreenshotJob job = new ScreenshotJob(io, plan, layers, palette, ctx.shape(), snapshot, dir, name);
+		TeoeMapClient.LOGGER.info("Screenshot {}: area {}{}, livello {}, {}×{} px, {} pin e {} checkpoint da guardare",
+				name, plan.area(), ctx.shape().isRect() ? "" : " (poligono " + ctx.shape() + ")", plan.level(),
+				plan.width(), plan.height(), snapshot.pins().size(), snapshot.checkpoints().size());
 		MapMessages.info(MapMessages.withDetail(Component.translatable("teoe_map.screenshot.progress", 0),
 				sizeMessage(plan)));
 		job.scheduleNext();
@@ -118,6 +163,41 @@ final class ScreenshotJob {
 			}
 		}
 		return out;
+	}
+
+	/**
+	 * Main thread (WP-81): i pin delle dimensioni dei layer nei chunk dei dati che coprono {@code area} (dall'indice dello
+	 * store, nell'ordine dello store: il più recente in fondo) e tutti i checkpoint (lista immutabile dello store); la
+	 * selezione esatta la fa {@link ScreenshotMarkers#of}. Senza store o con l'opzione spenta, nulla.
+	 */
+	static MarkerSnapshot markers(Map<DimKey, Integer> scaleShifts, ChunkRect area, boolean withCheckpoints,
+			boolean withPins) {
+		List<Checkpoint> checkpoints = List.of();
+		CheckpointStore cs = withCheckpoints ? Checkpoints.current() : null;
+		if (cs != null) {
+			checkpoints = cs.all();
+		}
+		List<Pin> pins = List.of();
+		PinStore ps = withPins ? Pins.current() : null;
+		if (ps != null) {
+			PinIndex index = ps.index();
+			int[] orders = new int[0];
+			for (Map.Entry<DimKey, Integer> e : scaleShifts.entrySet()) {
+				int s = e.getValue();
+				int[] found = index.query(e.getKey(), area.minX() >> s, area.minZ() >> s, area.maxX() >> s,
+						area.maxZ() >> s);
+				int n = orders.length;
+				orders = Arrays.copyOf(orders, n + found.length);
+				System.arraycopy(found, 0, orders, n, found.length);
+			}
+			Arrays.sort(orders); // l'ordine dello store anche tra le due dimensioni dell'overlay
+			List<Pin> out = new ArrayList<>(orders.length);
+			for (int o : orders) {
+				out.add(index.pin(o));
+			}
+			pins = List.copyOf(out);
+		}
+		return pins.isEmpty() && checkpoints.isEmpty() ? MarkerSnapshot.NONE : new MarkerSnapshot(pins, checkpoints);
 	}
 
 	/** {@code <worldId>_<vista>_<yyyyMMdd-HHmmss>.png} (SPEC §10). */
@@ -186,7 +266,19 @@ final class ScreenshotJob {
 		}
 	}
 
+	/** Primo task: renderer con i marker (icone dalle risorse), poi il file. */
 	private void open() throws IOException {
+		ScreenshotMarkers markers = ScreenshotMarkers.EMPTY;
+		if (!snapshot.pins().isEmpty() || !snapshot.checkpoints().isEmpty()) {
+			MarkerSprites sprites = snapshot.pins().isEmpty() ? new MarkerSprites(null, Map.of())
+					: MarkerSprites.load(snapshot.iconIds());
+			markers = ScreenshotMarkers.of(plan, shape, ScreenshotMarkers.scaleShifts(layers), snapshot.pins(),
+					snapshot.checkpoints(), sprites);
+			TeoeMapClient.LOGGER.info("Screenshot {}: {} marker", fileName, markers.size());
+		}
+		// WP-84: con un poligono le celle fuori sono trasparenti; i limiti del piano valgono sul rettangolo che lo contiene
+		ChunkShape mask = shape.isRect() ? null : shape;
+		renderer = new ScreenshotRenderer(plan, layers, palette, mask, markers);
 		Files.createDirectories(dir);
 		target = dir.resolve(fileName);
 		String base = fileName.substring(0, fileName.length() - ".png".length());
@@ -194,7 +286,6 @@ final class ScreenshotJob {
 			target = dir.resolve(base + "_" + i + ".png");
 		}
 		part = target.resolveSibling(target.getFileName() + ".part");
-		ScreenshotPlan plan = renderer.plan();
 		writer = new StreamingPngWriter(new BufferedOutputStream(Files.newOutputStream(part), 1 << 16), plan.width(),
 				plan.height());
 	}
@@ -206,7 +297,7 @@ final class ScreenshotJob {
 		}
 		lastProgress = now;
 		int percent = (int) (100L * next / renderer.strips());
-		Component size = sizeMessage(renderer.plan());
+		Component size = sizeMessage(plan);
 		onMain(() -> {
 			if (RUNNING.get()) {
 				MapMessages.info(MapMessages.withDetail(Component.translatable("teoe_map.screenshot.progress",
@@ -239,7 +330,6 @@ final class ScreenshotJob {
 	}
 
 	private void done(Path file) {
-		ScreenshotPlan plan = renderer.plan();
 		MutableComponent link = Component.literal(file.getFileName().toString()).withStyle(ChatFormatting.UNDERLINE)
 				.withStyle(s -> s.withClickEvent(new ClickEvent.OpenFile(file.toAbsolutePath())));
 		Component message = plan.reduced()

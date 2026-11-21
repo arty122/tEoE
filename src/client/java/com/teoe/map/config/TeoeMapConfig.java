@@ -152,6 +152,10 @@ public final class TeoeMapConfig {
 	 * aggiungerli restano. Letto a ogni uso.
 	 */
 	public boolean showPins = true;
+	/** WP-81: negli screenshot i checkpoint dell'area (rombi senza nome). Letto all'avvio di ogni screenshot. */
+	public boolean screenshotCheckpoints = true;
+	/** WP-81: negli screenshot i pin dell'area (anche delle mod). Letto all'avvio di ogni screenshot. */
+	public boolean screenshotPins = true;
 	/** Minimappa nell'HUD (WP-14). */
 	public boolean minimapEnabled = true;
 	/** Una delle 6 posizioni; un valore sconosciuto nel JSON torna al default. */

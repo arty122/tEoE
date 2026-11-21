@@ -483,6 +483,45 @@ class TeoeMapConfigTest {
 	}
 
 	/**
+	 * WP-81: checkpoint e pin negli screenshot sono accesi di default, fanno il round-trip (anche uno solo spento) e una
+	 * config precedente senza i campi li prende accesi senza {@code .corrupt} e senza riscrivere il file.
+	 */
+	@Test
+	void screenshotMarkersDefaultToOnAndRoundTrip() throws Exception {
+		TeoeMapConfig d = TeoeMapConfig.loadOrCreate(file());
+		assertTrue(d.screenshotCheckpoints);
+		assertTrue(d.screenshotPins);
+
+		TeoeMapConfig c = new TeoeMapConfig();
+		c.screenshotCheckpoints = false;
+		c.write(file());
+		TeoeMapConfig read = TeoeMapConfig.load(file());
+		assertFalse(read.screenshotCheckpoints);
+		assertTrue(read.screenshotPins);
+		c.screenshotCheckpoints = true;
+		c.screenshotPins = false;
+		c.write(file());
+		read = TeoeMapConfig.load(file());
+		assertTrue(read.screenshotCheckpoints);
+		assertFalse(read.screenshotPins);
+		assertFalse(c.copy().screenshotPins);
+
+		JsonObject json = JsonParser.parseString(new TeoeMapConfig().toJson()).getAsJsonObject();
+		assertTrue(json.has("screenshotCheckpoints"));
+		assertTrue(json.has("screenshotPins"));
+		json.remove("screenshotCheckpoints");
+		json.remove("screenshotPins");
+		json.addProperty("showGrid", false);
+		Files.writeString(file(), json.toString(), StandardCharsets.UTF_8);
+		TeoeMapConfig old = TeoeMapConfig.loadOrCreate(file());
+		assertTrue(old.screenshotCheckpoints);
+		assertTrue(old.screenshotPins);
+		assertFalse(old.showGrid);
+		assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")));
+		assertEquals(json.toString(), Files.readString(file()), "il file non viene riscritto alla lettura");
+	}
+
+	/**
 	 * WP-60: un {@code centerOnOpen} di una config precedente, anche spento, si ignora senza {@code .corrupt} e sparisce
 	 * al salvataggio; il resto della config resta.
 	 */
