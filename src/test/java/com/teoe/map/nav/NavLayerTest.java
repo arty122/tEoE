@@ -265,13 +265,14 @@ class NavLayerTest {
 		NavTask many = NavTask.create(NavTask.Kind.AREA_SCAN, DimKey.OVERWORLD, NavTask.Mode.LOOK, "Scan", goals);
 		NavTask next = task(DimKey.OVERWORLD, new BlockXZ(4, 0)); // 1 px dal secondo goal dell'altra azione
 		List<NavLayer.Marker> m = NavLayer.place(queues(many, next), OW_ONLY, OVERWORLD, cam);
-		// Tenuti i goal 0, 4, 8, … (4 px), 25 in tutto, più il primo dell'azione successiva.
-		assertEquals(26, m.size());
+		// Tenuti i goal 0, 4, 8, … (4 px), 25, più l'ultimo (WP-77: sempre tenuto) e il primo dell'azione successiva.
+		assertEquals(27, m.size());
 		for (int i = 0; i < 25; i++) {
 			assertEquals(i * 4, m.get(i).ref().index());
 			assertEquals(100 + i * 4, m.get(i).x(), 1e-9);
 		}
-		assertEquals(2, m.get(25).number());
+		assertEquals(99, m.get(25).ref().index());
+		assertEquals(2, m.get(26).number());
 		// Un goal saltato non si colpisce: vince quello tenuto più vicino.
 		Checkpoint hit = NavLayer.hitTest(queues(many), OW_ONLY, OVERWORLD, cam, 101, 100);
 		assertEquals(0, hit.blockX());
