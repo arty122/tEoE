@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.teoe.map.compat.GuiCanvas;
 import com.teoe.map.core.ChunkRect;
+import com.teoe.map.core.ChunkShape;
 import com.teoe.map.minimap.MinimapPosition;
 
 import net.minecraft.client.gui.Font;
@@ -48,6 +49,8 @@ class MapInputControllerTest {
 
 	private final Camera camera = new Camera();
 	private final List<ChunkRect> selections = new ArrayList<>();
+	/** Le forme ricevute dal gestore dell'area (WP-84: rettangoli e poligoni). */
+	private final List<ChunkShape> shapes = new ArrayList<>();
 	private @Nullable FakePopup popup;
 	private boolean locked;
 	private int toggles;
@@ -96,7 +99,12 @@ class MapInputControllerTest {
 			locked = !locked;
 			toggles++;
 		}, () -> cycles++, () -> navToggles++, () -> controls, () -> now);
-		input.setAreaSelectionHandler(selections::add);
+		input.setAreaSelectionHandler(s -> {
+			shapes.add(s);
+			if (s.isRect()) {
+				selections.add(s.bounds());
+			}
+		});
 		input.setConfigButtonHandler(() -> configOpens++);
 	}
 
@@ -578,5 +586,223 @@ class MapInputControllerTest {
 		double before = camera.centerX();
 		input.onScroll(1, 100, 50);
 		assertEquals(before, camera.centerX(), EPS);
+	}
+
+	// ------------------------------------------------------------------ poligono (WP-84)
+
+	private static final int CTRL = GLFW.GLFW_MOD_CONTROL;
+	private static final int MIDDLE = GLFW.GLFW_MOUSE_BUTTON_MIDDLE;
+
+	/** Un Ctrl + click sinistro in {@code (x, y)}, un secondo dopo il precedente (niente doppio click). */
+	private void ctrlClick(double x, double y) {
+		now += 1000 * MS;
+		input.onMouseButton(LEFT, PRESS, CTRL, x, y);
+		input.onMouseButton(LEFT, RELEASE, CTRL, x, y);
+	}
+
+	/** Il triangolo dei chunk (100, 200), (110, 200), (110, 210) con la camera di partenza (4 px per chunk). */
+	private void triangle() {
+		ctrlClick(400, 300);
+		ctrlClick(441, 299); // l'angolo più vicino: (110, 200)
+		ctrlClick(440, 340);
+	}
+
+	@Test
+	void ctrlClickAddsAVertexOnTheNearestCornerWithoutPanning() {
+		ctrlClick(401, 301);
+		assertCameraAt(100, 200);
+		MapInputController.PolygonDraft d = input.polygonDraft();
+		assertNotNull(d);
+		assertEquals(1, d.xs().length);
+		assertEquals(100, d.xs()[0]);
+		assertEquals(200, d.zs()[0]);
+		assertTrue(input.isBuildingPolygon());
+		assertFalse(input.isSelecting());
+		assertTrue(shapes.isEmpty());
+	}
+
+	@Test
+	void ctrlDragIsNeitherAVertexNorAPan() {
+		input.onMouseButton(LEFT, PRESS, CTRL, 400, 300);
+		input.onFrame(420, 300);
+		input.onMouseButton(LEFT, RELEASE, CTRL, 420, 300);
+		assertNull(input.polygonDraft());
+		assertCameraAt(100, 200);
+	}
+
+	@Test
+	void panAndZoomBetweenTheClicksKeepTheVerticesOnTheMap() {
+		ctrlClick(400, 300); // (100, 200)
+		drag(0, 400, 300, 360, 300); // pan normale: la camera va di 10 chunk verso +X
+		assertCameraAt(110, 200);
+		ctrlClick(400, 300); // ora sotto il cursore c'è (110, 200)
+		input.onScroll(-1, 400, 300); // zoom sul cursore
+		double ppc = camera.pixelsPerChunk();
+		assertTrue(ppc < 4);
+		ctrlClick(400, 300 + 10 * ppc); // (110, 210)
+		MapInputController.PolygonDraft d = input.polygonDraft();
+		assertNotNull(d);
+		assertEquals(List.of(100, 110, 110), List.of(d.xs()[0], d.xs()[1], d.xs()[2]));
+		assertEquals(List.of(200, 200, 210), List.of(d.zs()[0], d.zs()[1], d.zs()[2]));
+		// click sul primo vertice (entro 6 px): chiude e va al gestore dell'area
+		ctrlClick(camera.chunkToScreenX(100) + 3, camera.chunkToScreenZ(200) - 2);
+		assertFalse(input.isBuildingPolygon());
+		assertEquals(1, shapes.size());
+		ChunkShape.Polygon p = (ChunkShape.Polygon) shapes.get(0);
+		assertEquals(3, p.size());
+		assertEquals(new ChunkRect(100, 200, 109, 209), p.bounds());
+		assertEquals(55, p.chunkCount());
+		assertTrue(selections.isEmpty(), "nessun rettangolo");
+	}
+
+	@Test
+	void aDoubleCtrlClickCloses() {
+		ctrlClick(400, 300);
+		ctrlClick(440, 300);
+		ctrlClick(440, 340);
+		now += 200 * MS;
+		input.onMouseButton(LEFT, PRESS, CTRL, 441, 341);
+		input.onMouseButton(LEFT, RELEASE, CTRL, 441, 341);
+		assertEquals(1, shapes.size());
+		assertEquals(3, ((ChunkShape.Polygon) shapes.get(0)).size());
+		assertNull(input.polygonDraft());
+	}
+
+	@Test
+	void theFirstVertexIsBiggerWhenAClickWouldClose() {
+		triangle();
+		input.onFrame(402, 301);
+		assertTrue(input.polygonDraft().closable());
+		input.onFrame(420, 320);
+		MapInputController.PolygonDraft d = input.polygonDraft();
+		assertFalse(d.closable());
+		assertEquals(105, d.cursorX()); // l'angolo sotto il cursore
+		assertEquals(205, d.cursorZ());
+	}
+
+	@Test
+	void ctrlRightRemovesTheLastVertexAndPlainRightOpensTheMenu() {
+		List<double[]> menus = new ArrayList<>();
+		input.setRightClickHandler((x, y) -> menus.add(new double[] {x, y}));
+		triangle();
+		input.onMouseButton(RIGHT, PRESS, CTRL, 300, 300);
+		assertEquals(2, input.polygonDraft().xs().length);
+		assertTrue(menus.isEmpty());
+		input.onMouseButton(RIGHT, PRESS, 0, 300, 300); // senza Ctrl: il menu del punto, il poligono resta
+		assertEquals(1, menus.size());
+		assertEquals(2, input.polygonDraft().xs().length);
+		input.onMouseButton(RIGHT, PRESS, CTRL, 300, 300);
+		input.onMouseButton(RIGHT, PRESS, CTRL, 300, 300);
+		assertNull(input.polygonDraft(), "tolto l'ultimo vertice il poligono è annullato");
+		input.onMouseButton(RIGHT, PRESS, CTRL, 300, 300); // senza poligono Ctrl + destro è il menu
+		assertEquals(2, menus.size());
+	}
+
+	@Test
+	void escapeCancelsThePolygonFirst() {
+		assertFalse(input.cancelPolygon());
+		triangle();
+		assertTrue(input.cancelPolygon());
+		assertNull(input.polygonDraft());
+		assertFalse(input.cancelPolygon(), "il secondo ESC va al popup o alla mappa");
+		assertTrue(shapes.isEmpty());
+	}
+
+	@Test
+	void shiftDragCancelsThePolygonAndSelectsARectangle() {
+		ctrlClick(400, 300);
+		ctrlClick(440, 300);
+		drag(SHIFT, 402, 302, 442, 342);
+		assertNull(input.polygonDraft());
+		assertEquals(List.of(new ChunkRect(100, 200, 110, 210)), selections);
+		assertEquals(1, shapes.size());
+		assertTrue(shapes.get(0).isRect());
+	}
+
+	@Test
+	void resetCancelsThePolygon() {
+		triangle();
+		input.reset();
+		assertNull(input.polygonDraft());
+		assertFalse(input.freesCamera());
+	}
+
+	@Test
+	void whileBuildingTheCameraIsFreeEvenWhenLocked() {
+		locked = true;
+		ctrlClick(400, 300);
+		assertFalse(input.followsPlayer());
+		assertTrue(input.freesCamera());
+		drag(0, 400, 300, 360, 300); // pan anche col lucchetto
+		assertCameraAt(110, 200);
+		double cx = camera.screenToChunkX(500);
+		input.onScroll(-1, 500, 300); // zoom sul cursore, non sul centro
+		assertEquals(cx, camera.screenToChunkX(500), EPS);
+		input.cancelPolygon();
+		assertTrue(input.followsPlayer());
+	}
+
+	@Test
+	void theMapScrollsAtTheEdgeWhileBuilding() {
+		input.onFrame(0, 300);
+		now += 100 * MS;
+		input.onFrame(0, 300);
+		assertCameraAt(100, 200); // senza poligono niente
+		ctrlClick(400, 300);
+		input.onFrame(0, 300);
+		now += 50 * MS;
+		input.onFrame(0, 300);
+		assertTrue(camera.centerX() < 100);
+		assertEquals(200, camera.centerZ(), EPS);
+		input.cancelPolygon();
+		double x = camera.centerX();
+		now += 50 * MS;
+		input.onFrame(0, 300);
+		assertEquals(x, camera.centerX(), EPS);
+	}
+
+	@Test
+	void ctrlClickOnTheButtonsAndOnTheOpenPopupAddsNoVertex() {
+		ctrlClick(ON_BUTTON_X, ON_BUTTON_Y);
+		assertTrue(locked);
+		ctrlClick(ON_VIEW_X, ON_VIEW_Y);
+		assertEquals(1, cycles);
+		assertNull(input.polygonDraft());
+		popup = new FakePopup(true);
+		ctrlClick(400, 300);
+		assertEquals(1, popup.presses);
+		assertNull(input.polygonDraft());
+	}
+
+	@Test
+	void theMiddleClickWithCtrlStillGoesToItsHandler() {
+		List<Integer> mods = new ArrayList<>();
+		input.setMiddleClickHandler((x, y, m) -> mods.add(m));
+		triangle();
+		input.onMouseButton(MIDDLE, PRESS, CTRL, 300, 300);
+		assertEquals(List.of(CTRL), mods);
+		assertEquals(3, input.polygonDraft().xs().length, "il poligono non cambia");
+	}
+
+	@Test
+	void aPolygonWithoutChunksIsDiscarded() {
+		ctrlClick(400, 300);
+		ctrlClick(440, 300);
+		ctrlClick(480, 300); // tutti sulla stessa riga
+		ctrlClick(400, 300); // sul primo: chiude, ma senza area
+		assertTrue(shapes.isEmpty());
+		assertNull(input.polygonDraft());
+	}
+
+	@Test
+	void popupAndButtonsWorkAsBeforeWithoutAPolygon() {
+		popup = new FakePopup(false);
+		drag(0, 400, 300, 360, 300); // il popup non consuma: pan come sempre
+		assertCameraAt(110, 200);
+		assertEquals(1, popup.presses);
+		popup = null;
+		drag(SHIFT, 402, 302, 442, 342);
+		assertEquals(1, selections.size());
+		assertNull(input.polygonDraft());
 	}
 }

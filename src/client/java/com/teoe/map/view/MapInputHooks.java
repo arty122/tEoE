@@ -55,7 +55,8 @@ public final class MapInputHooks {
 	}
 
 	/**
-	 * {@code ESC} premuto: chiude il popup se è aperto, altrimenti la mappa, invece di aprire il menu di pausa.
+	 * {@code ESC} premuto: chiude il popup se è aperto, altrimenti annulla il poligono in costruzione (WP-84),
+	 * altrimenti chiude la mappa, invece di aprire il menu di pausa.
 	 *
 	 * @return true se va annullato
 	 */
@@ -68,7 +69,7 @@ public final class MapInputHooks {
 		MapPopup popup = c.popup();
 		if (popup != null && popup.isOpen()) {
 			popup.close();
-		} else {
+		} else if (!c.input().cancelPolygon()) {
 			c.close();
 		}
 		return true;

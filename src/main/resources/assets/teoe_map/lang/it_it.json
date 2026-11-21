@@ -68,6 +68,8 @@
 	"teoe_map.checkpoint.deleted": "Checkpoint eliminato",
 	"teoe_map.checkpoint.no_session": "Checkpoint non disponibili: nessuna sessione",
 	"teoe_map.select.size": "%s × %s chunk (%s × %s blocchi)",
+	"teoe_map.select.polygon.size": "%s chunk",
+	"teoe_map.select.polygon.help": "Ctrl + click: vertice · click sul primo: chiudi · Ctrl + destro: annulla l'ultimo · ESC: annulla",
 	"teoe_map.action.screenshot": "Screenshot",
 	"teoe_map.screenshot.progress": "Screenshot: %s%%",
 	"teoe_map.screenshot.size": "%s × %s px (1 px = 1 chunk)",

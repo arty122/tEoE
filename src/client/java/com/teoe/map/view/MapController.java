@@ -233,11 +233,12 @@ public final class MapController {
 	 * A ogni frame della mappa aperta, prima dell'input ({@link MapHud}): fa avanzare lo spostamento animato (WP-70),
 	 * fermandolo durante un trascinamento; senza spostamento, col blocco centra la camera sul giocatore (WP-62).
 	 * Finita una selezione fatta col blocco (WP-78: durante la selezione la camera è libera, con lo zoom e lo
-	 * scorrimento al bordo) la camera torna sul giocatore come all'attivazione del blocco: scorre se è entro
+	 * scorrimento al bordo; WP-84: anche durante la costruzione di un poligono, col pan) la camera torna sul giocatore
+	 * come all'attivazione del blocco: scorre se è entro
 	 * {@link CenterGlide#MAX_SCREENS} schermi, altrimenti salta.
 	 */
 	void updateCamera(Camera cam, MapView view) {
-		if (cameraLocked && input.isSelecting()) {
+		if (cameraLocked && input.freesCamera()) {
 			lockSuspended = true;
 		} else if (lockSuspended) {
 			lockSuspended = false;

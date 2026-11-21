@@ -34,6 +34,17 @@ public interface MapAction<C extends ActionContext> {
 	}
 
 	/**
+	 * Solo per le azioni d'area (WP-84): {@code true} se l'azione sa lavorare sulla forma dell'area
+	 * ({@link AreaContext#shape()}) e non solo sul rettangolo. Con un poligono le azioni con {@code false} non compaiono
+	 * nel menu; con un rettangolo compaiono tutte. Di default {@code false}: un'azione nuova che guarda solo
+	 * {@link AreaContext#rectInViewSpace()} non lavora per sbaglio fuori dal poligono. Si legge una volta alla
+	 * registrazione, quindi deve essere costante.
+	 */
+	default boolean supportsShape() {
+		return false;
+	}
+
+	/**
 	 * Esegue l'azione. Il menu è già chiuso; la mappa è ancora aperta. Per aprire una {@code Screen} basta
 	 * {@code Minecraft.getInstance().setScreen(...)}: la mappa si chiude da sola.
 	 */

@@ -2,9 +2,11 @@ package com.teoe.map.select;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.teoe.map.core.CellState;
 import com.teoe.map.core.ChunkRect;
+import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.DimTransform;
 import com.teoe.map.render.ChunkLayerStyle;
@@ -22,6 +24,8 @@ import java.nio.file.Path;
 import java.util.List;
 
 import javax.imageio.ImageIO;
+
+import org.jetbrains.annotations.Nullable;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -139,11 +143,78 @@ class ScreenshotRendererTest {
 		return img.getRGB(cx - area.minX(), cz - area.minZ());
 	}
 
+	// ------------------------------------------------------------------ maschera del poligono (WP-84)
+
+	@Test
+	void polygonMaskMakesTheCellsOutsideTransparent() throws IOException {
+		// triangolo x + z ≤ 6 (chunk con cx + cz ≤ 5): (0, 0) NEW dentro, (5, 3) OLD fuori
+		ChunkShape.Polygon tri = ChunkShape.polygon(new int[] {0, 6, 0}, new int[] {0, 0, 6});
+		ChunkRect area = tri.bounds();
+		List<ScreenshotRenderer.Layer> layers = List.of(new ScreenshotRenderer.Layer(DimKey.OVERWORLD,
+				ChunkLayerStyle.DEFAULT, ow));
+		BufferedImage plain = render(area, 16384, layers, null);
+		BufferedImage masked = render(area, 16384, layers, tri);
+		assertEquals(PALETTE.colorOf(DimKey.OVERWORLD, CellState.OLD), plain.getRGB(5, 3));
+		assertEquals(0, masked.getRGB(5, 3) >>> 24, "OLD fuori dal triangolo: trasparente");
+		assertEquals(PALETTE.colorOf(DimKey.OVERWORLD, CellState.NEW), masked.getRGB(0, 0));
+		for (int z = 0; z < area.height(); z++) {
+			for (int x = 0; x < area.width(); x++) {
+				int expected = tri.contains(x, z) ? plain.getRGB(x, z) : 0;
+				assertEquals(expected, masked.getRGB(x, z), x + "," + z);
+			}
+		}
+	}
+
+	@Test
+	void aPolygonWithTheCornersOfTheRectangleGivesTheSameImage() throws IOException {
+		ChunkRect area = new ChunkRect(-301, -1, 9, 4);
+		ChunkShape.Polygon same = ChunkShape.polygon(new int[] {-301, 10, 10, -301}, new int[] {-1, -1, 5, 5});
+		assertEquals(area, same.bounds());
+		BufferedImage plain = render(area, 16384, overlay(), null);
+		BufferedImage masked = render(area, 16384, overlay(), same);
+		for (int z = 0; z < plain.getHeight(); z++) {
+			for (int x = 0; x < plain.getWidth(); x++) {
+				assertEquals(plain.getRGB(x, z), masked.getRGB(x, z), x + "," + z);
+			}
+		}
+	}
+
+	@Test
+	void polygonMaskAtHigherLevelsUsesTheCellCenters() throws IOException {
+		// un rombo di 4096 chunk di lato, letto a L3 (1 px = 8 × 8 chunk)
+		ChunkShape.Polygon diamond = ChunkShape.polygon(new int[] {0, 2048, 0, -2048},
+				new int[] {-2048, 0, 2048, 0});
+		ChunkRect area = diamond.bounds();
+		ScreenshotPlan plan = ScreenshotPlan.of(area, 512);
+		assertNotNull(plan);
+		assertEquals(3, plan.level());
+		BufferedImage plain = render(area, 512, overlay(), null);
+		BufferedImage masked = render(area, 512, overlay(), diamond);
+		int inside = 0;
+		for (int py = 0; py < plan.height(); py++) {
+			for (int px = 0; px < plan.width(); px++) {
+				boolean in = diamond.cellContains(plan.cellMinX() + px, plan.cellMinZ() + py, plan.level());
+				inside += in ? 1 : 0;
+				assertEquals(in ? plain.getRGB(px, py) : 0, masked.getRGB(px, py), px + "," + py);
+			}
+		}
+		assertTrue(inside > plan.width() * plan.height() / 3);
+		// i dati di setUp stanno vicino all'origine, al centro del rombo: visibili anche con la maschera
+		assertEquals(plain.getRGB(-plan.cellMinX(), -plan.cellMinZ()),
+				masked.getRGB(-plan.cellMinX(), -plan.cellMinZ()));
+		assertTrue(masked.getRGB(-plan.cellMinX(), -plan.cellMinZ()) >>> 24 != 0);
+	}
+
 	private static BufferedImage render(ChunkRect area, int maxPx, List<ScreenshotRenderer.Layer> layers)
 			throws IOException {
+		return render(area, maxPx, layers, null);
+	}
+
+	private static BufferedImage render(ChunkRect area, int maxPx, List<ScreenshotRenderer.Layer> layers,
+			ChunkShape.@Nullable Polygon mask) throws IOException {
 		ScreenshotPlan plan = ScreenshotPlan.of(area, maxPx);
 		assertNotNull(plan);
-		ScreenshotRenderer r = new ScreenshotRenderer(plan, layers, PALETTE);
+		ScreenshotRenderer r = new ScreenshotRenderer(plan, layers, PALETTE, mask);
 		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 		try (StreamingPngWriter w = new StreamingPngWriter(bytes, plan.width(), plan.height())) {
 			for (int i = 0; i < r.strips(); i++) {

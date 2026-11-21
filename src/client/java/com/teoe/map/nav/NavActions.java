@@ -9,6 +9,7 @@ import com.teoe.map.compat.Client;
 import com.teoe.map.config.TeoeMapConfig;
 import com.teoe.map.core.BlockXZ;
 import com.teoe.map.core.ChunkRect;
+import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.DimTransform;
 import com.teoe.map.nav.plan.RowSweepPlanner;
@@ -215,10 +216,20 @@ public final class NavActions {
 	 * {@code gapChunks}, dall'angolo più vicino a {@code start}; etichetta "Area 120×80 chunk (5 righe, ~9.6 km)".
 	 */
 	public static NavTask areaScanTask(DimKey dim, ChunkRect rect, int gapChunks, BlockXZ start) {
-		List<BlockXZ> waypoints = RowSweepPlanner.plan(rect, gapChunks, start);
+		return areaScanTask(dim, ChunkShape.rect(rect), gapChunks, start);
+	}
+
+	/**
+	 * Come {@link #areaScanTask(DimKey, ChunkRect, int, BlockXZ)} per una forma (WP-84): le righe tagliate sui chunk
+	 * dentro ({@link RowSweepPlanner#plan(ChunkShape, int, BlockXZ)}); nell'etichetta le dimensioni del rettangolo che la
+	 * contiene e le righe con chunk dentro.
+	 */
+	public static NavTask areaScanTask(DimKey dim, ChunkShape shape, int gapChunks, BlockXZ start) {
+		List<BlockXZ> waypoints = RowSweepPlanner.plan(shape, gapChunks, start);
 		String km = String.format(Locale.ROOT, "%.1f", RowSweepPlanner.length(waypoints) / 1000.0);
+		ChunkRect rect = shape.bounds();
 		String label = Component.translatable("teoe_map.nav.area.label", rect.width(), rect.height(),
-				RowSweepPlanner.rowCount(rect, gapChunks), km).getString();
+				RowSweepPlanner.rowCount(shape, gapChunks), km).getString();
 		return NavTask.create(NavTask.Kind.AREA_SCAN, dim, modeFor(dim), label, waypoints);
 	}
 
@@ -236,6 +247,15 @@ public final class NavActions {
 	 * @return {@code false} senza sessione (non parte nulla)
 	 */
 	public static boolean scanNetherTrails(ChunkRect netherRect, @Nullable CompletableFuture<UUID> result) {
+		return scanNetherTrails(netherRect, null, result);
+	}
+
+	/**
+	 * Come {@link #scanNetherTrails(ChunkRect, CompletableFuture)}, con le celle fuori da {@code mask} (WP-84, il
+	 * poligono della selezione) vuote; {@code null} = tutto {@code netherRect}.
+	 */
+	static boolean scanNetherTrails(ChunkRect netherRect, TrailGridReader.@Nullable Mask mask,
+			@Nullable CompletableFuture<UUID> result) {
 		MapSession session = MapSession.current().orElse(null);
 		IoExecutor io = SessionManager.io();
 		if (session == null || io == null || Navigation.queues() == null) {
@@ -246,7 +266,7 @@ public final class NavActions {
 		BlockXZ start = TrailScanAction.start(netherRect, playerDim(), playerPos);
 		TeoeMapConfig config = TeoeMapConfig.get();
 		DimensionStore overworld = config.navTrailSkipLoaded ? session.storage().dimension(DimKey.OVERWORLD) : null;
-		TrailScanJob.start(session.storage().dimension(DimKey.NETHER), io, netherRect, config.navRowGap,
+		TrailScanJob.start(session.storage().dimension(DimKey.NETHER), io, netherRect, mask, config.navRowGap,
 				List.copyOf(config.navTrailStates), config.navTrailEdgeExclusion, start, config.navTrailFill,
 				config.navTrailFillRadius, overworld, result);
 		return true;
@@ -531,6 +551,12 @@ public final class NavActions {
 			return 20;
 		}
 
+		/** WP-84: con un poligono le righe si tagliano sui chunk dentro. */
+		@Override
+		public boolean supportsShape() {
+			return true;
+		}
+
 		@Override
 		public void execute(AreaContext ctx) {
 			NavQueues queues = Navigation.queues();
@@ -542,7 +568,7 @@ public final class NavActions {
 			LocalPlayer player = Minecraft.getInstance().player;
 			BlockXZ playerPos = player == null ? null : new BlockXZ(player.getBlockX(), player.getBlockZ());
 			BlockXZ start = start(ctx.rectInViewSpace(), dim, playerDim(), playerPos);
-			confirm(enqueue(queues, dim, ctx.rectInViewSpace(), TeoeMapConfig.get().navRowGap, start));
+			confirm(enqueue(queues, dim, ctx.shape(), TeoeMapConfig.get().navRowGap, start));
 		}
 
 		/** La regola di {@link #isAvailable(AreaContext)}, senza Minecraft (per i test). */
@@ -583,7 +609,12 @@ public final class NavActions {
 		 * cambia stato.
 		 */
 		static Queued enqueue(NavQueues queues, DimKey dim, ChunkRect rect, int gapChunks, BlockXZ start) {
-			NavTask task = areaScanTask(dim, rect, gapChunks, start);
+			return enqueue(queues, dim, ChunkShape.rect(rect), gapChunks, start);
+		}
+
+		/** Come {@link #enqueue(NavQueues, DimKey, ChunkRect, int, BlockXZ)} per una forma (WP-84). */
+		static Queued enqueue(NavQueues queues, DimKey dim, ChunkShape shape, int gapChunks, BlockXZ start) {
+			NavTask task = areaScanTask(dim, shape, gapChunks, start);
 			NavQueue queue = Objects.requireNonNull(queues.get(dim), "nessuna coda");
 			return new Queued(queue, task, queue.enqueue(task));
 		}
@@ -621,9 +652,16 @@ public final class NavActions {
 			return 21;
 		}
 
+		/** WP-84: con un poligono le celle fuori contano vuote. */
+		@Override
+		public boolean supportsShape() {
+			return true;
+		}
+
 		@Override
 		public void execute(AreaContext ctx) {
-			if (!scanNetherTrails(TrailGridReader.netherRect(ctx.view(), ctx.rectInViewSpace()), null)) {
+			if (!scanNetherTrails(TrailGridReader.netherRect(ctx.view(), ctx.rectInViewSpace()),
+					TrailGridReader.Mask.of(ctx.view(), ctx.shape()), null)) {
 				MapMessages.error(Component.translatable("teoe_map.nav.no_session"));
 			}
 		}

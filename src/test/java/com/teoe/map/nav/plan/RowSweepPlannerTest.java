@@ -2,17 +2,20 @@ package com.teoe.map.nav.plan;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.teoe.map.core.BlockXZ;
 import com.teoe.map.core.ChunkRect;
+import com.teoe.map.core.ChunkShape;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 /** La scansione a righe di un'area (SPEC §15.5, WP-18). */
 class RowSweepPlannerTest {
@@ -206,6 +209,109 @@ class RowSweepPlannerTest {
 	void invalidArgumentsAreRejected() {
 		assertThrows(IllegalArgumentException.class, () -> RowSweepPlanner.plan(new ChunkRect(0, 0, 9, 9), 0, ORIGIN));
 		assertThrows(IllegalArgumentException.class, () -> RowSweepPlanner.rowOffsets(0, 12));
-		assertThrows(NullPointerException.class, () -> RowSweepPlanner.plan(null, 12, ORIGIN));
+		assertThrows(NullPointerException.class, () -> RowSweepPlanner.plan((ChunkRect) null, 12, ORIGIN));
+	}
+
+	// ------------------------------------------------------------------ forma (WP-84)
+
+	private static ChunkShape.Polygon poly(int... xz) {
+		int[] xs = new int[xz.length / 2];
+		int[] zs = new int[xz.length / 2];
+		for (int i = 0; i < xs.length; i++) {
+			xs[i] = xz[2 * i];
+			zs[i] = xz[2 * i + 1];
+		}
+		return ChunkShape.polygon(xs, zs);
+	}
+
+	/** Il chunk del waypoint {@code b} (al centro del chunk). */
+	private static boolean inside(ChunkShape s, BlockXZ b) {
+		return s.contains(Math.floorDiv(b.x(), 16), Math.floorDiv(b.z(), 16));
+	}
+
+	@Test
+	void theRectangleShapeGivesThePlanOfTheRectangle() {
+		Random rnd = new Random(84);
+		for (int i = 0; i < 200; i++) {
+			int x = rnd.nextInt(400) - 200;
+			int z = rnd.nextInt(400) - 200;
+			ChunkRect r = new ChunkRect(x, z, x + rnd.nextInt(80), z + rnd.nextInt(80));
+			BlockXZ start = new BlockXZ(rnd.nextInt(8000) - 4000, rnd.nextInt(8000) - 4000);
+			int gap = 1 + rnd.nextInt(20);
+			assertEquals(RowSweepPlanner.plan(r, gap, start), RowSweepPlanner.plan(ChunkShape.rect(r), gap, start));
+			assertEquals(RowSweepPlanner.rowCount(r, gap), RowSweepPlanner.rowCount(ChunkShape.rect(r), gap));
+		}
+	}
+
+	@Test
+	void theRowsOfAConcaveUAreCutOnTheArms() {
+		// U di 40 × 20: braccia di 10 chunk (x 0..9 e 30..39) per z 0..13, fondo pieno per z 14..19
+		ChunkShape.Polygon u = poly(0, 0, 10, 0, 10, 14, 30, 14, 30, 0, 40, 0, 40, 20, 0, 20);
+		assertTrue(RowSweepPlanner.alongX(u.bounds()));
+		List<BlockXZ> goals = RowSweepPlanner.plan(u, 4, ORIGIN);
+		int[] offsets = RowSweepPlanner.rowOffsets(20, 4);
+		int arms = 0;
+		for (int off : offsets) {
+			arms += off < 14 ? 1 : 0;
+		}
+		assertEquals(4 * arms + 2 * (offsets.length - arms), goals.size());
+		for (BlockXZ g : goals) {
+			assertTrue(inside(u, g), "waypoint nel poligono " + g);
+		}
+		// la prima riga dalla partenza (0, 0): da sinistra, braccio sinistro poi destro
+		int z0 = c(offsets[0]);
+		assertEquals(List.of(new BlockXZ(c(0), z0), new BlockXZ(c(9), z0), new BlockXZ(c(30), z0),
+				new BlockXZ(c(39), z0)), goals.subList(0, 4));
+		// la riga dopo al contrario
+		int z1 = c(offsets[1]);
+		assertEquals(List.of(new BlockXZ(c(39), z1), new BlockXZ(c(30), z1), new BlockXZ(c(9), z1),
+				new BlockXZ(c(0), z1)), goals.subList(4, 8));
+		assertEquals(offsets.length, RowSweepPlanner.rowCount(u, 4));
+	}
+
+	@Test
+	void waypointsStayInsideRandomPolygonsAlongBothAxes() {
+		Random rnd = new Random(5);
+		int tested = 0;
+		for (int i = 0; i < 300; i++) {
+			int n = 3 + rnd.nextInt(10);
+			int[] xs = new int[n];
+			int[] zs = new int[n];
+			int w = 5 + rnd.nextInt(120);
+			int h = 5 + rnd.nextInt(120);
+			for (int k = 0; k < n; k++) {
+				xs[k] = rnd.nextInt(w) - 50;
+				zs[k] = rnd.nextInt(h) - 50;
+			}
+			ChunkShape.Polygon p;
+			try {
+				p = ChunkShape.polygon(xs, zs);
+			} catch (IllegalArgumentException e) {
+				continue;
+			}
+			if (p.chunkCount() == 0) {
+				assertThrows(IllegalArgumentException.class, () -> RowSweepPlanner.plan(p, 12, ORIGIN));
+				continue;
+			}
+			tested++;
+			int gap = 1 + rnd.nextInt(15);
+			List<BlockXZ> goals = RowSweepPlanner.plan(p, gap, new BlockXZ(rnd.nextInt(4000) - 2000, 0));
+			assertFalse(goals.isEmpty());
+			for (BlockXZ g : goals) {
+				assertTrue(inside(p, g), p + " gap " + gap + ": " + g);
+			}
+		}
+		assertTrue(tested > 100);
+	}
+
+	@Test
+	void aSliverWithoutChunksOnTheRowsStillGetsOneRow() {
+		// triangolo sottilissimo: le righe della scansione (gap 30) non hanno chunk dentro
+		ChunkShape.Polygon sliver = poly(0, 0, 1, 0, 60, 30);
+		assertTrue(sliver.chunkCount() > 0);
+		List<BlockXZ> goals = RowSweepPlanner.plan(sliver, 30, ORIGIN);
+		assertEquals(1, goals.size());
+		assertTrue(inside(sliver, goals.get(0)));
+		assertEquals(1, RowSweepPlanner.rowCount(sliver, 30));
 	}
 }

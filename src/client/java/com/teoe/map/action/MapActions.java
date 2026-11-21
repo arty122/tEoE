@@ -2,7 +2,7 @@ package com.teoe.map.action;
 
 import com.teoe.map.TeoeMapClient;
 import com.teoe.map.checkpoint.Checkpoint;
-import com.teoe.map.core.ChunkRect;
+import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.CoordText;
 import com.teoe.map.render.MapLayer;
 import com.teoe.map.select.AreaSelection;
@@ -85,18 +85,28 @@ public final class MapActions {
 		MENU.open(header, entries(REGISTRY.available(ctx), ctx), x, y);
 	}
 
-	private static void onAreaSelected(ChunkRect rect) {
+	private static void onAreaSelected(ChunkShape shape) {
 		MapController controller = MapController.get();
 		MapView view = controller.currentView();
 		MapSession session = MapSession.current().orElse(null);
 		if (view == null || session == null) {
 			return;
 		}
-		AreaContext ctx = new AreaContext(session.worldId(), view, rect);
-		AreaSelection.hold(view, rect); // visibile finché il menu è aperto
-		Component header = Component.translatable("teoe_map.menu.area", rect.width(), rect.height());
-		MENU.open(header, entries(REGISTRY.available(ctx), ctx), controller.input().mouseX(),
+		AreaContext ctx = new AreaContext(session.worldId(), view, shape);
+		AreaSelection.hold(view, shape); // visibile finché il menu è aperto
+		MENU.open(areaHeader(shape), entries(REGISTRY.available(ctx), ctx), controller.input().mouseX(),
 				controller.input().mouseY());
+	}
+
+	/**
+	 * L'intestazione del menu dell'area: "Area 120 × 80 chunk" per il rettangolo, i chunk dentro per il poligono
+	 * (WP-84, "1234 chunk").
+	 */
+	static Component areaHeader(ChunkShape shape) {
+		if (!shape.isRect()) {
+			return AreaSelection.countLabel(shape);
+		}
+		return Component.translatable("teoe_map.menu.area", shape.bounds().width(), shape.bounds().height());
 	}
 
 	/** L'intestazione del menu del punto, "X 123  Z -456"; con <i>Nascondi coordinate</i> "X ???  Z ???" (WP-50). */
