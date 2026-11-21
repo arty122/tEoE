@@ -31,8 +31,9 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 
 /**
- * I pin sulla mappa (WP-79): una bandierina in pixel art ({@link #FLAG}, 16 × 16) disegnata a
- * {@value PinDrawPlan#ICON_SIZE} × {@value PinDrawPlan#ICON_SIZE} px della GUI con la punta dell'asta sul blocco
+ * I pin sulla mappa (WP-79): una bandierina in pixel art ({@link #FLAG}, 16 × 16) disegnata fino a
+ * {@value PinDrawPlan#ICON_SIZE} × {@value PinDrawPlan#ICON_SIZE} px della GUI (a zoom lontano rimpicciolisce con la
+ * mappa e sotto mezzo pixel sparisce: {@link PinDrawPlan#iconSize}, WP-85) con la punta dell'asta sul blocco
  * segnato e un'ombra di 1 px ({@link MapTheme#SHADOW}). Nell'overlay i pin del Nether (×8) hanno un puntino viola alla
  * base, come il bordo viola dei checkpoint. Sta sopra chunk e celle presunte delle trail e sotto checkpoint e goal
  * ({@code ViewManager}).
@@ -159,11 +160,11 @@ public final class PinLayer implements MapLayer {
 	}
 
 	private static void drawMarkers(GuiCanvas g, List<PinDrawPlan.Placed> placed) {
-		int size = PinDrawPlan.ICON_SIZE;
 		for (PinDrawPlan.Placed p : placed) {
+			int size = p.size();
 			int sx = (int) Math.round(p.x());
-			int x0 = PinDrawPlan.iconLeft(p.pin(), p.x());
-			int y0 = PinDrawPlan.iconTop(p.pin(), p.y());
+			int x0 = PinDrawPlan.iconLeft(p.pin(), p.x(), size);
+			int y0 = PinDrawPlan.iconTop(p.pin(), p.y(), size);
 			PinIcons.Icon icon = PinIcons.of(p.pin());
 			int tex = icon.size();
 			g.blit(RenderPipelines.GUI_TEXTURED, icon.texture(), x0 + 1, y0 + 1, 0, 0, size, size, tex, tex, tex, tex,
