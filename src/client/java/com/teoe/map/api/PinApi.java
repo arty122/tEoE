@@ -18,7 +18,7 @@ import java.util.concurrent.CompletableFuture;
  * <p>
  * <b>Icone:</b> {@code icon} è l'id di una texture nel formato {@code namespace:percorso}, che la mod mette nel suo jar
  * (per esempio {@code "miamod:textures/pin/portal.png"} → {@code assets/miamod/textures/pin/portal.png}). La texture
- * deve essere quadrata, da 8 × 8 a 64 × 64 px; si disegna fino a 6 × 6 px della GUI (a zoom lontano rimpicciolisce
+ * deve essere quadrata, da 8 × 8 a 64 × 64 px; si disegna fino a 18 × 18 px della GUI (a zoom lontano rimpicciolisce
  * con la mappa e sotto mezzo pixel non si vede), senza sfumature (pixel art), centrata sul blocco. Una texture mancante o non adatta si disegna come la bandierina di tEoE Map (con un warning
  * nel log, una volta per icona). {@code null} = la bandierina, con la punta dell'asta sul blocco.
  * <p>

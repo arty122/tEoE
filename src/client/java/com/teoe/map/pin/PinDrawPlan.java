@@ -47,7 +47,7 @@ final class PinDrawPlan {
 	static final int MIN_LEVEL = -16;
 	static final int MAX_LEVEL = 6;
 	/** Lato massimo dell'icona sullo schermo, in pixel della GUI: dallo zoom {@link #FULL_SIZE_PPC} in su. */
-	static final int ICON_SIZE = 6;
+	static final int ICON_SIZE = 18;
 	/**
 	 * Pixel per chunk da cui l'icona è grande {@link #ICON_SIZE} (lo zoom di default della mappa, WP-85); sotto,
 	 * l'icona copre sempre {@code ICON_SIZE / FULL_SIZE_PPC} chunk.
