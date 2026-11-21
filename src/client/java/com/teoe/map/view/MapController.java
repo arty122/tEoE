@@ -3,6 +3,7 @@ package com.teoe.map.view;
 import com.teoe.map.TeoeMapClient;
 import com.teoe.map.compat.Client;
 import com.teoe.map.compat.Hud;
+import com.teoe.map.config.ConfigScreen;
 import com.teoe.map.config.Keybinds;
 import com.teoe.map.config.TeoeMapConfig;
 import com.teoe.map.core.CellState;
@@ -86,6 +87,7 @@ public final class MapController {
 	private long benchSwitchAt;
 
 	private MapController() {
+		input.setConfigButtonHandler(this::openConfig); // WP-76
 	}
 
 	public static MapController get() {
@@ -173,6 +175,14 @@ public final class MapController {
 		open = true;
 		mc.mouseHandler.releaseMouse();
 		return true;
+	}
+
+	/**
+	 * Il bottone delle opzioni (WP-76): apre la schermata di config, che chiude la mappa; alla chiusura (<i>Fatto</i>
+	 * o <i>Annulla</i>) la schermata la riapre com'era con {@link #resume()}.
+	 */
+	void openConfig() {
+		Client.setScreen(ConfigScreen.forMap());
 	}
 
 	/** Chiude la mappa e riaggancia il mouse al gioco (se non c'è una {@code Screen} che lo gestisce). */

@@ -56,8 +56,8 @@ import java.util.WeakHashMap;
  * stessi oggetti. Stessa cache dei tile e stesso budget
  * della mappa ({@link MapController#cache()}). Il disegno è ritagliato al quadrato interno con lo scissor.
  * <p>
- * <b>Visibilità:</b> {@code minimapEnabled} (config, dal Mod Menu); nascosta con la mappa grande aperta, con la GUI
- * nascosta (F1) e con la schermata di debug (F3).
+ * <b>Visibilità:</b> {@code minimapEnabled} (config, dalla schermata delle opzioni, WP-76); nascosta con la mappa
+ * grande aperta, con la GUI nascosta (F1) e con la schermata di debug (F3).
  * <p>
  * <b>Cornice (WP-70):</b> bordo di 1 px del tema ({@link MapTheme}) con gli angoli smussati, compreso nel lato come il
  * bordo nero di prima.
