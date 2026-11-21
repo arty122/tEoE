@@ -205,18 +205,22 @@ class NavDrawPlanTest {
 
 	@Test
 	void aBigTaskOnScreenIsCompactWithItsFirstAndLastGoal() {
-		// Griglia di 20 × 20 goal a 2 chunk (8 px a 4 px per chunk), percorsa a serpentina: righe dritte di 20 goal.
+		// Griglia quadrata di più di COMPACT_MARKERS goal a 2 chunk (8 px a 4 px per chunk), percorsa a serpentina:
+		// righe dritte di `side` goal, tutte nello schermo di 400 × 400 px.
+		int side = (int) Math.ceil(Math.sqrt(NavDrawPlan.COMPACT_MARKERS + 1));
 		List<BlockXZ> rows = new ArrayList<>();
-		for (int r = 0; r < 20; r++) {
-			for (int c = 0; c < 20; c++) {
-				int cc = r % 2 == 0 ? c : 19 - c;
-				rows.add(new BlockXZ((cc * 2 - 19) * 16, (r * 2 - 19) * 16));
+		for (int r = 0; r < side; r++) {
+			for (int c = 0; c < side; c++) {
+				int cc = r % 2 == 0 ? c : side - 1 - c;
+				rows.add(new BlockXZ((cc * 2 - (side - 1)) * 16, (r * 2 - (side - 1)) * 16));
 			}
 		}
 		NavTask scan = task(NavTask.Kind.AREA_SCAN, DimKey.OVERWORLD, rows);
 		NavTask small = task(NavTask.Kind.GOTO, DimKey.OVERWORLD, List.of(new BlockXZ(300, 300)));
 		NavQueues q = queues(scan, small);
 		Camera cam = camera(4);
+		cam.setViewport(400, 400, 1);
+		cam.centerOn(0, 0);
 		assertTrue(NavLayer.place(q, OW_ONLY, OVERWORLD, cam).size() > NavDrawPlan.COMPACT_MARKERS);
 
 		NavGeometryCache cache = new NavGeometryCache();
@@ -305,7 +309,8 @@ class NavDrawPlanTest {
 		assertEquals(1, cache.size());
 		assertEquals(100, NavDrawPlan.kept(q, OW_ONLY, OVERWORLD, cam, cache).getFirst().ref().index());
 		assertEquals(builds, g.levelBuilds);
-		assertTrue(plan.markers().isEmpty() || plan.markers().getFirst().ref().index() == 100);
+		// nessun goal prima del corrente tra i marker (compatta o no)
+		assertTrue(plan.markers().stream().allMatch(m -> m.ref().index() >= 100));
 		// Togliere un goal crea una lista nuova: geometria nuova, e la vecchia esce dalla cache se non si usa più.
 		q.get(DimKey.OVERWORLD).removeGoal(head.id(), 4000);
 		compute(q, OW_ONLY, OVERWORLD, cam, cache);

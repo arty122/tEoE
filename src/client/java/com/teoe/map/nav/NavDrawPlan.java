@@ -37,8 +37,11 @@ import java.util.Set;
  * primo nell'ordine delle code, che si disegna più in alto.
  */
 final class NavDrawPlan {
-	/** Sopra questi goal tenuti sullo schermo un'azione si disegna compatta. */
-	static final int COMPACT_MARKERS = 150;
+	/**
+	 * Sopra questi goal tenuti sullo schermo un'azione si disegna compatta (150 nella prima versione del WP-77: le azioni
+	 * grandi erano quasi sempre compatte, alzata su richiesta dell'operatore).
+	 */
+	static final int COMPACT_MARKERS = 1000;
 	/** Alpha della linea del percorso; in modalità compatta la linea è opaca. */
 	static final int LINE_ALPHA = 0x90;
 	/** Margine fuori dallo schermo, in pixel della GUI, entro cui marker e linee si disegnano ancora. */
