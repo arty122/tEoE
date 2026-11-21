@@ -4,11 +4,13 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
- * L'API di tEoE Map per le altre mod client: checkpoint ({@link #checkpoints()}), code di navigazione
- * ({@link #navigation()}) e classificazione dei chunk ({@link #chunks()}). Guida ed esempio in {@code docs/API.md}.
+ * L'API di tEoE Map per le altre mod client: checkpoint ({@link #checkpoints()}), pin ({@link #pins()}), code di
+ * navigazione ({@link #navigation()}) e classificazione dei chunk ({@link #chunks()}). Guida ed esempio in
+ * {@code docs/API.md}.
  * <p>
  * <b>Come si ottiene:</b> dall'entrypoint {@code "teoe_map"} ({@link TeoeMapPlugin#onInitialize}) oppure con
- * {@link #forMod(String)}. Ogni istanza è legata al mod id di una mod: i checkpoint creati con lei sono di quella mod.
+ * {@link #forMod(String)}. Ogni istanza è legata al mod id di una mod: i checkpoint e i pin creati con lei sono di
+ * quella mod.
  * <p>
  * La implementa tEoE Map, non le mod: nuove versioni possono aggiungere metodi a questa interfaccia e alle altre
  * dell'API.
@@ -47,6 +49,9 @@ public interface TeoeMapApi {
 
 	/** I checkpoint. */
 	CheckpointApi checkpoints();
+
+	/** I pin (WP-80). */
+	PinApi pins();
 
 	/** Le code di navigazione. */
 	NavigationApi navigation();

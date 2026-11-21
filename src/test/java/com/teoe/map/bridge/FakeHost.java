@@ -8,6 +8,7 @@ import com.teoe.map.core.DimKey;
 import com.teoe.map.core.WorldId;
 import com.teoe.map.nav.NavQueueStore;
 import com.teoe.map.nav.follow.TrailFollower;
+import com.teoe.map.pin.PinStore;
 import com.teoe.map.storage.IoExecutor;
 import com.teoe.map.storage.MapStorage;
 import com.teoe.map.storage.StorageOptions;
@@ -23,8 +24,9 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Un {@link ApiRuntime.Host} finto per i test dell'API (WP-49): store veri (checkpoint, code, mappa con
- * {@link StorageOptions#forTests()}) aperti con il "main thread" sincrono, giocatore e thread impostabili.
+ * Un {@link ApiRuntime.Host} finto per i test dell'API (WP-49): store veri (checkpoint, pin con un orologio finto
+ * {@link #nanos}, code, mappa con {@link StorageOptions#forTests()}) aperti con il "main thread" sincrono, giocatore e
+ * thread impostabili.
  */
 final class FakeHost implements ApiRuntime.Host {
 	static final WorldId WORLD = WorldId.ofSingleplayer("api test");
@@ -34,6 +36,9 @@ final class FakeHost implements ApiRuntime.Host {
 	boolean mainThread = true;
 	boolean sessionOpen;
 	@Nullable CheckpointStore checkpoints;
+	@Nullable PinStore pins;
+	/** L'orologio delle scritture raggruppate dei pin. */
+	long nanos;
 	@Nullable NavQueueStore navigation;
 	@Nullable MapStorage storage;
 	@Nullable DimKey playerDim = DimKey.OVERWORLD;
@@ -53,9 +58,11 @@ final class FakeHost implements ApiRuntime.Host {
 	FakeHost open() throws Exception {
 		Path dir = root.resolve(WORLD.folderName());
 		checkpoints = CheckpointStore.open(WORLD, dir, io, Runnable::run);
+		pins = PinStore.open(WORLD, dir, io, Runnable::run, () -> nanos);
 		navigation = NavQueueStore.open(WORLD, dir, io, Runnable::run);
 		storage = new MapStorage(dir, io, StorageOptions.forTests());
 		checkpoints.loaded().get(5, TimeUnit.SECONDS);
+		pins.loaded().get(5, TimeUnit.SECONDS);
 		navigation.loaded().get(5, TimeUnit.SECONDS);
 		sessionOpen = true;
 		return this;
@@ -65,6 +72,7 @@ final class FakeHost implements ApiRuntime.Host {
 	void close() {
 		sessionOpen = false;
 		checkpoints = null;
+		pins = null;
 		navigation = null;
 		if (storage != null) {
 			storage.close();
@@ -85,6 +93,11 @@ final class FakeHost implements ApiRuntime.Host {
 	@Override
 	public @Nullable CheckpointStore checkpoints() {
 		return checkpoints;
+	}
+
+	@Override
+	public @Nullable PinStore pins() {
+		return pins;
 	}
 
 	@Override

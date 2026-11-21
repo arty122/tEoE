@@ -24,6 +24,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,6 +36,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -54,9 +59,15 @@ import java.util.function.Predicate;
  * scrittura quando sono passati {@link #WRITE_DELAY} dall'ultima modifica. {@link #flushNow()} la avvia subito (fine
  * della sessione). Il JSON si costruisce sul thread di IO dalla lista immutabile del momento.
  * <p>
- * <b>Thread:</b> modifiche, {@link #tick()} e listener sul main thread ({@code mainThread}, l'executor passato a
- * {@link #open}); {@link #all()}, {@link #index()} e {@link #flushNow()} da qualsiasi thread (il DISCONNECT arriva dal
- * thread di rete).
+ * <b>Costo delle modifiche</b> (WP-80, per le mod che mettono migliaia di pin): {@link #get} è una ricerca in una
+ * mappa per id e {@link #count} un contatore per {@code source}, tenuti al passo a ogni modifica; {@link #add} e
+ * {@link #remove} di un pin copiano solo la lista (niente mappe ricostruite), le modifiche in blocco ({@link #addAll},
+ * {@link #removeIf}) ricostruiscono tutto una volta. L'indice spaziale si ricostruisce alla prima lettura dopo una
+ * modifica ({@link #index()}), quindi al più una volta per frame.
+ * <p>
+ * <b>Thread:</b> modifiche, {@link #tick()}, {@link #count} e listener sul main thread ({@code mainThread}, l'executor
+ * passato a {@link #open}); {@link #all()}, {@link #get}, {@link #index()} e {@link #flushNow()} da qualsiasi thread (il
+ * DISCONNECT arriva dal thread di rete).
  * <p>
  * <b>Caricamento:</b> asincrono, come i checkpoint: finché non termina lo store ha solo le modifiche fatte nel
  * frattempo e non scrive; al termine i pin letti si uniscono a quelli aggiunti nel frattempo (quelli tolti nel
@@ -78,10 +89,15 @@ public final class PinStore {
 	private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 	private final CompletableFuture<Void> loaded = new CompletableFuture<>();
 	private final AtomicInteger writes = new AtomicInteger();
+	private final AtomicInteger indexBuilds = new AtomicInteger();
 	private volatile List<Pin> pins = List.of();
+	/** I pin per id: si modifica solo dal main thread, si legge da tutti; le modifiche in blocco la sostituiscono. */
+	private volatile Map<UUID, Pin> byId = new ConcurrentHashMap<>();
 	private volatile IndexCache indexCache = new IndexCache(List.of(), PinIndex.EMPTY);
 	// Solo main thread.
 	private final Set<UUID> removedBeforeLoad = new HashSet<>();
+	/** Quanti pin per {@code source} ({@code null} = il giocatore). */
+	private final Map<@Nullable String, Integer> sourceCounts = new HashMap<>();
 	// Sotto il lock di writeLock: lo legge anche flushNow, da qualsiasi thread.
 	private final Object writeLock = new Object();
 	private boolean isLoaded;
@@ -168,30 +184,46 @@ public final class PinStore {
 		if (c.list() != list) {
 			c = new IndexCache(list, PinIndex.of(list));
 			indexCache = c;
+			indexBuilds.incrementAndGet();
 		}
 		return c.index();
 	}
 
-	/** Il pin con questo id, se c'è. */
+	/** Il pin con questo id, se c'è. Qualsiasi thread (da un altro thread può precedere di un attimo {@link #all()}). */
 	public @Nullable Pin get(UUID id) {
-		for (Pin p : pins) {
-			if (p.id().equals(id)) {
-				return p;
-			}
-		}
-		return null;
+		return byId.get(id);
 	}
 
-	/** Main thread. Aggiunge un pin (se l'id c'è già, lo sostituisce) e programma la scrittura. */
+	/** Main thread. Quanti pin ha messo {@code source} (un mod id; {@code null} = il giocatore). */
+	public int count(@Nullable String source) {
+		return sourceCounts.getOrDefault(source, 0);
+	}
+
+	/**
+	 * Main thread. Aggiunge un pin (se l'id c'è già, lo sostituisce al suo posto) e programma la scrittura. Costa una
+	 * copia della lista.
+	 */
 	public void add(Pin p) {
 		Objects.requireNonNull(p, "p");
-		Map<UUID, Pin> map = asMap();
-		Pin old = map.put(p.id(), p);
+		Pin old = byId.get(p.id());
 		removedBeforeLoad.remove(p.id());
 		if (p.equals(old)) {
 			return; // nessun effetto
 		}
-		replace(new ArrayList<>(map.values()));
+		List<Pin> list = pins;
+		Pin[] arr;
+		if (old == null) {
+			arr = list.toArray(new Pin[list.size() + 1]);
+			arr[list.size()] = p;
+		} else {
+			arr = list.toArray(new Pin[0]);
+			arr[indexOf(arr, old)] = p;
+			countDelta(old.source(), -1);
+		}
+		countDelta(p.source(), 1);
+		pins = wrap(arr);
+		byId.put(p.id(), p);
+		changed();
 	}
 
 	/**
@@ -207,7 +239,7 @@ public final class PinStore {
 			map.put(Objects.requireNonNull(p, "p").id(), p);
 			removedBeforeLoad.remove(p.id());
 		}
-		replace(new ArrayList<>(map.values()));
+		replaceAll(map.values());
 	}
 
 	/**
@@ -231,9 +263,23 @@ public final class PinStore {
 			}
 		}
 		if (removed > 0) {
-			replace(kept);
+			replaceAll(kept);
 		}
 		return removed;
+	}
+
+	/**
+	 * Main thread. Toglie i pin con questi id (una notifica, una scrittura; WP-80, per l'API); gli id che non ci sono
+	 * si ignorano.
+	 *
+	 * @return quanti pin ha tolto
+	 */
+	public int removeAll(Collection<UUID> ids) {
+		if (ids.isEmpty()) {
+			return 0;
+		}
+		Set<UUID> set = ids instanceof Set<UUID> already ? already : new HashSet<>(ids);
+		return removeIf(p -> set.contains(p.id()));
 	}
 
 	/**
@@ -243,15 +289,25 @@ public final class PinStore {
 	 */
 	public boolean remove(UUID id) {
 		Objects.requireNonNull(id, "id");
-		boolean loadedNow = isLoaded();
-		Map<UUID, Pin> map = asMap();
-		if (!loadedNow) {
+		if (!isLoaded()) {
 			removedBeforeLoad.add(id);
 		}
-		if (map.remove(id) == null) {
+		Pin old = byId.get(id);
+		if (old == null) {
 			return false;
 		}
-		replace(new ArrayList<>(map.values()));
+		List<Pin> list = pins;
+		Pin[] arr = new Pin[list.size() - 1];
+		int k = 0;
+		for (Pin p : list) {
+			if (p != old) {
+				arr[k++] = p;
+			}
+		}
+		countDelta(old.source(), -1);
+		pins = wrap(arr);
+		byId.remove(id);
+		changed();
 		return true;
 	}
 
@@ -313,6 +369,11 @@ public final class PinStore {
 		return writes.get();
 	}
 
+	/** Le ricostruzioni dell'indice finora (per i test). */
+	int indexBuilds() {
+		return indexBuilds.get();
+	}
+
 	/** Si completa quando le scritture avviate finora sono terminate (per i test e la chiusura). */
 	public CompletableFuture<Void> drain() {
 		return io.drain();
@@ -329,8 +390,43 @@ public final class PinStore {
 		return map;
 	}
 
-	private void replace(List<Pin> list) {
-		pins = List.copyOf(list);
+	/** La lista immutabile di un array nuovo, senza copiarlo (nessun altro lo vede): una copia sola per modifica. */
+	private static List<Pin> wrap(Pin[] arr) {
+		return Collections.unmodifiableList(Arrays.asList(arr));
+	}
+
+	private static int indexOf(Pin[] arr, Pin p) {
+		for (int i = 0; i < arr.length; i++) {
+			if (arr[i] == p) {
+				return i;
+			}
+		}
+		throw new IllegalStateException("Pin " + p.id() + " nella mappa ma non nella lista");
+	}
+
+	private void countDelta(@Nullable String source, int delta) {
+		sourceCounts.merge(source, delta, (a, b) -> a + b == 0 ? null : a + b);
+	}
+
+	/** Sostituisce la lista e ricostruisce mappa per id e contatori (modifiche in blocco e caricamento). */
+	private void setAll(Collection<Pin> list) {
+		List<Pin> copy = List.copyOf(list);
+		Map<UUID, Pin> map = new ConcurrentHashMap<>(Math.max(16, copy.size() * 2));
+		sourceCounts.clear();
+		for (Pin p : copy) {
+			map.put(p.id(), p);
+			countDelta(p.source(), 1);
+		}
+		pins = copy;
+		byId = map;
+	}
+
+	private void replaceAll(Collection<Pin> list) {
+		setAll(list);
+		changed();
+	}
+
+	private void changed() {
 		markDirty();
 		fireListeners();
 	}
@@ -354,7 +450,7 @@ public final class PinStore {
 			merged.put(p.id(), p); // le modifiche fatte durante il caricamento vincono
 		}
 		boolean changedBeforeLoad = !before.isEmpty() || !removedBeforeLoad.isEmpty();
-		pins = List.copyOf(merged.values());
+		setAll(merged.values());
 		removedBeforeLoad.clear();
 		synchronized (writeLock) {
 			isLoaded = true;

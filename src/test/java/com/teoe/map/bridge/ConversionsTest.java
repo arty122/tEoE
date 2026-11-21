@@ -2,6 +2,7 @@ package com.teoe.map.bridge;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.teoe.map.api.BlockPos2;
 import com.teoe.map.api.ChunkArea;
@@ -9,6 +10,7 @@ import com.teoe.map.api.ChunkState;
 import com.teoe.map.api.FollowResult;
 import com.teoe.map.api.MapCheckpoint;
 import com.teoe.map.api.MapDimension;
+import com.teoe.map.api.MapPin;
 import com.teoe.map.api.NavAction;
 import com.teoe.map.api.ResumeResult;
 import com.teoe.map.checkpoint.Checkpoint;
@@ -20,6 +22,7 @@ import com.teoe.map.core.DimTransform;
 import com.teoe.map.nav.NavQueues;
 import com.teoe.map.nav.NavTask;
 import com.teoe.map.nav.follow.TrailFollower;
+import com.teoe.map.pin.Pin;
 
 import org.junit.jupiter.api.Test;
 
@@ -89,5 +92,25 @@ class ConversionsTest {
 		assertEquals(new NavAction(id, NavAction.Kind.SPIRAL, MapDimension.OVERWORLD, "S",
 				List.of(new BlockPos2(1, 2), new BlockPos2(3, 4)), 1, 2), a);
 		assertEquals(new BlockPos2(3, 4), a.currentGoal());
+	}
+
+	/** WP-80: tutti i campi del pin passano in tutte e due le direzioni; il giocatore resta senza {@code source}. */
+	@Test
+	void pinsBothWays() {
+		UUID id = UUID.randomUUID();
+		Pin mod = new Pin(id, DimKey.NETHER, -5, 7, 9, "mymod", "mymod:textures/pin/portal.png", "Portale");
+		MapPin api = Conversions.toApi(mod);
+		assertEquals(new MapPin(id, MapDimension.NETHER, -5, 7, "mymod:textures/pin/portal.png", "Portale", "mymod", 9),
+				api);
+		assertEquals(mod, Conversions.toInternal(api));
+		Pin player = Pin.ofPlayer(new DimKey("custom:dim"), 1, 2, 3);
+		MapPin p = Conversions.toApi(player);
+		assertEquals(new MapDimension("custom:dim"), p.dim());
+		assertEquals(true, p.byPlayer());
+		assertEquals(null, p.icon());
+		assertEquals(player, Conversions.toInternal(p));
+		assertEquals(List.of(api, p), Conversions.toApiPins(List.of(mod, player)));
+		assertThrows(IllegalArgumentException.class, () -> Conversions.toInternal(new MapPin(id, MapDimension.END, 0,
+				0, "Non Valido", null, null, 0)));
 	}
 }

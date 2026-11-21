@@ -6,6 +6,7 @@ import com.teoe.map.api.ChunkState;
 import com.teoe.map.api.FollowResult;
 import com.teoe.map.api.MapCheckpoint;
 import com.teoe.map.api.MapDimension;
+import com.teoe.map.api.MapPin;
 import com.teoe.map.api.NavAction;
 import com.teoe.map.api.ResumeResult;
 import com.teoe.map.checkpoint.Checkpoint;
@@ -16,6 +17,7 @@ import com.teoe.map.core.DimKey;
 import com.teoe.map.nav.NavQueues;
 import com.teoe.map.nav.NavTask;
 import com.teoe.map.nav.follow.TrailFollower;
+import com.teoe.map.pin.Pin;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -99,6 +101,31 @@ public final class Conversions {
 		List<MapCheckpoint> out = new ArrayList<>(list.size());
 		for (Checkpoint c : list) {
 			out.add(toApi(c));
+		}
+		return List.copyOf(out);
+	}
+
+	// ------------------------------------------------------------------ pin (WP-80)
+
+	public static MapPin toApi(Pin p) {
+		return new MapPin(p.id(), toApi(p.dim()), p.blockX(), p.blockZ(), p.icon(), p.label(), p.source(),
+				p.createdAt());
+	}
+
+	/**
+	 * Il pin interno con gli stessi campi.
+	 *
+	 * @throws IllegalArgumentException se {@code source}, {@code icon} o {@code label} non sono validi per un
+	 *                                  {@link Pin}
+	 */
+	public static Pin toInternal(MapPin p) {
+		return new Pin(p.id(), toInternal(p.dim()), p.x(), p.z(), p.createdAt(), p.source(), p.icon(), p.label());
+	}
+
+	public static List<MapPin> toApiPins(List<Pin> list) {
+		List<MapPin> out = new ArrayList<>(list.size());
+		for (Pin p : list) {
+			out.add(toApi(p));
 		}
 		return List.copyOf(out);
 	}

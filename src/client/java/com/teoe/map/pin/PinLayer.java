@@ -16,6 +16,7 @@ import com.teoe.map.view.MapPopup;
 import com.teoe.map.view.MapView;
 import com.teoe.map.view.ViewManager;
 
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -24,8 +25,10 @@ import net.minecraft.resources.Identifier;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /**
  * I pin sulla mappa (WP-79): una bandierina in pixel art ({@link #FLAG}, 16 × 16) disegnata a
@@ -33,6 +36,10 @@ import java.util.Set;
  * segnato e un'ombra di 1 px ({@link MapTheme#SHADOW}). Nell'overlay i pin del Nether (×8) hanno un puntino viola alla
  * base, come il bordo viola dei checkpoint. Sta sopra chunk e celle presunte delle trail e sotto checkpoint e goal
  * ({@code ViewManager}).
+ * <p>
+ * I pin delle mod (WP-80) hanno l'icona della mod ({@link PinIcons}: texture del suo jar, bandierina come ripiego),
+ * disegnata alla stessa grandezza ma centrata sul blocco ({@link PinDrawPlan#iconLeft}), e nel tooltip la riga
+ * "Pin di {@code nome}".
  * <p>
  * Diradamento, pin sullo schermo e hit-test in {@link PinDrawPlan} (Java puro), dall'indice immutabile dello store
  * ({@link PinStore#index()}). Il pin sotto il cursore mostra un tooltip ({@link #tooltipLines}), non mentre è aperto
@@ -89,8 +96,8 @@ public final class PinLayer implements MapLayer {
 		double my = controller.input().mouseY();
 		Pin hovered = plan.hitTest(index, ctx.view(), ctx.camera(), mx, my);
 		if (hovered != null && !markerAbove(ctx.view(), ctx.camera(), mx, my)) {
-			drawTooltip(g, Minecraft.getInstance().font, tooltipLines(hovered, MapMessages.coordsHidden()), mx, my,
-					ctx.width(), ctx.height());
+			drawTooltip(g, Minecraft.getInstance().font, tooltipLines(hovered, MapMessages.coordsHidden(),
+					PinLayer::modName), mx, my, ctx.width(), ctx.height());
 		}
 	}
 
@@ -117,12 +124,31 @@ public final class PinLayer implements MapLayer {
 	/**
 	 * Il tooltip di un pin (WP-79), Java puro: 1) "Pin", o la {@code label} se c'è (WP-80); 2) le coordinate nella
 	 * dimensione del pin ({@code Nether: X 1200  Z -340}), con {@code hidden} (<i>Nascondi coordinate</i>, WP-50)
-	 * {@code X ???  Z ???}.
+	 * {@code X ???  Z ???}; 3) solo per i pin di una mod (WP-80), "Pin di" e il nome della mod
+	 * ({@code teoe_map.pin.by_mod}).
+	 *
+	 * @param modName il nome di una mod dal suo mod id (in gioco {@link #modName})
 	 */
-	static List<String> tooltipLines(Pin pin, boolean hidden) {
+	static List<String> tooltipLines(Pin pin, boolean hidden, UnaryOperator<String> modName) {
 		String title = pin.label() != null ? pin.label() : Component.translatable("teoe_map.pin.title").getString();
-		return List.of(title, ViewManager.dimName(pin.dim()).getString() + ": X " + CoordText.of(pin.blockX(), hidden)
-				+ "  Z " + CoordText.of(pin.blockZ(), hidden));
+		List<String> lines = new ArrayList<>(3);
+		lines.add(title);
+		lines.add(ViewManager.dimName(pin.dim()).getString() + ": X " + CoordText.of(pin.blockX(), hidden) + "  Z "
+				+ CoordText.of(pin.blockZ(), hidden));
+		if (pin.source() != null) {
+			lines.add(Component.translatable("teoe_map.pin.by_mod", modName.apply(pin.source())).getString());
+		}
+		return List.copyOf(lines);
+	}
+
+	/** Il nome della mod {@code modId} da Fabric Loader; il mod id se la mod non è caricata. */
+	static String modName(String modId) {
+		try {
+			return FabricLoader.getInstance().getModContainer(modId).map(c -> c.getMetadata().getName())
+					.orElse(modId);
+		} catch (RuntimeException e) {
+			return modId;
+		}
 	}
 
 	// ------------------------------------------------------------------ interno
@@ -136,17 +162,19 @@ public final class PinLayer implements MapLayer {
 		int size = PinDrawPlan.ICON_SIZE;
 		for (PinDrawPlan.Placed p : placed) {
 			int sx = (int) Math.round(p.x());
-			int sy = (int) Math.round(p.y());
-			int x0 = sx - PinDrawPlan.ICON_TIP_X;
-			int y0 = sy - size;
-			g.blit(RenderPipelines.GUI_TEXTURED, FLAG, x0 + 1, y0 + 1, 0, 0, size, size, TEXTURE_SIZE, TEXTURE_SIZE,
-					TEXTURE_SIZE, TEXTURE_SIZE, MapTheme.SHADOW);
-			g.blit(RenderPipelines.GUI_TEXTURED, FLAG, x0, y0, 0, 0, size, size, TEXTURE_SIZE, TEXTURE_SIZE,
-					TEXTURE_SIZE, TEXTURE_SIZE, 0xFFFFFFFF);
+			int x0 = PinDrawPlan.iconLeft(p.pin(), p.x());
+			int y0 = PinDrawPlan.iconTop(p.pin(), p.y());
+			PinIcons.Icon icon = PinIcons.of(p.pin());
+			int tex = icon.size();
+			g.blit(RenderPipelines.GUI_TEXTURED, icon.texture(), x0 + 1, y0 + 1, 0, 0, size, size, tex, tex, tex, tex,
+					MapTheme.SHADOW);
+			g.blit(RenderPipelines.GUI_TEXTURED, icon.texture(), x0, y0, 0, 0, size, size, tex, tex, tex, tex,
+					0xFFFFFFFF);
 			if (p.otherDim()) {
-				// puntino viola alla base: il pin è dell'altra dimensione dell'overlay (Nether ×8)
-				g.fill(sx - 1, sy - 1, sx + 3, sy + 3, DOT_BORDER);
-				g.fill(sx, sy, sx + 2, sy + 2, OTHER_DIM);
+				// puntino viola alla base (sotto l'icona): il pin è dell'altra dimensione dell'overlay (Nether ×8)
+				int by = y0 + size;
+				g.fill(sx - 1, by - 1, sx + 3, by + 3, DOT_BORDER);
+				g.fill(sx, by, sx + 2, by + 2, OTHER_DIM);
 			}
 		}
 	}
