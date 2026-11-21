@@ -18,7 +18,7 @@ import java.util.Objects;
  * regioni con la cache dell'ultima letta) contiene solo le voci delle code:
  * <i>noto</i> vuol dire "nel registro", non nei tile (GUIDE §16.7). Una posizione già nel registro, di qualsiasi stato,
  * si ignora: l'ordine resta quello del primo arrivo; una posizione espulsa può rientrare come nuova.
- * {@link CellState#OLD_RECENT} entra nella coda {@code OLD}.
+ * {@link CellState#SOFT_OLD} entra nella coda {@code OLD}.
  * <p>
  * Il <b>numero di arrivo</b> (WP-63): ogni voce ha un numero crescente comune a tutte le code, quindi due code si possono
  * leggere <b>fuse</b> nell'ordine di arrivo senza una terza coda ({@link #forEachFrontier}, {@link #lastEntries}: è la
@@ -82,11 +82,11 @@ public final class TrailChunkLog {
 		return (int) pos;
 	}
 
-	/** La coda di {@code state}: {@code OLD_RECENT} va in quella di {@code OLD}. */
+	/** La coda di {@code state}: {@code SOFT_OLD} va in quella di {@code OLD}. */
 	static int slotOf(CellState state) {
 		return switch (state) {
 			case NEW -> 0;
-			case OLD, OLD_RECENT -> 1;
+			case OLD, SOFT_OLD -> 1;
 			case OLD_GEN -> 2;
 			case EMPTY -> throw new IllegalArgumentException("stato EMPTY nel registro");
 		};
@@ -127,7 +127,7 @@ public final class TrailChunkLog {
 		return true;
 	}
 
-	/** Lo stato del chunk nel registro ({@code OLD_RECENT} è registrato come {@code OLD}); {@code null} se non c'è. */
+	/** Lo stato del chunk nel registro ({@code SOFT_OLD} è registrato come {@code OLD}); {@code null} se non c'è. */
 	public @Nullable CellState typeAt(int cx, int cz) {
 		int v = index.get(cx, cz);
 		return v == 0 ? null : STATES.get(v - 1);

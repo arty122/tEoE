@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * (portato qui come {@link #reference}), ricerca ad anelli = confronto completo, stima dell'angolo, regole.
  * <p>
  * Le immagini di prova ({@code src/test/resources/trailfill/}) sono screenshot della vista Nether: trasparente = buco,
- * rosso = NEW, verde e blu semitrasparente ({@code OLD_RECENT}) = OLD.
+ * rosso = NEW, verde e blu semitrasparente ({@code SOFT_OLD}) = OLD.
  */
 public class TrailGapFillerTest {
 	private static final int[] SCRIPT_ANGLES = {90, 90, 90, 135};

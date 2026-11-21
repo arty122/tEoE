@@ -45,7 +45,7 @@ public final class TestSnapshots {
 			}
 
 			@Override
-			public boolean reportRecentOld(int cx, int cz) {
+			public boolean reportSoftOld(int cx, int cz) {
 				throw new UnsupportedOperationException();
 			}
 

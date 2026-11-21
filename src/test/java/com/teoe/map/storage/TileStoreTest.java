@@ -133,63 +133,63 @@ class TileStoreTest {
 		assertEquals(CellState.OLD, reopened.get(1, 1));
 	}
 
-	// ------------------------------------------------------------------ OLD_RECENT (WP-26)
+	// ------------------------------------------------------------------ SOFT_OLD (WP-26)
 
 	@Test
-	void recentOldUpgradesOnlyOld() {
+	void softOldUpgradesOnlyOld() {
 		TileStore s = ow(open(TEST));
 		s.reportInitial(1000, -2000, CellState.OLD);
-		assertTrue(s.reportRecentOld(1000, -2000));
-		assertEquals(CellState.OLD_RECENT, s.get(1000, -2000));
+		assertTrue(s.reportSoftOld(1000, -2000));
+		assertEquals(CellState.SOFT_OLD, s.get(1000, -2000));
 		for (int l = 1; l <= Lod.MAX_LEVEL; l++) {
 			assertEquals(0x08, mask(s, l, 1000, -2000), "livello " + l);
 		}
-		assertFalse(s.reportRecentOld(1000, -2000), "già OLD_RECENT");
+		assertFalse(s.reportSoftOld(1000, -2000), "già SOFT_OLD");
 		assertFalse(s.reportInitial(1000, -2000, CellState.NEW), "immutabile come le altre celle");
 
 		s.reportInitial(1, 1, CellState.NEW);
 		s.reportInitial(2, 1, CellState.OLD_GEN);
-		assertFalse(s.reportRecentOld(1, 1));
-		assertFalse(s.reportRecentOld(2, 1));
-		assertFalse(s.reportRecentOld(3, 1), "mai classificato");
+		assertFalse(s.reportSoftOld(1, 1));
+		assertFalse(s.reportSoftOld(2, 1));
+		assertFalse(s.reportSoftOld(3, 1), "mai classificato");
 		assertEquals(CellState.NEW, s.get(1, 1));
 		assertEquals(CellState.OLD_GEN, s.get(2, 1));
 		assertEquals(CellState.EMPTY, s.get(3, 1));
 	}
 
 	@Test
-	void recentOldKeepsOtherChildrenBits() {
+	void softOldKeepsOtherChildrenBits() {
 		TileStore s = ow(open(TEST));
 		s.reportInitial(-2, 0, CellState.OLD); // stessa cella L1 di (-1, 0)
 		s.reportInitial(-1, 0, CellState.OLD);
-		assertTrue(s.reportRecentOld(-1, 0));
+		assertTrue(s.reportSoftOld(-1, 0));
 		for (int l = 1; l <= Lod.MAX_LEVEL; l++) {
-			assertEquals(CellState.OLD.bit() | CellState.OLD_RECENT.bit(), mask(s, l, -1, 0));
+			assertEquals(CellState.OLD.bit() | CellState.SOFT_OLD.bit(), mask(s, l, -1, 0));
 		}
-		assertTrue(s.reportRecentOld(-2, 0));
+		assertTrue(s.reportSoftOld(-2, 0));
 		for (int l = 1; l <= Lod.MAX_LEVEL; l++) {
-			assertEquals(CellState.OLD_RECENT.bit(), mask(s, l, -1, 0), "il bit OLD sparisce dalla catena");
+			assertEquals(CellState.SOFT_OLD.bit(), mask(s, l, -1, 0), "il bit OLD sparisce dalla catena");
 		}
 	}
 
 	@Test
-	void recentOldIgnoredAfterUnloadOrInLaterSession() {
+	void softOldIgnoredAfterUnloadOrInLaterSession() {
 		MapStorage storage = open(TEST);
 		TileStore s = ow(storage);
 		s.reportInitial(7, 7, CellState.OLD);
 		s.onChunkUnload(7, 7);
-		assertFalse(s.reportRecentOld(7, 7));
+		assertFalse(s.reportSoftOld(7, 7));
 		assertEquals(CellState.OLD, s.get(7, 7));
 		s.reportInitial(8, 8, CellState.OLD);
 		storage.closeAsync().join();
 		TileStore reopened = ow(open(TEST));
-		assertFalse(reopened.reportRecentOld(8, 8), "upgradeable non si salva");
+		assertFalse(reopened.reportSoftOld(8, 8), "upgradeable non si salva");
 		assertEquals(CellState.OLD, reopened.get(8, 8));
 	}
 
-	/** Un tile con OLD_RECENT si rilegge identico, anche dopo il rebuild della piramide, senza file .corrupt. */
+	/** Un tile con SOFT_OLD si rilegge identico, anche dopo il rebuild della piramide, senza file .corrupt. */
 	@Test
-	void recentOldPersistsAndRebuilds() throws IOException {
+	void softOldPersistsAndRebuilds() throws IOException {
 		MapStorage storage = open(TEST);
 		TileStore s = ow(storage);
 		Map<ChunkXZ, CellState> model = new HashMap<>();
@@ -199,8 +199,8 @@ class TileStoreTest {
 			model.put(new ChunkXZ(c[0], c[1]), CellState.OLD);
 		}
 		for (int i = 0; i < cells.length; i += 2) {
-			assertTrue(s.reportRecentOld(cells[i][0], cells[i][1]));
-			model.put(new ChunkXZ(cells[i][0], cells[i][1]), CellState.OLD_RECENT);
+			assertTrue(s.reportSoftOld(cells[i][0], cells[i][1]));
+			model.put(new ChunkXZ(cells[i][0], cells[i][1]), CellState.SOFT_OLD);
 		}
 		s.reportInitial(5, 5, CellState.NEW);
 		model.put(new ChunkXZ(5, 5), CellState.NEW);
@@ -211,7 +211,7 @@ class TileStoreTest {
 		assertTilesEqual(expectedTiles(model), r);
 		r.rebuildPyramid().join();
 		assertTilesEqual(expectedTiles(model), r);
-		assertEquals(CellState.OLD_RECENT, r.get(0, 0));
+		assertEquals(CellState.SOFT_OLD, r.get(0, 0));
 		assertEquals(CellState.OLD, r.get(1, 0));
 		again.closeAsync().join();
 		try (Stream<Path> files = Files.walk(worldRoot)) {
@@ -220,7 +220,7 @@ class TileStoreTest {
 	}
 
 	@Test
-	void gameModeRecentOldOnEvictedChainIsDeferred() {
+	void gameModeSoftOldOnEvictedChainIsDeferred() {
 		TileStore g = ow(open(new StorageOptions(0, false)));
 		g.reportInitial(-20, 33, CellState.OLD);
 		g.reportInitial(-19, 33, CellState.OLD_GEN);
@@ -228,44 +228,44 @@ class TileStoreTest {
 		g.flush().join();
 		assertEquals(0, g.residentTiles());
 
-		assertTrue(g.reportRecentOld(-20, 33));
-		g.reportRecentOld(-18, 33); // accodato o subito rifiutato, secondo se il thread di IO ha già riletto la catena
+		assertTrue(g.reportSoftOld(-20, 33));
+		g.reportSoftOld(-18, 33); // accodato o subito rifiutato, secondo se il thread di IO ha già riletto la catena
 		io.drain().join();
-		assertEquals(CellState.OLD_RECENT, g.get(-20, 33));
+		assertEquals(CellState.SOFT_OLD, g.get(-20, 33));
 		assertEquals(CellState.NEW, g.get(-18, 33), "NEW non cambia mai");
 		for (int l = 1; l <= Lod.MAX_LEVEL; l++) {
-			assertEquals(CellState.OLD_RECENT.bit() | CellState.OLD_GEN.bit() | (l >= 2 ? CellState.NEW.bit() : 0),
+			assertEquals(CellState.SOFT_OLD.bit() | CellState.OLD_GEN.bit() | (l >= 2 ? CellState.NEW.bit() : 0),
 					mask(g, l, -20, 33), "livello " + l);
 		}
 	}
 
 	@Test
-	void gameModeRecentOldWithPendingLoadIsDeferred() {
+	void gameModeSoftOldWithPendingLoadIsDeferred() {
 		MapStorage first = open(TEST);
 		ow(first).reportInitial(0, 300, CellState.OLD_GEN);
 		first.closeAsync().join();
 
 		TileStore g = ow(open(GAME));
 		g.reportInitial(1, 300, CellState.OLD); // tile in caricamento
-		assertTrue(g.reportRecentOld(1, 300));
+		assertTrue(g.reportSoftOld(1, 300));
 		io.drain().join();
-		assertEquals(CellState.OLD_RECENT, g.get(1, 300));
+		assertEquals(CellState.SOFT_OLD, g.get(1, 300));
 		assertEquals(CellState.OLD_GEN, g.get(0, 300));
 		for (int l = 1; l <= Lod.MAX_LEVEL; l++) {
-			assertEquals(CellState.OLD_RECENT.bit() | CellState.OLD_GEN.bit(), mask(g, l, 1, 300));
+			assertEquals(CellState.SOFT_OLD.bit() | CellState.OLD_GEN.bit(), mask(g, l, 1, 300));
 		}
 	}
 
-	/** Il disco vince nel merge: una cella OLD della sessione annullata da un valore su disco non diventa OLD_RECENT. */
+	/** Il disco vince nel merge: una cella OLD della sessione annullata da un valore su disco non diventa SOFT_OLD. */
 	@Test
-	void gameModeRecentOldLosesToDisk() {
+	void gameModeSoftOldLosesToDisk() {
 		MapStorage first = open(TEST);
 		ow(first).reportInitial(10, 10, CellState.NEW);
 		first.closeAsync().join();
 
 		TileStore g = ow(open(GAME));
 		assertTrue(g.reportInitial(10, 10, CellState.OLD));
-		g.reportRecentOld(10, 10);
+		g.reportSoftOld(10, 10);
 		io.drain().join();
 		assertEquals(CellState.NEW, g.get(10, 10));
 		assertEquals(CellState.NEW.bit(), mask(g, 1, 10, 10));

@@ -10,7 +10,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class KeysAndStatesTest {
-	private static final List<CellState> DEFAULT_PRIORITY = List.of(CellState.NEW, CellState.OLD_GEN, CellState.OLD_RECENT,
+	private static final List<CellState> DEFAULT_PRIORITY = List.of(CellState.NEW, CellState.OLD_GEN, CellState.SOFT_OLD,
 			CellState.OLD);
 
 	@Test
@@ -22,16 +22,16 @@ class KeysAndStatesTest {
 		assertEquals(1, CellState.NEW.bit());
 		assertEquals(2, CellState.OLD.bit());
 		assertEquals(4, CellState.OLD_GEN.bit());
-		assertEquals(4, CellState.OLD_RECENT.id());
-		assertEquals(0x08, CellState.OLD_RECENT.bit());
-		assertEquals(CellState.OLD_RECENT, CellState.fromId(4));
+		assertEquals(4, CellState.SOFT_OLD.id());
+		assertEquals(0x08, CellState.SOFT_OLD.bit());
+		assertEquals(CellState.SOFT_OLD, CellState.fromId(4));
 		assertThrows(IllegalArgumentException.class, () -> CellState.fromId(5));
 		assertThrows(IllegalArgumentException.class, () -> CellState.fromId(15));
 		assertThrows(IllegalArgumentException.class, () -> CellState.fromId(-1));
 		for (CellState s : CellState.values()) {
 			assertEquals(s, CellState.fromIdOrEmpty(s.id()));
 		}
-		assertEquals(CellState.OLD_RECENT, CellState.fromIdOrEmpty(4));
+		assertEquals(CellState.SOFT_OLD, CellState.fromIdOrEmpty(4));
 		assertEquals(CellState.EMPTY, CellState.fromIdOrEmpty(5));
 		assertEquals(CellState.EMPTY, CellState.fromIdOrEmpty(15));
 		assertThrows(IllegalArgumentException.class, () -> CellState.fromIdOrEmpty(16));
@@ -44,8 +44,8 @@ class KeysAndStatesTest {
 		assertEquals(CellState.NEW, CellState.pick(all, DEFAULT_PRIORITY));
 		assertEquals(CellState.OLD_GEN, CellState.pick((byte) (CellState.OLD.bit() | CellState.OLD_GEN.bit()), DEFAULT_PRIORITY));
 		assertEquals(CellState.OLD, CellState.pick((byte) CellState.OLD.bit(), DEFAULT_PRIORITY));
-		assertEquals(CellState.OLD_RECENT, CellState.pick((byte) (CellState.OLD.bit() | CellState.OLD_RECENT.bit()), DEFAULT_PRIORITY));
-		assertEquals(CellState.OLD_GEN, CellState.pick((byte) (CellState.OLD_GEN.bit() | CellState.OLD_RECENT.bit()), DEFAULT_PRIORITY));
+		assertEquals(CellState.SOFT_OLD, CellState.pick((byte) (CellState.OLD.bit() | CellState.SOFT_OLD.bit()), DEFAULT_PRIORITY));
+		assertEquals(CellState.OLD_GEN, CellState.pick((byte) (CellState.OLD_GEN.bit() | CellState.SOFT_OLD.bit()), DEFAULT_PRIORITY));
 		assertEquals(CellState.EMPTY, CellState.pick((byte) 0, DEFAULT_PRIORITY));
 		assertEquals(CellState.OLD, CellState.pick(all, List.of(CellState.OLD, CellState.NEW)));
 		// Bit presenti ma assenti dalla priorità: nessuno stato da mostrare.

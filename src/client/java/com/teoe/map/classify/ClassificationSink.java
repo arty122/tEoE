@@ -16,8 +16,8 @@ public interface ClassificationSink {
 
 	/**
 	 * Fluidi che scorrono in un chunk appena caricato (WP-26): se il chunk è OLD, classificato da pochi secondi ed è
-	 * ancora caricato diventa {@link CellState#OLD_RECENT}. Le condizioni (Nether, finestra di tempo, opzione) le
+	 * ancora caricato diventa {@link CellState#SOFT_OLD}. Le condizioni (Nether, finestra di tempo, opzione) le
 	 * controlla il sink.
 	 */
-	void recentlyLoaded(DimKey dim, int cx, int cz);
+	void softOld(DimKey dim, int cx, int cz);
 }

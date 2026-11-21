@@ -92,9 +92,9 @@ final class ReferenceNavigators {
 			}
 		}
 
-		/** {@code OLD_RECENT} come {@code OLD}, come il registro della mod. */
+		/** {@code SOFT_OLD} come {@code OLD}, come il registro della mod. */
 		Pos add(CellState type, Pos pos) {
-			CellState t = type == CellState.OLD_RECENT ? CellState.OLD : type;
+			CellState t = type == CellState.SOFT_OLD ? CellState.OLD : type;
 			long packed = pos.toLong();
 			if (lookupMap.containsKey(packed)) {
 				return null;

@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Il riempimento dei buchi nella scansione delle trail (WP-27): ingresso dal lettore, passo prima dell'esclusione del
- * bordo, regole di {@code OLD_RECENT}, limite d'area.
+ * bordo, regole di {@code SOFT_OLD}, limite d'area.
  */
 class NavTrailFillTest {
 	private static final List<CellState> TRAIL_STATES = List.of(CellState.OLD, CellState.OLD_GEN);
@@ -50,7 +50,7 @@ class NavTrailFillTest {
 
 	@Test
 	void theReaderClassifiesTheSourcesIndependentlyOfTheTrailStates() {
-		CellState[] columns = {CellState.OLD, CellState.OLD_GEN, CellState.OLD_RECENT, CellState.NEW, CellState.EMPTY};
+		CellState[] columns = {CellState.OLD, CellState.OLD_GEN, CellState.SOFT_OLD, CellState.NEW, CellState.EMPTY};
 		DimensionStore store = TestSnapshots.readOnlyStore(DimKey.NETHER,
 				key -> NavTrailScanTest.tile(key, (cx, cz) -> columns[Math.floorMod(cx, columns.length)]));
 		TrailGridReader reader = read(store, 0, true);
@@ -94,18 +94,18 @@ class NavTrailFillTest {
 	}
 
 	@Test
-	void recentOldIsAnOldSourceButKeepsItsOwnBehaviour() {
-		TrailGridReader reader = read(trailWithHole(CellState.OLD_RECENT), 1, true);
+	void softOldIsAnOldSourceButKeepsItsOwnBehaviour() {
+		TrailGridReader reader = read(trailWithHole(CellState.SOFT_OLD), 1, true);
 		TrailGrid grid = reader.grid();
-		assertFalse(grid.get(22, 10), "OLD_RECENT non è uno stato delle trail");
+		assertFalse(grid.get(22, 10), "SOFT_OLD non è uno stato delle trail");
 		assertTrue(grid.isNew(22, 10), "e conta come NEW per l'esclusione (WP-26)");
 		TrailScanJob.Scan scan = TrailScanJob.plan(grid, reader.fillCells(), TrailGapFiller.DEFAULT_RADIUS,
 				reader.edgeCells(), 12, START);
 		TrailGapFiller.Result fill = scan.fill();
 		assertNotNull(fill);
-		assertTrue(fill.isOld(22, 45), "il buco tra due OLD_RECENT diventa OLD presunta");
-		assertFalse(grid.get(22, 10), "gli OLD_RECENT originali restano fuori dai bersagli");
-		assertFalse(grid.get(22, 40), "la riga accanto agli OLD_RECENT si esclude");
+		assertTrue(fill.isOld(22, 45), "il buco tra due SOFT_OLD diventa OLD presunta");
+		assertFalse(grid.get(22, 10), "gli SOFT_OLD originali restano fuori dai bersagli");
+		assertFalse(grid.get(22, 40), "la riga accanto agli SOFT_OLD si esclude");
 		assertTrue(grid.get(22, 45), "il centro del buco è un bersaglio");
 	}
 

@@ -12,8 +12,8 @@ import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
  * Java puro, usata solo dal main thread. Le voci si tolgono all'unload del chunk, al cambio di level, a finestra
  * scaduta e dopo un upgrade riuscito, quindi le mappe non superano il numero di chunk caricati.
  */
-final class RecentOldWindow {
-	/** Finestra dopo la classificazione OLD: costante di 3 s (WP-29, prima opzione {@code recentOldWindowSec}). */
+final class SoftOldWindow {
+	/** Finestra dopo la classificazione OLD: costante di 3 s (WP-29, fino al WP-45 opzione della config). */
 	static final long WINDOW_NANOS = 3_000_000_000L;
 	/**
 	 * Segnali (pacchetti con un fluido che scorre) che servono nella finestra: costante 2 (fino al WP-45 opzione della

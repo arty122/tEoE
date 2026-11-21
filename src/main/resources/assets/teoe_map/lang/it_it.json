@@ -14,7 +14,7 @@
 	"teoe_map.state.new": "Nuovi",
 	"teoe_map.state.old": "Vecchi",
 	"teoe_map.state.old_gen": "Vecchi (pre-1.12)",
-	"teoe_map.state.old_recent": "Vecchi (caricati da poco)",
+	"teoe_map.state.soft_old": "Vecchi (caricati da poco)",
 	"teoe_map.legend.trail_fill": "Buchi delle trail riempiti",
 	"teoe_map.legend.trail_fill.old": "Vecchi presunti",
 	"teoe_map.legend.trail_fill.new": "Nuovi presunti",

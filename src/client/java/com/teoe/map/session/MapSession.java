@@ -34,9 +34,9 @@ import java.util.concurrent.Executor;
  * upgradeable.
  * <p>
  * <b>Old chunk caricati da poco</b> (WP-26, GUIDE §5.2): nel Nether la sessione ricorda per ogni chunk classificato
- * OLD (ancora caricato) l'istante della classificazione e i segnali dei fluidi ricevuti ({@link RecentOldWindow}); il
- * chunk diventa {@code OLD_RECENT} quando riceve almeno {@link RecentOldWindow#MIN_SIGNALS} segnali entro 3 s
- * ({@link RecentOldWindow#WINDOW_NANOS}, WP-29). Dal WP-45 il segnale è sempre attivo e la soglia è una costante.
+ * OLD (ancora caricato) l'istante della classificazione e i segnali dei fluidi ricevuti ({@link SoftOldWindow}); il
+ * chunk diventa {@code SOFT_OLD} quando riceve almeno {@link SoftOldWindow#MIN_SIGNALS} segnali entro 3 s
+ * ({@link SoftOldWindow#WINDOW_NANOS}, WP-29). Dal WP-45 il segnale è sempre attivo e la soglia è una costante.
  * <p>
  * <b>Registro cronologico dei chunk</b> (WP-47, {@link TrailLogs}): ogni classificazione iniziale in Overworld e nel
  * Nether entra nel registro della sua dimensione con lo stato del classificatore, anche quando il tile ha già la cella
@@ -65,7 +65,7 @@ public final class MapSession {
 	private ClientLevel trackedLevel;
 	private ClassifyContext trackedContext;
 	private final LongOpenHashSet loaded = new LongOpenHashSet();
-	private final RecentOldWindow recentOld = new RecentOldWindow();
+	private final SoftOldWindow softOldWindow = new SoftOldWindow();
 	private long lastFlushNanos = System.nanoTime();
 
 	MapSession(WorldId worldId, MapStorage storage, Executor worker, TrailLogs trailLogs) {
@@ -159,7 +159,7 @@ public final class MapSession {
 			}
 		}
 		loaded.clear();
-		recentOld.clear();
+		softOldWindow.clear();
 		DimKey dim = dimOf(level);
 		trackedLevel = level;
 		trackedContext = new Context(level, dim, worker, sink, storage);
@@ -190,7 +190,7 @@ public final class MapSession {
 			return;
 		}
 		loaded.remove(Chunks.asLong(cx, cz));
-		recentOld.remove(cx, cz);
+		softOldWindow.remove(cx, cz);
 		storage.dimension(trackedContext.dim()).onChunkUnload(cx, cz);
 	}
 
@@ -229,7 +229,7 @@ public final class MapSession {
 					// Il chunk è già stato scaricato (o il level è cambiato): fuori dalla finestra di SPEC §4.3.
 					store.onChunkUnload(cx, cz);
 				} else if (written && state == CellState.OLD && dim.isNether()) {
-					recentOld.classified(cx, cz, System.nanoTime());
+					softOldWindow.classified(cx, cz, System.nanoTime());
 				}
 				ChunkEvents.classified(dim, cx, cz, state, written); // WP-49
 			});
@@ -247,15 +247,15 @@ public final class MapSession {
 		}
 
 		@Override
-		public void recentlyLoaded(DimKey dim, int cx, int cz) {
+		public void softOld(DimKey dim, int cx, int cz) {
 			onMainThread(() -> {
 				if (!dim.isNether() || !isLoaded(dim, cx, cz)) {
 					return;
 				}
-				if (recentOld.signal(cx, cz, System.nanoTime(), RecentOldWindow.MIN_SIGNALS)
-						&& storage.dimension(dim).reportRecentOld(cx, cz)) {
-					recentOld.remove(cx, cz); // un solo upgrade per chunk
-					ChunkEvents.reclassified(dim, cx, cz, CellState.OLD, CellState.OLD_RECENT); // WP-49
+				if (softOldWindow.signal(cx, cz, System.nanoTime(), SoftOldWindow.MIN_SIGNALS)
+						&& storage.dimension(dim).reportSoftOld(cx, cz)) {
+					softOldWindow.remove(cx, cz); // un solo upgrade per chunk
+					ChunkEvents.reclassified(dim, cx, cz, CellState.OLD, CellState.SOFT_OLD); // WP-49
 				}
 			});
 		}

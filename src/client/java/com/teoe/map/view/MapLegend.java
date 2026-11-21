@@ -22,7 +22,7 @@ import java.util.Locale;
  * Legenda della vista (WP06): riquadro con il nome della vista e, per ogni layer di chunk (dall'alto
  * verso il basso), i colori degli stati come appaiono sulla mappa: pieni con l'alpha del layer, oppure ridotti a un
  * quadratino centrale per le tracce sottili. Con più layer di chunk (overlay) ogni gruppo ha il nome della sua
- * dimensione. {@code OLD_RECENT} compare solo nei layer del Nether, l'unica dimensione in cui esiste (WP-26). In fondo,
+ * dimensione. {@code SOFT_OLD} compare solo nei layer del Nether, l'unica dimensione in cui esiste (WP-26). In fondo,
  * solo mentre ci sono scansioni delle trail in coda con celle presunte, il gruppo del riempimento dei buchi (WP-27).
  * <p>
  * WP-68: misura ({@link #measure}) e disegno ({@link #render}) sono separati; la posizione la sceglie
@@ -33,7 +33,7 @@ import java.util.Locale;
  */
 final class MapLegend {
 	private static final CellState[] STATES = {CellState.NEW, CellState.OLD, CellState.OLD_GEN};
-	private static final CellState[] NETHER_STATES = {CellState.NEW, CellState.OLD, CellState.OLD_RECENT, CellState.OLD_GEN};
+	private static final CellState[] NETHER_STATES = {CellState.NEW, CellState.OLD, CellState.SOFT_OLD, CellState.OLD_GEN};
 	private static final int TEXT = MapTheme.TEXT;
 	private static final int HEADER = MapTheme.TEXT_DIM;
 	private static final int SWATCH_FRAME = 0xFF4A5568;

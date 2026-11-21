@@ -38,12 +38,12 @@ public interface DimensionStore extends AutoCloseable {
 	boolean reportLateNew(int cx, int cz);
 
 	/**
-	 * Old chunk "caricato da poco" (WP-26): porta la cella a {@link CellState#OLD_RECENT}, solo se è {@link CellState#OLD}
+	 * Old chunk "caricato da poco" (WP-26): porta la cella a {@link CellState#SOFT_OLD}, solo se è {@link CellState#OLD}
 	 * e {@code (cx, cz)} è nell'insieme upgradeable, come {@link #reportLateNew}. La finestra di tempo la controlla
 	 * il chiamante. Se qualche tile della catena non è in RAM l'upgrade viene completato sul thread di IO.
-	 * @return true se la cella è stata portata a OLD_RECENT o se l'upgrade è stato accodato
+	 * @return true se la cella è stata portata a SOFT_OLD o se l'upgrade è stato accodato
 	 */
-	boolean reportRecentOld(int cx, int cz);
+	boolean reportSoftOld(int cx, int cz);
 
 	/** Rimuove la posizione da upgradeable. */
 	void onChunkUnload(int cx, int cz);

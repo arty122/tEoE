@@ -38,11 +38,11 @@ import java.util.Objects;
  * NEW (al livello 0 lo stato {@code NEW}, ai livelli ≥ 1 una cella il cui bitmask ha il bit di {@code NEW}), nel
  * rettangolo e in un margine di {@code ceil(N / 2^L)} celle intorno, che conta nel limite di celle; i bersagli restano
  * quelli del rettangolo. L'esclusione si applica dopo la lettura con {@link TrailGrid#excludeNearNew}. Contano come
- * NEW anche i chunk {@code OLD_RECENT} (caricati da poco, WP-26), salvo quando sono tra gli stati delle trail. Le
+ * NEW anche i chunk {@code SOFT_OLD} (caricati da poco, WP-26), salvo quando sono tra gli stati delle trail. Le
  * stesse celle, nel solo rettangolo, si leggono anche senza esclusione: servono alla stima dell'angolo delle linee
  * (WP-65, {@link TrailGrid#setSeenNew}).</li>
  * <li><b>Riempimento dei buchi</b> (WP-27, {@code navTrailFill}): solo al livello 0, le celle del rettangolo sono anche
- * l'ingresso di {@link TrailGapFiller} ({@link #fillCells}): {@code OLD}, {@code OLD_GEN} e {@code OLD_RECENT} sono
+ * l'ingresso di {@link TrailGapFiller} ({@link #fillCells}): {@code OLD}, {@code OLD_GEN} e {@code SOFT_OLD} sono
  * sorgenti OLD, {@code NEW} sorgente NEW, indipendentemente da {@code navTrailStates}.</li>
  * </ul>
  * Non thread-safe: si usa da un thread alla volta (il thread di IO, tile dopo tile).
@@ -58,7 +58,7 @@ final class TrailGridReader {
 	private final boolean[] targetIds = new boolean[16];
 	/** Ai livelli ≥ 1: i bit degli stati bersaglio. */
 	private final int targetMask;
-	/** Al livello 0: gli id degli stati che escludono il bordo (NEW, e OLD_RECENT se non è un bersaglio). */
+	/** Al livello 0: gli id degli stati che escludono il bordo (NEW, e SOFT_OLD se non è un bersaglio). */
 	private final boolean[] edgeIds = new boolean[16];
 	/** Ai livelli ≥ 1: i bit degli stati che escludono il bordo. */
 	private final int edgeMask;
@@ -118,12 +118,12 @@ final class TrailGridReader {
 			}
 		}
 		this.targetMask = mask;
-		// NEW esclude sempre (come prima del WP-26); OLD_RECENT solo se non è un bersaglio, altrimenti si escluderebbe da sé.
+		// NEW esclude sempre (come prima del WP-26); SOFT_OLD solo se non è un bersaglio, altrimenti si escluderebbe da sé.
 		edgeIds[CellState.NEW.id()] = true;
 		int edge = CellState.NEW.bit();
-		if (!targetIds[CellState.OLD_RECENT.id()]) {
-			edgeIds[CellState.OLD_RECENT.id()] = true;
-			edge |= CellState.OLD_RECENT.bit();
+		if (!targetIds[CellState.SOFT_OLD.id()]) {
+			edgeIds[CellState.SOFT_OLD.id()] = true;
+			edge |= CellState.SOFT_OLD.bit();
 		}
 		this.edgeMask = edge;
 		this.tiles = new ArrayList<>();
@@ -288,12 +288,12 @@ final class TrailGridReader {
 		return fillCells;
 	}
 
-	/** La classe del riempimento per id di stato: OLD, OLD_GEN e OLD_RECENT → OLD, NEW → NEW, il resto EMPTY. */
+	/** La classe del riempimento per id di stato: OLD, OLD_GEN e SOFT_OLD → OLD, NEW → NEW, il resto EMPTY. */
 	private static byte[] fillClasses() {
 		byte[] c = new byte[16];
 		c[CellState.OLD.id()] = TrailGapFiller.OLD;
 		c[CellState.OLD_GEN.id()] = TrailGapFiller.OLD;
-		c[CellState.OLD_RECENT.id()] = TrailGapFiller.OLD;
+		c[CellState.SOFT_OLD.id()] = TrailGapFiller.OLD;
 		c[CellState.NEW.id()] = TrailGapFiller.NEW;
 		return c;
 	}

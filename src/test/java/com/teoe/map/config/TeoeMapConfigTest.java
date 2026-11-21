@@ -48,7 +48,7 @@ class TeoeMapConfigTest {
 			assertEquals("#B0FF3030", colors.get("NEW").getAsString());
 			assertEquals("#B030FF30", colors.get("OLD").getAsString());
 			assertEquals("#B0FFD020", colors.get("OLD_GEN").getAsString());
-			assertEquals("#B040A0FF", colors.get("OLD_RECENT").getAsString());
+			assertEquals("#B040A0FF", colors.get("SOFT_OLD").getAsString());
 		}
 		assertEquals(0.45f, json.get("overlayNetherAlpha").getAsFloat());
 		assertEquals(0.4f, json.get("overlayInset").getAsFloat());
@@ -136,13 +136,13 @@ class TeoeMapConfigTest {
 		assertEquals(0xFF445566, p.colorOf(DimKey.NETHER, CellState.NEW));
 		assertEquals(0xFF112233, p.colorOf(custom, CellState.NEW));
 		assertEquals(0xFF112233, c.color(custom, CellState.NEW));
-		// WP-45: priorità fissa NEW > OLD_GEN > OLD_RECENT > OLD
+		// WP-45: priorità fissa NEW > OLD_GEN > SOFT_OLD > OLD
 		assertEquals(ColorPalette.DEFAULT_PRIORITY, p.priority());
-		assertEquals(List.of(CellState.NEW, CellState.OLD_GEN, CellState.OLD_RECENT, CellState.OLD), p.priority());
+		assertEquals(List.of(CellState.NEW, CellState.OLD_GEN, CellState.SOFT_OLD, CellState.OLD), p.priority());
 		byte newAndOld = (byte) (CellState.NEW.bit() | CellState.OLD.bit());
 		assertEquals(0xFF112233, p.colorOfMask(DimKey.OVERWORLD, newAndOld));
-		byte oldAndRecent = (byte) (CellState.OLD.bit() | CellState.OLD_RECENT.bit());
-		assertEquals(ColorPalette.DEFAULT_OLD_RECENT, p.colorOfMask(DimKey.OVERWORLD, oldAndRecent));
+		byte oldAndSoftOld = (byte) (CellState.OLD.bit() | CellState.SOFT_OLD.bit());
+		assertEquals(ColorPalette.DEFAULT_SOFT_OLD, p.colorOfMask(DimKey.OVERWORLD, oldAndSoftOld));
 	}
 
 	@Test
@@ -158,7 +158,7 @@ class TeoeMapConfigTest {
 		b.setColor(DimKey.END, CellState.OLD, 0x01020304);
 		assertNotEquals(a.paletteSignature(), b.paletteSignature());
 		TeoeMapConfig d = a.copy();
-		d.setColor(DimKey.OVERWORLD, CellState.OLD_RECENT, 0xFF000001);
+		d.setColor(DimKey.OVERWORLD, CellState.SOFT_OLD, 0xFF000001);
 		assertNotEquals(a.paletteSignature(), d.paletteSignature());
 	}
 
@@ -862,7 +862,7 @@ class TeoeMapConfigTest {
 
 	/**
 	 * WP-26: una config della V1 (3 stati, senza i campi nuovi) si legge senza {@code .corrupt}: colori di default del
-	 * nuovo stato, file non riscritto; la priorità salvata si ignora (WP-45: fissa, con OLD_RECENT dopo OLD_GEN).
+	 * nuovo stato, file non riscritto; la priorità salvata si ignora (WP-45: fissa, con SOFT_OLD dopo OLD_GEN).
 	 */
 	@Test
 	void v1ConfigWithThreeStatesIsCompleted() throws Exception {
@@ -870,7 +870,7 @@ class TeoeMapConfigTest {
 		current.setColor(DimKey.NETHER, CellState.OLD, 0xFF00FF00);
 		JsonObject json = JsonParser.parseString(current.toJson()).getAsJsonObject();
 		for (var dimColors : json.getAsJsonObject("colors").entrySet()) {
-			dimColors.getValue().getAsJsonObject().remove("OLD_RECENT");
+			dimColors.getValue().getAsJsonObject().remove("SOFT_OLD");
 		}
 		// priorità della V1 con 3 stati: dal WP-45 il campo si ignora (priorità fissa)
 		json.add("priority", JsonParser.parseString("[\"NEW\",\"OLD_GEN\",\"OLD\"]"));
@@ -879,13 +879,13 @@ class TeoeMapConfigTest {
 		TeoeMapConfig c = TeoeMapConfig.loadOrCreate(file());
 		assertEquals(ColorPalette.DEFAULT_PRIORITY, c.palette().priority());
 		for (DimKey dim : TeoeMapConfig.KNOWN_DIMS) {
-			assertEquals(ColorPalette.DEFAULT_OLD_RECENT, c.color(dim, CellState.OLD_RECENT), dim.id());
+			assertEquals(ColorPalette.DEFAULT_SOFT_OLD, c.color(dim, CellState.SOFT_OLD), dim.id());
 		}
 		assertEquals(0xFF00FF00, c.color(DimKey.NETHER, CellState.OLD));
-		assertEquals(List.of(CellState.OLD, CellState.OLD_GEN), c.navTrailStates, "OLD_RECENT non è una trail di default");
+		assertEquals(List.of(CellState.OLD, CellState.OLD_GEN), c.navTrailStates, "SOFT_OLD non è una trail di default");
 		assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")));
 		assertEquals(json.toString(), Files.readString(file()));
-		assertEquals(ColorPalette.DEFAULT_OLD_RECENT, c.palette().colorOf(DimKey.NETHER, CellState.OLD_RECENT));
+		assertEquals(ColorPalette.DEFAULT_SOFT_OLD, c.palette().colorOf(DimKey.NETHER, CellState.SOFT_OLD));
 	}
 
 	/**
@@ -903,7 +903,7 @@ class TeoeMapConfigTest {
 		current.elytraUnloadedChunkMargin = 2;
 		current.setColor(DimKey.NETHER, CellState.NEW, 0xFF123456);
 		JsonObject json = JsonParser.parseString(current.toJson()).getAsJsonObject();
-		json.add("priority", JsonParser.parseString("[\"OLD\",\"NEW\",\"OLD_GEN\",\"OLD_RECENT\"]"));
+		json.add("priority", JsonParser.parseString("[\"OLD\",\"NEW\",\"OLD_GEN\",\"SOFT_OLD\"]"));
 		json.addProperty("hoverHighlight", false);
 		json.addProperty("dataBudgetMb", 512);
 		json.addProperty("textureBudget", 1024);
@@ -942,5 +942,66 @@ class TeoeMapConfigTest {
 		assertFalse(saved.has("recentOldWindowSec"));
 		assertFalse(saved.get("showGrid").getAsBoolean());
 		assertEquals(20, saved.get("navRowGap").getAsInt());
+	}
+
+	/** Il nome storico dello stato (fino al WP-75), come lo scriveva la V2 in {@code colors} e {@code navTrailStates}. */
+	private static final String LEGACY_SOFT_OLD = "OLD_RECENT";
+
+	/**
+	 * WP-75: una config della V2, con il nome storico dello stato come chiave di {@code colors} e in
+	 * {@code navTrailStates}, si legge identica (colore personalizzato e stato delle trail conservati), senza
+	 * {@code .corrupt} e senza riscrivere il file; al salvataggio il file scrive {@code SOFT_OLD}.
+	 */
+	@Test
+	void v2ConfigWithTheLegacyStateNameKeepsColorsAndTrailStates() throws Exception {
+		TeoeMapConfig current = new TeoeMapConfig();
+		current.setColor(DimKey.NETHER, CellState.SOFT_OLD, 0xFF112233);
+		current.setColor(DimKey.OVERWORLD, CellState.SOFT_OLD, 0x80445566);
+		current.navTrailStates = List.of(CellState.OLD, CellState.SOFT_OLD);
+		String v2 = current.toJson().replace("\"SOFT_OLD\"", "\"" + LEGACY_SOFT_OLD + "\"");
+		assertFalse(v2.contains("SOFT_OLD"), "la config di prova ha solo il nome storico");
+		assertTrue(v2.contains(LEGACY_SOFT_OLD));
+		Files.writeString(file(), v2, StandardCharsets.UTF_8);
+
+		TeoeMapConfig c = TeoeMapConfig.loadOrCreate(file());
+		assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")));
+		assertEquals(v2, Files.readString(file()), "il file non viene riscritto alla lettura");
+		assertEquals(0xFF112233, c.color(DimKey.NETHER, CellState.SOFT_OLD));
+		assertEquals(0x80445566, c.color(DimKey.OVERWORLD, CellState.SOFT_OLD));
+		assertEquals(ColorPalette.DEFAULT_SOFT_OLD, c.color(DimKey.END, CellState.SOFT_OLD));
+		assertEquals(0xFF112233, c.palette().colorOf(DimKey.NETHER, CellState.SOFT_OLD));
+		assertEquals(List.of(CellState.OLD, CellState.SOFT_OLD), c.navTrailStates);
+		assertEquals(current.toJson(), c.toJson(), "identica alla config scritta col nome nuovo");
+
+		c.write(file());
+		String saved = Files.readString(file());
+		assertFalse(saved.contains(LEGACY_SOFT_OLD), "al salvataggio il nome storico sparisce");
+		JsonObject json = JsonParser.parseString(saved).getAsJsonObject();
+		assertEquals("#FF112233", json.getAsJsonObject("colors").getAsJsonObject(DimKey.NETHER.id())
+				.get("SOFT_OLD").getAsString());
+		assertEquals("[\"OLD\",\"SOFT_OLD\"]", json.get("navTrailStates").toString());
+	}
+
+	/** WP-75: il nome storico vale anche da solo nella lista delle trail (le altre voci della config di default). */
+	@Test
+	void legacyStateNameAloneInTrailStates() throws Exception {
+		Files.writeString(file(), "{ \"navTrailStates\": [\"" + LEGACY_SOFT_OLD + "\"] }", StandardCharsets.UTF_8);
+		TeoeMapConfig c = TeoeMapConfig.loadOrCreate(file());
+		assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")));
+		assertEquals(List.of(CellState.SOFT_OLD), c.navTrailStates);
+	}
+
+	/**
+	 * WP-75: tutte e due le chiavi nella stessa dimensione (solo a mano) sono una chiave doppia per Gson, come
+	 * {@code "NEW"} scritto due volte: il file va in {@code .corrupt} (recuperabile) e si riparte dai default. Nessuna
+	 * regola in più.
+	 */
+	@Test
+	void bothStateNamesInOneDimensionAreADuplicateKey() throws Exception {
+		Files.writeString(file(), "{ \"colors\": { \"" + DimKey.NETHER.id() + "\": { \"" + LEGACY_SOFT_OLD
+				+ "\": \"#FF000001\", \"SOFT_OLD\": \"#FF000002\" } } }", StandardCharsets.UTF_8);
+		TeoeMapConfig c = TeoeMapConfig.loadOrCreate(file());
+		assertTrue(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")));
+		assertEquals(ColorPalette.DEFAULT_SOFT_OLD, c.color(DimKey.NETHER, CellState.SOFT_OLD));
 	}
 }

@@ -84,7 +84,7 @@ public final class Conversions {
 			case NEW -> ChunkState.NEW;
 			case OLD -> ChunkState.OLD;
 			case OLD_GEN -> ChunkState.OLD_GEN;
-			case OLD_RECENT -> ChunkState.OLD_RECENT;
+			case SOFT_OLD -> ChunkState.SOFT_OLD;
 		};
 	}
 

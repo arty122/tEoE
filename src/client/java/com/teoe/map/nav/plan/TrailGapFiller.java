@@ -11,7 +11,7 @@ import java.util.stream.IntStream;
  * {@code ContinueRiversDirect} ({@code docs/reference/trailfill/}), con lo stesso risultato. Java puro.
  * <p>
  * Ingresso: le celle del livello 0 di una selezione ({@link Cells}): buco ({@link #EMPTY}, mai visto), sorgente
- * {@link #OLD} ({@code OLD}, {@code OLD_GEN}, {@code OLD_RECENT}) o sorgente {@link #NEW}. Passi:
+ * {@link #OLD} ({@code OLD}, {@code OLD_GEN}, {@code SOFT_OLD}) o sorgente {@link #NEW}. Passi:
  * <ol>
  * <li><b>Area da coprire</b> ({@link #area}): chiusura morfologica delle celle note con un disco di raggio
  * {@code navTrailFillRadius} (WP-57, default {@value #DEFAULT_RADIUS} come lo script; dilatazione poi erosione, come

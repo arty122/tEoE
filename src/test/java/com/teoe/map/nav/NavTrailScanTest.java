@@ -215,28 +215,28 @@ class NavTrailScanTest {
 	}
 
 	/**
-	 * WP-26: con la config di default una trail fatta solo di OLD_RECENT non è un bersaglio (né a L0 né ai livelli
+	 * WP-26: con la config di default una trail fatta solo di SOFT_OLD non è un bersaglio (né a L0 né ai livelli
 	 * ≥ 1); lo diventa se l'operatore aggiunge lo stato.
 	 */
 	@Test
-	void recentOldIsATargetOnlyWhenChosen() {
-		// OLD_RECENT nelle colonne 0..4, OLD nelle colonne 10..11, il resto vuoto
+	void softOldIsATargetOnlyWhenChosen() {
+		// SOFT_OLD nelle colonne 0..4, OLD nelle colonne 10..11, il resto vuoto
 		DimensionStore store = TestSnapshots.readOnlyStore(DimKey.NETHER, key -> tile(key,
-				(cx, cz) -> cx >= 0 && cx <= 4 ? CellState.OLD_RECENT
+				(cx, cz) -> cx >= 0 && cx <= 4 ? CellState.SOFT_OLD
 						: cx >= 10 && cx <= 11 ? CellState.OLD : CellState.EMPTY));
 		ChunkRect rect = new ChunkRect(0, 0, 99, 99);
 		List<CellState> defaults = TeoeMapConfig.DEFAULT_NAV_TRAIL_STATES;
-		assertFalse(defaults.contains(CellState.OLD_RECENT));
+		assertFalse(defaults.contains(CellState.SOFT_OLD));
 
 		TrailGrid plain = readStates(store, rect, 0, defaults);
 		assertEquals(2 * 100, plain.count(), "solo le colonne OLD");
 		assertFalse(plain.get(2, 50));
 		assertTrue(plain.get(10, 50));
 		assertEquals(0, readStates(store, new ChunkRect(0, 0, 4, 99), 0, defaults).count(),
-				"una trail di soli OLD_RECENT non ha bersagli: \"Nessuna trail nell'area\"");
+				"una trail di soli SOFT_OLD non ha bersagli: \"Nessuna trail nell'area\"");
 		assertEquals(0, readStates(store, new ChunkRect(0, 0, 7, 99), 2, defaults).count(), "anche ai livelli ≥ 1");
 
-		List<CellState> chosen = List.of(CellState.OLD, CellState.OLD_GEN, CellState.OLD_RECENT);
+		List<CellState> chosen = List.of(CellState.OLD, CellState.OLD_GEN, CellState.SOFT_OLD);
 		assertEquals(7 * 100, readStates(store, rect, 0, chosen).count());
 		assertEquals(2 * 25, readStates(store, new ChunkRect(0, 0, 7, 99), 2, chosen).count());
 	}
@@ -310,20 +310,20 @@ class NavTrailScanTest {
 	}
 
 	/**
-	 * WP-26: un chunk OLD_RECENT accanto a una trail OLD esclude il bordo come un NEW (anche ai livelli ≥ 1); se
-	 * OLD_RECENT è tra gli stati delle trail non esclude nulla, NEW sì.
+	 * WP-26: un chunk SOFT_OLD accanto a una trail OLD esclude il bordo come un NEW (anche ai livelli ≥ 1); se
+	 * SOFT_OLD è tra gli stati delle trail non esclude nulla, NEW sì.
 	 */
 	@Test
-	void recentOldExcludesTheEdgeLikeNewUnlessItIsATarget() {
-		// trail OLD nelle colonne 0..4, OLD_RECENT nella colonna 5, NEW nella colonna -1 (fuori dalla selezione)
+	void softOldExcludesTheEdgeLikeNewUnlessItIsATarget() {
+		// trail OLD nelle colonne 0..4, SOFT_OLD nella colonna 5, NEW nella colonna -1 (fuori dalla selezione)
 		DimensionStore store = TestSnapshots.readOnlyStore(DimKey.NETHER, key -> tile(key,
-				(cx, cz) -> cx >= 0 && cx <= 4 ? CellState.OLD : cx == 5 ? CellState.OLD_RECENT
+				(cx, cz) -> cx >= 0 && cx <= 4 ? CellState.OLD : cx == 5 ? CellState.SOFT_OLD
 						: cx == -1 ? CellState.NEW : CellState.EMPTY));
 		ChunkRect rect = new ChunkRect(0, 0, 99, 99);
 
 		TrailGridReader one = readAll(store, rect, 0, 1);
 		TrailGrid grid = one.grid();
-		assertTrue(grid.isNew(5, 50), "OLD_RECENT conta come NEW");
+		assertTrue(grid.isNew(5, 50), "SOFT_OLD conta come NEW");
 		assertTrue(grid.isNew(-1, 50));
 		assertEquals(200, grid.excludeNearNew(one.edgeCells()), "tolte le colonne 0 e 4");
 		for (int z = 0; z < 100; z++) {
@@ -332,7 +332,7 @@ class NavTrailScanTest {
 			assertTrue(grid.get(2, z));
 		}
 
-		List<CellState> withRecent = List.of(CellState.OLD, CellState.OLD_GEN, CellState.OLD_RECENT);
+		List<CellState> withRecent = List.of(CellState.OLD, CellState.OLD_GEN, CellState.SOFT_OLD);
 		TrailGridReader chosen = new TrailGridReader(store, rect, 0, withRecent, 1);
 		while (!chosen.done()) {
 			chosen.readNext();
@@ -343,7 +343,7 @@ class NavTrailScanTest {
 		assertEquals(6 * 100, g.count());
 		assertEquals(100, g.excludeNearNew(chosen.edgeCells()), "solo la colonna 0, vicina al NEW");
 
-		// L2 (celle di 4 chunk): la cella 1 (chunk 4..7) ha OLD e OLD_RECENT → è "NEW"
+		// L2 (celle di 4 chunk): la cella 1 (chunk 4..7) ha OLD e SOFT_OLD → è "NEW"
 		TrailGridReader coarse = readAll(store, new ChunkRect(0, 0, 63, 63), 2, 4);
 		assertTrue(coarse.grid().isNew(1, 0));
 	}
@@ -627,12 +627,12 @@ class NavTrailScanTest {
 				TrailScanJob.angleSummary(null, 3));
 	}
 
-	/** Le celle note della stima dal lettore: NEW e OLD_RECENT se non è un bersaglio, senza margine e ai livelli ≥ 1. */
+	/** Le celle note della stima dal lettore: NEW e SOFT_OLD se non è un bersaglio, senza margine e ai livelli ≥ 1. */
 	@Test
 	void theReaderKeepsTheNewCellsOfTheRectangleForTheAngle() {
 		StateFn states = (cx, cz) -> cx == 0 ? CellState.OLD
 				: cx == 1 ? CellState.NEW
-						: cx == 2 ? CellState.OLD_RECENT
+						: cx == 2 ? CellState.SOFT_OLD
 								: cx == 3 ? CellState.OLD_GEN : cx == 12 ? CellState.NEW : CellState.EMPTY;
 		DimensionStore store = TestSnapshots.readOnlyStore(DimKey.NETHER, key -> tile(key, states));
 		ChunkRect rect = new ChunkRect(0, 0, 9, 9);
@@ -644,16 +644,16 @@ class NavTrailScanTest {
 			TrailGrid grid = reader.grid();
 			assertEquals(TrailAngle.TRAIL, grid.angleClass(0, 5));
 			assertEquals(TrailAngle.OTHER, grid.angleClass(1, 5));
-			assertEquals(TrailAngle.OTHER, grid.angleClass(2, 5), "OLD_RECENT conta come NEW");
+			assertEquals(TrailAngle.OTHER, grid.angleClass(2, 5), "SOFT_OLD conta come NEW");
 			assertEquals(TrailAngle.UNKNOWN, grid.angleClass(3, 5), "uno stato che non è delle trail non conta");
 			assertEquals(TrailAngle.UNKNOWN, grid.angleClass(4, 5));
 			assertEquals(TrailAngle.UNKNOWN, grid.angleClass(12, 5), "fuori dal rettangolo");
 		}
-		TrailGridReader own = new TrailGridReader(store, rect, 0, List.of(CellState.OLD, CellState.OLD_RECENT), 0);
+		TrailGridReader own = new TrailGridReader(store, rect, 0, List.of(CellState.OLD, CellState.SOFT_OLD), 0);
 		while (!own.done()) {
 			own.readNext();
 		}
-		assertEquals(TrailAngle.TRAIL, own.grid().angleClass(2, 5), "un OLD_RECENT tra le trail è un bersaglio");
+		assertEquals(TrailAngle.TRAIL, own.grid().angleClass(2, 5), "un SOFT_OLD tra le trail è un bersaglio");
 		TrailGridReader coarse = new TrailGridReader(store, new ChunkRect(0, 0, 15, 15), 2, List.of(CellState.OLD_GEN), 0);
 		while (!coarse.done()) {
 			coarse.readNext();

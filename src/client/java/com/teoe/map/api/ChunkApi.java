@@ -8,7 +8,7 @@ import java.util.concurrent.CompletableFuture;
  * chunk che arrivano e letture dello stato salvato. L'API legge soltanto: non scrive né corregge la classificazione.
  * <p>
  * Sulla mappa <b>vince la prima classificazione</b> di un chunk, per sempre; l'unico cambio successivo è la
- * riconsiderazione {@link ChunkState#OLD} → {@link ChunkState#OLD_RECENT} nel Nether ({@link #onReclassified}).
+ * riconsiderazione {@link ChunkState#OLD} → {@link ChunkState#SOFT_OLD} nel Nether ({@link #onReclassified}).
  */
 public interface ChunkApi {
 	/** Il lato massimo, in chunk, dell'area di {@link #query}. */

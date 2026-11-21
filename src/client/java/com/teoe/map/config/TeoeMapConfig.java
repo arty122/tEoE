@@ -56,7 +56,7 @@ public final class TeoeMapConfig {
 	public static final List<DimKey> KNOWN_DIMS = List.of(DimKey.OVERWORLD, DimKey.NETHER, DimKey.END);
 	/** Gli stati con un colore (tutti tranne {@link CellState#EMPTY}). */
 	public static final List<CellState> STATES = List.of(CellState.NEW, CellState.OLD, CellState.OLD_GEN,
-			CellState.OLD_RECENT);
+			CellState.SOFT_OLD);
 
 	public static final float DEFAULT_OVERLAY_NETHER_ALPHA = ViewManager.DEFAULT_OVERLAY_NETHER_ALPHA;
 	public static final float DEFAULT_OVERLAY_INSET = ViewManager.DEFAULT_OVERLAY_INSET;
@@ -193,7 +193,7 @@ public final class TeoeMapConfig {
 	public boolean navTrailSkipLoaded = false;
 	/** Il navigatore del trail follower (WP-47); un valore sconosciuto nel JSON torna al default. */
 	public FollowNavigatorType navFollowNavigator = DEFAULT_NAV_FOLLOW_NAVIGATOR;
-	/** Il tipo di trail seguito: {@code OLD} (con {@code OLD_RECENT}) o {@code OLD_GEN}; l'altro si evita. */
+	/** Il tipo di trail seguito: {@code OLD} (con {@code SOFT_OLD}) o {@code OLD_GEN}; l'altro si evita. */
 	public GoalSelector.TrailType navFollowTrail = DEFAULT_NAV_FOLLOW_TRAIL;
 	/**
 	 * Voci per stato del registro cronologico di ogni dimensione, {@value #MIN_NAV_FOLLOW_LOG_SIZE}..
@@ -548,7 +548,7 @@ public final class TeoeMapConfig {
 			case NEW -> ColorPalette.DEFAULT_NEW;
 			case OLD -> ColorPalette.DEFAULT_OLD;
 			case OLD_GEN -> ColorPalette.DEFAULT_OLD_GEN;
-			case OLD_RECENT -> ColorPalette.DEFAULT_OLD_RECENT;
+			case SOFT_OLD -> ColorPalette.DEFAULT_SOFT_OLD;
 			case EMPTY -> 0;
 		};
 	}

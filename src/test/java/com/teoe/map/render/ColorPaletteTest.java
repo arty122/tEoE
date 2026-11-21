@@ -28,8 +28,8 @@ class ColorPaletteTest {
 		assertEquals(0xB0FF3030, p.colorOf(OW, CellState.NEW));
 		assertEquals(0xB030FF30, p.colorOf(OW, CellState.OLD));
 		assertEquals(0xB0FFD020, p.colorOf(DimKey.NETHER, CellState.OLD_GEN));
-		assertEquals(0xB040A0FF, p.colorOf(DimKey.NETHER, CellState.OLD_RECENT));
-		assertEquals(List.of(CellState.NEW, CellState.OLD_GEN, CellState.OLD_RECENT, CellState.OLD), p.priority());
+		assertEquals(0xB040A0FF, p.colorOf(DimKey.NETHER, CellState.SOFT_OLD));
+		assertEquals(List.of(CellState.NEW, CellState.OLD_GEN, CellState.SOFT_OLD, CellState.OLD), p.priority());
 	}
 
 	@Test
@@ -39,24 +39,24 @@ class ColorPaletteTest {
 		assertEquals(ColorPalette.DEFAULT_NEW, p.colorOfMask(OW, mask(CellState.OLD, CellState.NEW)));
 		assertEquals(ColorPalette.DEFAULT_OLD_GEN, p.colorOfMask(OW, mask(CellState.OLD, CellState.OLD_GEN)));
 		assertEquals(ColorPalette.DEFAULT_OLD, p.colorOfMask(OW, mask(CellState.OLD)));
-		assertEquals(ColorPalette.DEFAULT_OLD_RECENT, p.colorOfMask(OW, mask(CellState.OLD, CellState.OLD_RECENT)));
-		assertEquals(ColorPalette.DEFAULT_OLD_GEN, p.colorOfMask(OW, mask(CellState.OLD_GEN, CellState.OLD_RECENT)));
-		assertEquals(ColorPalette.DEFAULT_OLD_RECENT, p.colorOfMask(OW, (byte) (CellState.OLD_RECENT.bit() | 0x80)), "bit riservati ignorati");
+		assertEquals(ColorPalette.DEFAULT_SOFT_OLD, p.colorOfMask(OW, mask(CellState.OLD, CellState.SOFT_OLD)));
+		assertEquals(ColorPalette.DEFAULT_OLD_GEN, p.colorOfMask(OW, mask(CellState.OLD_GEN, CellState.SOFT_OLD)));
+		assertEquals(ColorPalette.DEFAULT_SOFT_OLD, p.colorOfMask(OW, (byte) (CellState.SOFT_OLD.bit() | 0x80)), "bit riservati ignorati");
 
 		ColorPalette custom = ColorPalette.builder().priority(List.of(CellState.OLD)).build();
-		assertEquals(List.of(CellState.OLD, CellState.NEW, CellState.OLD_GEN, CellState.OLD_RECENT), custom.priority(),
+		assertEquals(List.of(CellState.OLD, CellState.NEW, CellState.OLD_GEN, CellState.SOFT_OLD), custom.priority(),
 				"completata in coda");
 		assertEquals(ColorPalette.DEFAULT_OLD, custom.colorOfMask(OW, mask(CellState.OLD, CellState.NEW)));
 	}
 
-	/** Una priorità della V1 (3 stati) riceve OLD_RECENT subito dopo lo stato che lo precede nel default (WP-26). */
+	/** Una priorità della V1 (3 stati) riceve SOFT_OLD subito dopo lo stato che lo precede nel default (WP-26). */
 	@Test
 	void completionPlacesMissingStatesAfterTheirDefaultPredecessor() {
 		assertEquals(ColorPalette.DEFAULT_PRIORITY,
 				ColorPalette.complete(List.of(CellState.NEW, CellState.OLD_GEN, CellState.OLD)));
-		assertEquals(List.of(CellState.OLD, CellState.NEW, CellState.OLD_GEN, CellState.OLD_RECENT),
+		assertEquals(List.of(CellState.OLD, CellState.NEW, CellState.OLD_GEN, CellState.SOFT_OLD),
 				ColorPalette.complete(List.of(CellState.OLD, CellState.NEW, CellState.OLD_GEN)));
-		assertEquals(List.of(CellState.OLD_GEN, CellState.OLD_RECENT, CellState.OLD, CellState.NEW),
+		assertEquals(List.of(CellState.OLD_GEN, CellState.SOFT_OLD, CellState.OLD, CellState.NEW),
 				ColorPalette.complete(List.of(CellState.OLD_GEN, CellState.OLD, CellState.NEW)));
 		assertEquals(ColorPalette.DEFAULT_PRIORITY, ColorPalette.complete(List.of()));
 	}
