@@ -46,17 +46,17 @@ final class PinDrawPlan {
 	static final int MIN_LEVEL = -16;
 	static final int MAX_LEVEL = 6;
 	/** Lato massimo dell'icona sullo schermo, in pixel della GUI: dallo zoom {@link #FULL_SIZE_PPC} in su. */
-	static final int ICON_SIZE = 12;
+	static final int ICON_SIZE = 6;
 	/** Lato minimo dell'icona sullo schermo, in pixel della GUI (WP-85): a zoom lontano non scende sotto. */
 	static final int MIN_ICON_SIZE = 4;
 	/** Pixel per chunk da cui l'icona è grande {@link #ICON_SIZE} (lo zoom di default della mappa, WP-85). */
 	static final double FULL_SIZE_PPC = 4;
 	/**
-	 * Dove sta la punta dell'asta nella bandierina grande {@link #ICON_SIZE}: l'icona va da {@code x - ICON_TIP_X} a
-	 * {@code x - ICON_TIP_X + 12}; più piccola, in proporzione ({@link #iconLeft}). Le icone delle mod (WP-80) stanno
-	 * invece centrate sul blocco.
+	 * Dove sta la punta dell'asta nella bandierina, come frazione del lato dal bordo sinistro (1 px su 12): una
+	 * bandierina grande {@code s} px va da {@code x - round(s / 12)} ({@link #iconLeft}). Dipende dal disegno della
+	 * texture, non da {@link #ICON_SIZE}. Le icone delle mod (WP-80) stanno invece centrate sul blocco.
 	 */
-	static final int ICON_TIP_X = 1;
+	static final double FLAG_TIP_FRACTION = 1.0 / 12;
 	/** {@code log2} del lato delle celle dell'indice dei pin tenuti, in pixel alla scala del livello. */
 	static final int CELL_SHIFT_PX = 6;
 	/** Il lato delle celle dell'indice dei pin tenuti, in pixel alla scala del livello. */
@@ -276,12 +276,12 @@ final class PinDrawPlan {
 
 	/**
 	 * Il bordo sinistro dell'icona grande {@code size} px del pin con la punta in {@code px}: la bandierina ha la punta
-	 * dell'asta a {@link #ICON_TIP_X} px dal bordo (in proporzione se è più piccola); un pin con un'icona della mod
+	 * dell'asta a {@link #FLAG_TIP_FRACTION} del lato dal bordo; un pin con un'icona della mod
 	 * ({@link Pin#icon()}, WP-80) sta centrato sul blocco, anche quando la sua texture manca e si disegna la bandierina
 	 * (la forma dipende solo dal pin, non dal caricamento).
 	 */
 	static int iconLeft(Pin pin, double px, int size) {
-		int offset = pin.icon() == null ? Math.round((float) size * ICON_TIP_X / ICON_SIZE) : size / 2;
+		int offset = pin.icon() == null ? (int) Math.round(size * FLAG_TIP_FRACTION) : size / 2;
 		return (int) Math.round(px) - offset;
 	}
 

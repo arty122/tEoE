@@ -249,13 +249,17 @@ class PinLayerTest {
 		PinDrawPlan plan = new PinDrawPlan(Set.of(DimKey.OVERWORLD));
 		Camera cam = camera(32, 0, 0);
 		assertEquals(List.of(a, b, far), pins(plan.visible(index, OVERWORLD, cam)));
-		// L'icona va da x − 1 a x + 11 e da y − 12 a y, con 1 px di tolleranza.
-		assertSame(a, plan.hitTest(index, OVERWORLD, cam, 101, 95));
-		assertSame(b, plan.hitTest(index, OVERWORLD, cam, 107, 95), "sovrapposti: il più recente, disegnato sopra");
-		assertSame(b, plan.hitTest(index, OVERWORLD, cam, 116, 90));
-		assertSame(far, plan.hitTest(index, OVERWORLD, cam, 101, 165));
+		// Icone grandi ICON_SIZE (zoom vicino), sopra la punta, con 1 px di tolleranza.
+		int s = PinDrawPlan.ICON_SIZE;
+		int aLeft = PinDrawPlan.iconLeft(a, 101, s);
+		int bLeft = PinDrawPlan.iconLeft(b, 107, s);
+		int top = PinDrawPlan.iconTop(a, 101, s);
+		assertSame(a, plan.hitTest(index, OVERWORLD, cam, aLeft, top + 1));
+		assertSame(b, plan.hitTest(index, OVERWORLD, cam, bLeft, top + 1), "anche dove si sovrappongono: il più recente");
+		assertSame(b, plan.hitTest(index, OVERWORLD, cam, bLeft + s - 1, top));
+		assertSame(far, plan.hitTest(index, OVERWORLD, cam, aLeft, PinDrawPlan.iconTop(far, 165, s) + 1));
 		assertNull(plan.hitTest(index, OVERWORLD, cam, 101, 104), "sotto la punta");
-		assertNull(plan.hitTest(index, OVERWORLD, cam, 97, 95), "a sinistra dell'asta");
+		assertNull(plan.hitTest(index, OVERWORLD, cam, aLeft - 2, top + 1), "a sinistra dell'asta");
 		assertNull(plan.hitTest(index, OVERWORLD, cam, 101, 120));
 		assertNull(plan.hitTest(PinIndex.EMPTY, OVERWORLD, cam, 101, 95));
 		// Il pin tolto dal diradamento non si colpisce: a 4 px per chunk a e b sono nello stesso punto.
@@ -263,37 +267,46 @@ class PinLayerTest {
 		assertEquals(List.of(b, far), pins(plan.visible(index, OVERWORLD, farCam)));
 	}
 
-	/** WP-80: l'icona di una mod sta centrata sul blocco (da x − 6 a x + 6), anche quando la texture manca. */
+	/** WP-80: l'icona di una mod sta centrata sul blocco, anche quando la texture manca. */
 	@Test
 	void modIconsAreCenteredOnTheBlock() {
 		Pin icon = new Pin(UUID.randomUUID(), DimKey.OVERWORLD, 0, 0, 0, "mymod", "mymod:textures/pin/portal.png",
 				null);
 		PinIndex index = PinIndex.of(List.of(icon));
 		PinDrawPlan plan = new PinDrawPlan(Set.of(DimKey.OVERWORLD));
-		Camera cam = camera(32, 0, 0); // punta in (101, 101)
+		Camera cam = camera(32, 0, 0); // punta in (101, 101), icona grande ICON_SIZE
+		// Geometria a una grandezza data (12 px): icona da x − 6 a x + 6, bandierina con l'asta a 1 px dal bordo.
 		assertEquals(95, PinDrawPlan.iconLeft(icon, 101, 12));
 		assertEquals(95, PinDrawPlan.iconTop(icon, 101, 12));
 		assertEquals(100, PinDrawPlan.iconLeft(at(DimKey.OVERWORLD, 0, 0), 101, 12), "la bandierina no");
 		assertEquals(89, PinDrawPlan.iconTop(at(DimKey.OVERWORLD, 0, 0), 101, 12));
+		int s = PinDrawPlan.ICON_SIZE;
+		int left = PinDrawPlan.iconLeft(icon, 101, s);
+		int top = PinDrawPlan.iconTop(icon, 101, s);
+		assertEquals(101 - s / 2, left);
 		assertSame(icon, plan.hitTest(index, OVERWORLD, cam, 101, 101), "il blocco sta al centro dell'icona");
-		assertSame(icon, plan.hitTest(index, OVERWORLD, cam, 94, 106));
-		assertSame(icon, plan.hitTest(index, OVERWORLD, cam, 107.5, 94));
-		assertNull(plan.hitTest(index, OVERWORLD, cam, 101, 90), "sopra l'icona, dove sarebbe la bandierina");
-		assertNull(plan.hitTest(index, OVERWORLD, cam, 93, 101));
-		assertNull(plan.hitTest(index, OVERWORLD, cam, 101, 108));
+		assertSame(icon, plan.hitTest(index, OVERWORLD, cam, left - 1, top + s - 1));
+		assertSame(icon, plan.hitTest(index, OVERWORLD, cam, left + s + 0.5, top - 1));
+		assertNull(plan.hitTest(index, OVERWORLD, cam, 101, top - 2), "sopra l'icona, dove sarebbe la bandierina");
+		assertNull(plan.hitTest(index, OVERWORLD, cam, left - 2, 101));
+		assertNull(plan.hitTest(index, OVERWORLD, cam, 101, top + s + 1));
 	}
 
-	/** WP-85: 12 px dallo zoom di default in su, 1 px in meno per dimezzamento, mai sotto i 4 px. */
+	/** WP-85: ICON_SIZE dallo zoom di default in su, 1 px in meno per dimezzamento, mai sotto MIN_ICON_SIZE. */
 	@Test
 	void iconsShrinkWhenZoomingOutDownToTheMinimum() {
-		assertEquals(12, PinDrawPlan.iconSize(32));
-		assertEquals(12, PinDrawPlan.iconSize(PinDrawPlan.FULL_SIZE_PPC));
-		assertEquals(11, PinDrawPlan.iconSize(2));
-		assertEquals(10, PinDrawPlan.iconSize(1));
-		assertEquals(8, PinDrawPlan.iconSize(0.25));
-		assertEquals(4, PinDrawPlan.iconSize(1 / 64.0));
-		assertEquals(4, PinDrawPlan.iconSize(1 / 4096.0));
-		assertEquals(4, PinDrawPlan.iconSize(0));
+		int max = PinDrawPlan.ICON_SIZE;
+		int min = PinDrawPlan.MIN_ICON_SIZE;
+		double full = PinDrawPlan.FULL_SIZE_PPC;
+		assertTrue(min <= max);
+		assertEquals(max, PinDrawPlan.iconSize(32));
+		assertEquals(max, PinDrawPlan.iconSize(full));
+		assertEquals(Math.max(min, max - 1), PinDrawPlan.iconSize(full / 2));
+		assertEquals(Math.max(min, max - 2), PinDrawPlan.iconSize(full / 4));
+		assertEquals(Math.max(min, max - 4), PinDrawPlan.iconSize(full / 16));
+		assertEquals(min, PinDrawPlan.iconSize(full / Math.pow(2, max - min)));
+		assertEquals(min, PinDrawPlan.iconSize(1 / 4096.0));
+		assertEquals(min, PinDrawPlan.iconSize(0));
 		int previous = Integer.MAX_VALUE;
 		for (double ppc = 32; ppc > 1e-4; ppc *= 0.9) {
 			int size = PinDrawPlan.iconSize(ppc);
@@ -315,13 +328,14 @@ class PinLayerTest {
 		Pin a = at(DimKey.OVERWORLD, 0, 0);
 		PinIndex index = PinIndex.of(List.of(a));
 		PinDrawPlan plan = new PinDrawPlan(Set.of(DimKey.OVERWORLD));
-		Camera cam = camera(1 / 64.0, 0, 0); // icona di 4 px, punta in (100, 100) circa
+		Camera cam = camera(1 / 4096.0, 0, 0); // icona di MIN_ICON_SIZE px, punta in (100, 100) circa
+		int min = PinDrawPlan.MIN_ICON_SIZE;
 		PinDrawPlan.Placed p = plan.visible(index, OVERWORLD, cam).getFirst();
-		assertEquals(4, p.size());
-		int left = PinDrawPlan.iconLeft(a, p.x(), 4);
-		int top = PinDrawPlan.iconTop(a, p.y(), 4);
-		assertSame(a, plan.hitTest(index, OVERWORLD, cam, left + 2, top + 2));
-		assertNull(plan.hitTest(index, OVERWORLD, cam, left + 2, top - 3), "dove la bandierina grande arriverebbe");
-		assertNull(plan.hitTest(index, OVERWORLD, cam, left + 7, top + 2));
+		assertEquals(min, p.size());
+		int left = PinDrawPlan.iconLeft(a, p.x(), min);
+		int top = PinDrawPlan.iconTop(a, p.y(), min);
+		assertSame(a, plan.hitTest(index, OVERWORLD, cam, left + min / 2, top + min / 2));
+		assertNull(plan.hitTest(index, OVERWORLD, cam, left + min / 2, top - 3), "sopra l'icona piccola");
+		assertNull(plan.hitTest(index, OVERWORLD, cam, left + min + 3, top + min / 2));
 	}
 }
