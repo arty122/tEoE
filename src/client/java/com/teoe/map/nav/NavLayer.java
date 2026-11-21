@@ -81,9 +81,10 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	public static final double HIT_RADIUS = 6;
 	/**
 	 * Distanza minima sullo schermo, in pixel della GUI, tra due goal disegnati della stessa azione, solo oltre L0 della
-	 * piramide (a L0 si disegnano tutti i goal); 4 px a ogni zoom fino al WP-77.
+	 * piramide (a L0 si disegnano tutti i goal); 4 px a ogni zoom fino al WP-77, poi 8 e 16 dopo le prove dell'operatore
+	 * (da lontano i goal di righe vicine si sovrapponevano).
 	 */
-	public static final double MIN_SPACING = 8;
+	public static final double MIN_SPACING = 16;
 	/**
 	 * I modelli di {@code teoe_map.nav.goto.label} nelle lingue della mod. L'etichetta di un {@code GOTO} si salva
 	 * già tradotta in {@code nav-queue.json} e può venire da un'altra lingua o da una sessione precedente: non basta

@@ -257,7 +257,7 @@ class NavDrawPlanTest {
 		assertEquals(goal.ref(), hit.ref());
 		assertNull(NavDrawPlan.hitTest(q, OW_ONLY, OVERWORLD, cam, 5, 5, cache));
 
-		// Oltre L0 i goal si diradano: a 0,5 px per chunk (1 px tra due goal) uno ogni 8 px.
+		// Oltre L0 i goal si diradano: a 0,5 px per chunk (1 px tra due goal) uno ogni MIN_SPACING px.
 		plan = compute(q, OW_ONLY, OVERWORLD, camera(0.5), cache);
 		assertTrue(plan.markers().size() < rows.size() / 5, "" + plan.markers().size());
 	}

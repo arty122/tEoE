@@ -275,14 +275,14 @@ class NavLayerTest {
 		assertEquals(2, m.get(100).number());
 		assertEquals(4, NavLayer.hitTest(queues(many), OW_ONLY, OVERWORLD, cam, 101, 100).blockX());
 
-		// Oltre L0 (0,5 px per chunk: 0,125 px l'uno dall'altro) un goal ogni MIN_SPACING = 8 px: 0, 64, più l'ultimo
-		// (WP-77: sempre tenuto) e il primo dell'azione successiva.
+		// Oltre L0 (0,5 px per chunk: 0,125 px l'uno dall'altro, 12,4 px in tutto) un goal ogni MIN_SPACING = 16 px:
+		// il primo, più l'ultimo (WP-77: sempre tenuto) e il primo dell'azione successiva.
 		Camera far = camera();
 		far.setPixelsPerChunk(0.5);
 		far.centerOn(0, 0);
 		m = NavLayer.place(queues(many, next), OW_ONLY, OVERWORLD, far);
-		assertEquals(List.of(0, 64, 99, 0), m.stream().map(x -> x.ref().index()).toList());
-		assertEquals(2, m.get(3).number());
+		assertEquals(List.of(0, 99, 0), m.stream().map(x -> x.ref().index()).toList());
+		assertEquals(2, m.get(2).number());
 		// Un goal saltato non si colpisce: vince quello tenuto più vicino.
 		assertEquals(0, NavLayer.hitTest(queues(many), OW_ONLY, OVERWORLD, far, 100.5, 100).blockX());
 	}
