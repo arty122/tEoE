@@ -49,7 +49,7 @@ final class PinDrawPlan {
 	static final int MIN_LEVEL = -16;
 	static final int MAX_LEVEL = 6;
 	/** Lato massimo dell'icona sullo schermo, in pixel della GUI. */
-	static final int ICON_SIZE = 18;
+	static final int ICON_SIZE = 12;
 	/**
 	 * Dove sta la punta dell'asta nella bandierina, come frazione del lato dal bordo sinistro (1 px su 12): una
 	 * bandierina grande {@code s} px va da {@code x - round(s / 12)} ({@link #iconLeft}). Dipende dal disegno della

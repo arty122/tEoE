@@ -18,17 +18,17 @@ import java.util.concurrent.CompletableFuture;
  * <p>
  * <b>Icone:</b> {@code icon} è l'id di una texture nel formato {@code namespace:percorso}, che la mod mette nel suo jar
  * (per esempio {@code "miamod:textures/pin/portal.png"} → {@code assets/miamod/textures/pin/portal.png}). La texture
- * deve essere quadrata, da 8 × 8 a 64 × 64 px; si disegna fino a 18 × 18 px della GUI, senza sfumature (pixel art),
+ * deve essere quadrata, da 8 × 8 a 64 × 64 px; si disegna fino a 12 × 12 px della GUI, senza sfumature (pixel art),
  * centrata sul blocco. Una texture mancante o non adatta si disegna come la bandierina di tEoE Map (con un warning
  * nel log, una volta per icona). {@code null} = la bandierina, con la punta dell'asta sul blocco.
  * <p>
  * <b>Grandezza</b> (dalla 3.0.0, WP-86): ogni pin ha un lato massimo nel mondo, {@code worldSize} in blocchi della
  * sua dimensione ({@link MapPin#worldSize()}). Sullo schermo l'icona è grande quanto {@code worldSize} blocchi, al più
- * 18 px della GUI: allontanando lo zoom, un pin con un limite rimpicciolisce con la mappa e sotto mezzo pixel non si
+ * 12 px della GUI: allontanando lo zoom, un pin con un limite rimpicciolisce con la mappa e sotto mezzo pixel non si
  * vede né si colpisce (per i pin "locali", che da lontano non devono coprire la mappa). Con {@link #UNLIMITED_SIZE}
- * (il default, anche dei pin del giocatore) il pin resta grande 18 px a ogni zoom (per le posizioni da vedere
- * sempre). Per esempio con {@code worldSize} = 72 il pin è grande 18 px fino allo zoom di default della mappa
- * (4 px per chunk), 9 px a 2 px per chunk, sparisce sotto 1/9 di px per chunk.
+ * (il default, anche dei pin del giocatore) il pin resta grande 12 px a ogni zoom (per le posizioni da vedere
+ * sempre). Per esempio con {@code worldSize} = 48 il pin è grande 12 px fino allo zoom di default della mappa
+ * (4 px per chunk), 6 px a 2 px per chunk, sparisce sotto 1/6 di px per chunk.
  * <p>
  * <b>Persistenza:</b> i pin si salvano su disco con quelli del giocatore e restano nelle sessioni successive, finché
  * qualcuno non li toglie. Le scritture si raggruppano: migliaia di modifiche di fila costano una scrittura.
