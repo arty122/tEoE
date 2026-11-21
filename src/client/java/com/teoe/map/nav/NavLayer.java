@@ -52,12 +52,16 @@ import java.util.Set;
  * della vista va nella riga di stato della mappa aperta ({@link #statusLine()}). WP-70: riflesso su tutti i goal e ombra di 1
  * px sotto quadrati e <i>Finisci qui</i>, numeri su un fondo scuro, tooltip del tema ({@link MapTheme}).
  * <p>
- * <b>Molti goal</b> (scansioni dei WP-18/19): dentro un'azione un goal a meno di {@link #MIN_SPACING} px dall'ultimo
- * tenuto si salta (né marker né vertice della linea; il primo goal rimasto di ogni azione si tiene sempre); dei
- * segmenti si disegna solo la parte dentro lo schermo, un quad per segmento.
+ * <b>Molti goal</b> (scansioni dei WP-18/19, WP-77): cosa disegnare lo calcola {@link NavDrawPlan} (Java puro) dalla
+ * geometria in cache ({@link NavGeometryCache}: posizioni dei goal nello spazio della vista calcolate una volta per
+ * azione, livelli di dettaglio a potenze di 2 dello zoom). A L0 della piramide si disegnano tutti i goal; più lontano,
+ * dentro un'azione un goal a meno di {@link #MIN_SPACING} px dall'ultimo tenuto si salta (né marker né vertice della
+ * linea; il goal corrente, il primo e l'ultimo si tengono sempre); azioni e blocchi di goal fuori dallo schermo non si
+ * guardano; dei tratti si disegna solo la parte dentro lo schermo, un quad per tratto. Questo layer disegna e basta.
  * <p>
- * <b>Hit-test</b> ({@link MarkerHitTester}): il goal disegnato più vicino al cursore entro {@link #HIT_RADIUS} px (a
- * pari distanza quello disegnato più in alto), restituito come {@link Checkpoint} <i>sintetico</i>
+ * <b>Hit-test</b> ({@link MarkerHitTester}): il goal tenuto più vicino al cursore entro {@link #HIT_RADIUS} px (a
+ * pari distanza quello disegnato più in alto), restituito come
+ * {@link Checkpoint} <i>sintetico</i>
  * ({@link #checkpointOf}): id del goal ({@link NavQueue#goalId}), nome "Spirale 3/12" ({@link #actionLine}), colore
  * dell'azione.
  * Non è in {@code checkpoints.json}: le azioni dei checkpoint non compaiono, quelle di {@link NavGoalActions} sì.
@@ -75,8 +79,12 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	public static final String ID = "teoe_map:nav";
 	/** Raggio dell'hit-test e del tooltip, in pixel della GUI (come i checkpoint). */
 	public static final double HIT_RADIUS = 6;
-	/** Distanza minima sullo schermo, in pixel della GUI, tra due goal disegnati della stessa azione. */
-	public static final double MIN_SPACING = 4;
+	/**
+	 * Distanza minima sullo schermo, in pixel della GUI, tra due goal disegnati della stessa azione, solo oltre L0 della
+	 * piramide (a L0 si disegnano tutti i goal); 4 px a ogni zoom fino al WP-77, poi 8 e 16 dopo le prove dell'operatore
+	 * (da lontano i goal di righe vicine si sovrapponevano).
+	 */
+	public static final double MIN_SPACING = 16;
 	/**
 	 * I modelli di {@code teoe_map.nav.goto.label} nelle lingue della mod. L'etichetta di un {@code GOTO} si salva
 	 * già tradotta in {@code nav-queue.json} e può venire da un'altra lingua o da una sessione precedente: non basta
@@ -120,11 +128,8 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	/** Il bordo dei goal dell'azione nera (WP-74), che col bordo nero non si vedrebbe. */
 	private static final int BLACK_BORDER = MapTheme.TEXT_DIM;
 	private static final int CURRENT_BORDER = 0xFFFFFFFF;
-	/** Alpha della linea del percorso. */
-	private static final int LINE_ALPHA = 0x90;
 	private static final int TEXT = MapTheme.TEXT;
 	private static final int TEXT_SECONDARY = MapTheme.TEXT_DIM;
-	private static final int MARGIN = 16;
 	/** Righe della freccia del trail follower (punta in su, coordinate locali): {y, mezza larghezza}. */
 	private static final int[][] ARROW_ROWS = {{-4, 0}, {-3, 1}, {-2, 1}, {-1, 2}, {0, 2}, {1, 3}, {2, 3}, {3, 4}};
 	/** La freccia di un goal del trail follower che non è il goal corrente della testa. */
@@ -146,6 +151,10 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	private final Map<DimKey, NavDistance.QueueMemo> queueMemos;
 	/** Il resto dei goal dell'azione del tooltip (WP-67). Solo render thread. */
 	private final NavDistance.TaskMemo tooltipMemo = new NavDistance.TaskMemo();
+	/** La geometria dei goal nello spazio della vista (WP-77), condivisa da mappa, minimappa e hit-test. */
+	private final NavGeometryCache geometry = new NavGeometryCache();
+	/** Cosa disegnare nel frame (WP-77), riusato a ogni frame. Solo render thread. */
+	private final NavDrawPlan plan = new NavDrawPlan();
 
 	/** @param dims le dimensioni delle azioni da mostrare (overlay: Overworld e Nether) */
 	public NavLayer(Set<DimKey> dims) {
@@ -179,8 +188,8 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 
 	@Override
 	public void render(GuiCanvas g, LayerRenderContext ctx) {
-		List<Marker> markers = draw(g, ctx);
-		if (markers.isEmpty()) {
+		NavQueues queues = Navigation.queues();
+		if (queues == null || !draw(g, ctx, queues)) {
 			return;
 		}
 		MapController controller = MapController.get();
@@ -188,9 +197,9 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 		if (popup == null || !popup.isOpen()) {
 			double mx = controller.input().mouseX();
 			double my = controller.input().mouseY();
-			Marker hovered = nearest(markers, mx, my);
-			NavQueues queues = Navigation.queues();
-			if (hovered != null && queues != null) {
+			// WP-77: anche i goal tenuti non disegnati di un'azione compatta, solo i blocchi vicini al cursore
+			Marker hovered = NavDrawPlan.hitTest(queues, dims, ctx.view(), ctx.camera(), mx, my, geometry);
+			if (hovered != null) {
 				double remaining = tooltipRemaining(hovered, queues, ctx.session().activeDim(), playerPos());
 				drawTooltip(g, Minecraft.getInstance().font, tooltipLines(hovered, MapMessages.coordsHidden(), remaining),
 						mx, my, ctx.width(), ctx.height());
@@ -200,22 +209,29 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 
 	/** Linea, marker e numeri senza il tooltip: per la minimappa (WP-14), dove il mouse non c'entra. */
 	public void renderMarkers(GuiCanvas g, LayerRenderContext ctx) {
-		draw(g, ctx);
+		NavQueues queues = Navigation.queues();
+		if (queues != null) {
+			draw(g, ctx, queues);
+		}
 	}
 
 	@Override
 	public @Nullable Checkpoint hitTest(MapView view, Camera camera, double guiX, double guiY) {
 		NavQueues queues = Navigation.queues();
-		return queues == null ? null : hitTest(queues, dims, view, camera, guiX, guiY);
+		if (queues == null) {
+			return null;
+		}
+		Marker m = NavDrawPlan.hitTest(queues, dims, view, camera, guiX, guiY, geometry);
+		return m == null ? null : checkpointOf(m.ref());
 	}
 
 	/**
-	 * Hit-test sulle code (Java puro, per i test): il goal disegnato più vicino a {@code (guiX, guiY)} entro
+	 * Hit-test sulle code (Java puro, per i test): il goal tenuto più vicino a {@code (guiX, guiY)} entro
 	 * {@link #HIT_RADIUS}, come {@link Checkpoint} sintetico.
 	 */
 	static @Nullable Checkpoint hitTest(NavQueues queues, Set<DimKey> dims, MapView view, Camera camera, double guiX,
 			double guiY) {
-		Marker m = nearest(place(queues, dims, view, camera), guiX, guiY);
+		Marker m = NavDrawPlan.hitTest(queues, dims, view, camera, guiX, guiY, new NavGeometryCache());
 		return m == null ? null : checkpointOf(m.ref());
 	}
 
@@ -428,67 +444,13 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	}
 
 	/**
-	 * I goal da disegnare, coda per coda (nell'ordine di {@link NavQueues#DIMS}) e in ordine di coda (anche quelli fuori
-	 * schermo, che servono alla linea): per ogni azione delle code di {@code dims} i goal da quello corrente in poi,
-	 * saltando quelli a meno di {@link #MIN_SPACING} px dall'ultimo tenuto della stessa azione. Il primo goal rimasto
-	 * di ogni azione si tiene sempre.
+	 * I goal tenuti, coda per coda (nell'ordine di {@link NavQueues#DIMS}) e in ordine di coda, anche quelli fuori
+	 * schermo: per ogni azione delle code di {@code dims} il goal corrente e i goal tenuti dopo di lui al livello di
+	 * dettaglio dello zoom ({@link NavGeometryCache}: tutti a L0 della piramide, se no almeno {@link #MIN_SPACING} px
+	 * dall'ultimo tenuto, l'ultimo goal sempre). Sono i goal che l'hit-test può trovare. Per i test.
 	 */
 	static List<Marker> place(NavQueues queues, Set<DimKey> dims, MapView view, Camera cam) {
-		List<Marker> out = new ArrayList<>();
-		for (NavQueue q : queues.all()) {
-			if (dims.contains(q.dim())) {
-				place(q.dim(), q.tasks(), view, cam, out);
-			}
-		}
-		return out;
-	}
-
-	/** {@link #place(NavQueues, Set, MapView, Camera)} per le azioni {@code tasks} della coda di {@code queue}. */
-	private static void place(DimKey queue, List<NavTask> tasks, MapView view, Camera cam, List<Marker> out) {
-		double min2 = MIN_SPACING * MIN_SPACING;
-		for (int n = 0; n < tasks.size(); n++) {
-			NavTask t = tasks.get(n);
-			double lastX = Double.NaN;
-			double lastY = Double.NaN;
-			List<BlockXZ> wp = t.waypoints();
-			for (int i = t.index(); i < wp.size(); i++) {
-				double[] pos = viewPos(view, t.dim(), wp.get(i));
-				if (pos == null) {
-					break; // la dimensione dell'azione non si mostra in questa vista
-				}
-				double x = cam.chunkToScreenX(pos[0]);
-				double y = cam.chunkToScreenZ(pos[1]);
-				if (i > t.index()) {
-					double dx = x - lastX;
-					double dy = y - lastY;
-					if (dx * dx + dy * dy < min2) {
-						continue;
-					}
-				}
-				out.add(new Marker(new NavQueue.GoalRef(t, i), queue, n + 1, x, y));
-				lastX = x;
-				lastY = y;
-			}
-		}
-	}
-
-	/**
-	 * Il marker più vicino a {@code (x, y)} entro {@link #HIT_RADIUS}; a pari distanza il primo della lista, che si
-	 * disegna più in alto (i marker si disegnano dall'ultimo al primo).
-	 */
-	static @Nullable Marker nearest(List<Marker> markers, double x, double y) {
-		Marker best = null;
-		double bestD2 = HIT_RADIUS * HIT_RADIUS;
-		for (Marker m : markers) {
-			double dx = m.x - x;
-			double dy = m.y - y;
-			double d2 = dx * dx + dy * dy;
-			if (d2 < bestD2 || (best == null && d2 == bestD2)) {
-				best = m;
-				bestD2 = d2;
-			}
-		}
-		return best;
+		return NavDrawPlan.kept(queues, dims, view, cam, new NavGeometryCache());
 	}
 
 	/**
@@ -499,72 +461,41 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	 */
 	static double @Nullable [] clip(double x0, double y0, double x1, double y1, double minX, double minY, double maxX,
 			double maxY) {
-		double dx = x1 - x0;
-		double dy = y1 - y0;
-		double[] p = {-dx, dx, -dy, dy};
-		double[] q = {x0 - minX, maxX - x0, y0 - minY, maxY - y0};
-		double t0 = 0;
-		double t1 = 1;
-		for (int i = 0; i < 4; i++) {
-			if (p[i] == 0) {
-				if (q[i] < 0) {
-					return null;
-				}
-			} else {
-				double r = q[i] / p[i];
-				if (p[i] < 0) {
-					t0 = Math.max(t0, r);
-				} else {
-					t1 = Math.min(t1, r);
-				}
-				if (t0 > t1) {
-					return null;
-				}
-			}
-		}
-		return new double[] {x0 + t0 * dx, y0 + t0 * dy, x0 + t1 * dx, y0 + t1 * dy};
+		double[] out = new double[4];
+		return NavDrawPlan.clipInto(x0, y0, x1, y1, minX, minY, maxX, maxY, out, 0) ? out : null;
 	}
 
 	// ------------------------------------------------------------------ disegno
 
-	/** Disegna linea, marker e numeri; restituisce tutti i goal tenuti (anche fuori schermo) per il tooltip. */
-	private List<Marker> draw(GuiCanvas g, LayerRenderContext ctx) {
-		NavQueues queues = Navigation.queues();
-		if (queues == null) {
-			return List.of();
+	/**
+	 * Disegna linea, marker e numeri dal piano del frame ({@link NavDrawPlan}).
+	 *
+	 * @return {@code false} se le code della vista sono vuote (niente tooltip da cercare)
+	 */
+	private boolean draw(GuiCanvas g, LayerRenderContext ctx, NavQueues queues) {
+		boolean any = false;
+		for (NavQueue q : queues.all()) {
+			any |= dims.contains(q.dim()) && !q.isEmpty();
 		}
-		List<Marker> markers = place(queues, dims, ctx.view(), ctx.camera());
-		if (markers.isEmpty()) {
-			return markers;
+		if (!any) {
+			return false;
 		}
-		int w = ctx.width();
-		int h = ctx.height();
-
-		// Linea di ogni coda: (giocatore →) goal corrente della testa → goal successivi, continua tra azioni consecutive.
 		DimKey playerDim = ctx.session().activeDim();
 		double[] player = playerScreenPos(ctx, playerDim);
-		Marker prev = null;
-		for (Marker m : markers) {
-			int alphaColor = (LINE_ALPHA << 24) | (colorOf(m.ref.task()) & 0xFFFFFF);
-			if (m.isHeadGoal()) {
-				if (player != null && m.queue.equals(playerDim)) {
-					line(g, player[0], player[1], m.x, m.y, alphaColor, w, h);
-				}
-			} else if (prev != null && prev.queue.equals(m.queue)) {
-				line(g, prev.x, prev.y, m.x, m.y, alphaColor, w, h);
-			}
-			prev = m;
+		plan.compute(queues, dims, ctx.view(), ctx.camera(), playerDim, player == null ? Double.NaN : player[0],
+				player == null ? Double.NaN : player[1], geometry);
+
+		// Linea di ogni coda: (giocatore →) goal corrente della testa → goal successivi, continua tra azioni consecutive.
+		double[] seg = plan.segments();
+		for (int i = 0; i < plan.segmentCount(); i++) {
+			segment(g, seg[4 * i], seg[4 * i + 1], seg[4 * i + 2], seg[4 * i + 3], plan.segmentColor(i));
 		}
 
 		// Marker dall'ultimo al primo: il goal corrente della testa resta sopra.
+		List<Marker> markers = plan.markers();
 		TrailFollower.GoalDirection direction = Navigation.follower().goalDirection();
-		List<Marker> onScreen = new ArrayList<>();
 		for (int i = markers.size() - 1; i >= 0; i--) {
 			Marker m = markers.get(i);
-			if (m.x < -MARGIN || m.y < -MARGIN || m.x > w + MARGIN || m.y > h + MARGIN) {
-				continue;
-			}
-			onScreen.add(m);
 			int sx = (int) Math.round(m.x);
 			int sy = (int) Math.round(m.y);
 			int color = colorOf(m.ref.task());
@@ -578,7 +509,7 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 			} else if (m.isFollow()) {
 				// WP-58: la direzione della trail al calcolo del goal, fissa fino al goal successivo. Senza (punto
 				// cliccato, azione adottata, nessuna stima, azione non in testa) da dove arriva il bot, come la linea: il
-				// giocatore per il goal corrente della testa, altrimenti il goal precedente della coda.
+				// giocatore per il goal corrente della testa, altrimenti il goal tenuto prima nella coda.
 				if (m.isHeadGoal() && direction != null && direction.task().equals(m.ref.task().id())) {
 					followAngle = directionAngle(ctx.view(), ctx.camera(), m.ref.task().dim(), m.ref.pos(),
 							direction.dx(), direction.dz(), followAngle);
@@ -586,9 +517,8 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 					if (player != null && m.queue.equals(playerDim)) {
 						followAngle = arrowAngle(player[0], player[1], m.x, m.y, followAngle);
 					}
-				} else if (i > 0 && markers.get(i - 1).queue.equals(m.queue)) {
-					Marker from = markers.get(i - 1);
-					followAngle = arrowAngle(from.x, from.y, m.x, m.y, followAngle);
+				} else if (!Double.isNaN(plan.prevX(i))) {
+					followAngle = arrowAngle(plan.prevX(i), plan.prevY(i), m.x, m.y, followAngle);
 				}
 				arrow(g, sx, sy, followAngle, m.isHeadGoal(), color, border);
 			} else if (m.isHeadGoal()) {
@@ -602,8 +532,8 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 				squareShine(g, sx, sy, RADIUS, color);
 			}
 		}
-		drawNumbers(g, Minecraft.getInstance().font, onScreen);
-		return markers;
+		drawNumbers(g, Minecraft.getInstance().font, markers);
+		return true;
 	}
 
 	/** Il giocatore sullo schermo, se c'è e la sua dimensione {@code dim} si mostra nella vista; altrimenti {@code null}. */
@@ -621,21 +551,14 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 		return new double[] {ctx.camera().chunkToScreenX(pos[0]), ctx.camera().chunkToScreenZ(pos[1])};
 	}
 
-	/** Una linea di 1 px (un quad ruotato), ritagliata allo schermo più il margine. */
-	static void line(GuiCanvas g, double x0, double y0, double x1, double y1, int argb, int w, int h) {
-		double[] c = clip(x0, y0, x1, y1, -MARGIN, -MARGIN, w + MARGIN, h + MARGIN);
-		if (c == null) {
-			return;
-		}
-		double dx = c[2] - c[0];
-		double dy = c[3] - c[1];
+	/** Una linea di 1 px (un quad ruotato) già ritagliata dal piano ({@link NavDrawPlan}). */
+	private static void segment(GuiCanvas g, double x0, double y0, double x1, double y1, int argb) {
+		double dx = x1 - x0;
+		double dy = y1 - y0;
 		double len = Math.sqrt(dx * dx + dy * dy);
-		if (len < 0.5) {
-			return;
-		}
 		Matrix3x2fStack pose = g.pose();
 		pose.pushMatrix();
-		pose.translate((float) c[0], (float) c[1]);
+		pose.translate((float) x0, (float) y0);
 		pose.rotate((float) Math.atan2(dy, dx));
 		pose.scale((float) len, 1f);
 		pose.translate(0f, -0.5f);
@@ -754,14 +677,14 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	}
 
 	/**
-	 * Il numero dell'azione accanto al primo goal visibile di ogni azione (in alto a destra del marker); un numero che
-	 * si sovrappone a uno già messo salta. {@code onScreen} è in ordine di disegno (dal basso verso l'alto).
+	 * Il numero dell'azione accanto al primo goal disegnato di ogni azione (in alto a destra del marker; in modalità
+	 * compatta il goal corrente, o l'ultimo goal se il corrente è fuori dallo schermo); un numero che si sovrappone a uno
+	 * già messo salta. {@code markers} è nell'ordine delle code (dall'alto: prima la testa).
 	 */
-	private static void drawNumbers(GuiCanvas g, Font font, List<Marker> onScreen) {
+	private static void drawNumbers(GuiCanvas g, Font font, List<Marker> markers) {
 		List<int[]> taken = new ArrayList<>();
 		Marker last = null;
-		for (int i = onScreen.size() - 1; i >= 0; i--) { // dall'alto: prima la testa
-			Marker m = onScreen.get(i);
+		for (Marker m : markers) {
 			if (last != null && m.sameTask(last)) {
 				continue;
 			}

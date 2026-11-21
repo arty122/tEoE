@@ -256,25 +256,35 @@ class NavLayerTest {
 	}
 
 	@Test
-	void goalsCloserThanFourPixelsAreSkipped() {
-		Camera cam = camera(); // 4 px per chunk: 16 blocchi = 4 px
+	void goalsCloserThanTheMinimumSpacingAreSkippedOnlyBeyondL0() {
 		List<BlockXZ> goals = new ArrayList<>();
 		for (int i = 0; i < 100; i++) {
-			goals.add(new BlockXZ(i * 4, 0)); // 1 px l'uno dall'altro
+			goals.add(new BlockXZ(i * 4, 0)); // 1/4 di chunk l'uno dall'altro
 		}
 		NavTask many = NavTask.create(NavTask.Kind.AREA_SCAN, DimKey.OVERWORLD, NavTask.Mode.LOOK, "Scan", goals);
-		NavTask next = task(DimKey.OVERWORLD, new BlockXZ(4, 0)); // 1 px dal secondo goal dell'altra azione
+		NavTask next = task(DimKey.OVERWORLD, new BlockXZ(4, 0)); // sul secondo goal dell'altra azione
+
+		// A L0 della piramide (4 px per chunk: 1 px l'uno dall'altro) tutti i goal, più il primo dell'azione dopo.
+		Camera cam = camera();
 		List<NavLayer.Marker> m = NavLayer.place(queues(many, next), OW_ONLY, OVERWORLD, cam);
-		// Tenuti i goal 0, 4, 8, … (4 px), 25 in tutto, più il primo dell'azione successiva.
-		assertEquals(26, m.size());
-		for (int i = 0; i < 25; i++) {
-			assertEquals(i * 4, m.get(i).ref().index());
-			assertEquals(100 + i * 4, m.get(i).x(), 1e-9);
+		assertEquals(101, m.size());
+		for (int i = 0; i < 100; i++) {
+			assertEquals(i, m.get(i).ref().index());
+			assertEquals(100 + i, m.get(i).x(), 1e-9);
 		}
-		assertEquals(2, m.get(25).number());
+		assertEquals(2, m.get(100).number());
+		assertEquals(4, NavLayer.hitTest(queues(many), OW_ONLY, OVERWORLD, cam, 101, 100).blockX());
+
+		// Oltre L0 (0,5 px per chunk: 0,125 px l'uno dall'altro, 12,4 px in tutto) un goal ogni MIN_SPACING = 16 px:
+		// il primo, più l'ultimo (WP-77: sempre tenuto) e il primo dell'azione successiva.
+		Camera far = camera();
+		far.setPixelsPerChunk(0.5);
+		far.centerOn(0, 0);
+		m = NavLayer.place(queues(many, next), OW_ONLY, OVERWORLD, far);
+		assertEquals(List.of(0, 99, 0), m.stream().map(x -> x.ref().index()).toList());
+		assertEquals(2, m.get(2).number());
 		// Un goal saltato non si colpisce: vince quello tenuto più vicino.
-		Checkpoint hit = NavLayer.hitTest(queues(many), OW_ONLY, OVERWORLD, cam, 101, 100);
-		assertEquals(0, hit.blockX());
+		assertEquals(0, NavLayer.hitTest(queues(many), OW_ONLY, OVERWORLD, far, 100.5, 100).blockX());
 	}
 
 	@Test
