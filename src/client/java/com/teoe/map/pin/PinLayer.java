@@ -32,8 +32,8 @@ import java.util.function.UnaryOperator;
 
 /**
  * I pin sulla mappa (WP-79): una bandierina in pixel art ({@link #FLAG}, 16 × 16) disegnata fino a
- * {@value PinDrawPlan#ICON_SIZE} × {@value PinDrawPlan#ICON_SIZE} px della GUI (più piccola a zoom lontano, fino a
- * {@value PinDrawPlan#MIN_ICON_SIZE} px: {@link PinDrawPlan#iconSize}, WP-85) con la punta dell'asta sul blocco
+ * {@value PinDrawPlan#ICON_SIZE} × {@value PinDrawPlan#ICON_SIZE} px della GUI (a zoom lontano rimpicciolisce con la
+ * mappa e sotto mezzo pixel sparisce: {@link PinDrawPlan#iconSize}, WP-85) con la punta dell'asta sul blocco
  * segnato e un'ombra di 1 px ({@link MapTheme#SHADOW}). Nell'overlay i pin del Nether (×8) hanno un puntino viola alla
  * base, come il bordo viola dei checkpoint. Sta sopra chunk e celle presunte delle trail e sotto checkpoint e goal
  * ({@code ViewManager}).

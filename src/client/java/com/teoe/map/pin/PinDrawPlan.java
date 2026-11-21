@@ -34,8 +34,9 @@ import java.util.Set;
  * del livello; si chiedono solo le celle intorno allo schermo (e intorno al cursore per l'hit-test), quindi il costo
  * dipende dai pin tenuti vicini allo schermo, non dal totale.
  * <p>
- * <b>Grandezza</b> (WP-85): l'icona è grande {@link #ICON_SIZE} px dallo zoom {@link #FULL_SIZE_PPC} in su e perde
- * 1 px a ogni dimezzamento dello zoom, fino a {@link #MIN_ICON_SIZE} px ({@link #iconSize}); la distanza minima del
+ * <b>Grandezza</b> (WP-85): l'icona è grande {@link #ICON_SIZE} px dallo zoom {@link #FULL_SIZE_PPC} in su; sotto ha
+ * una grandezza fissa nel mondo e rimpicciolisce con la mappa, come le celle ({@link #iconSize}); sotto mezzo pixel
+ * il pin non si disegna né si colpisce. La distanza minima del
  * diradamento non cambia, quindi da lontano le icone piccole non si sovrappongono.
  */
 final class PinDrawPlan {
@@ -47,9 +48,10 @@ final class PinDrawPlan {
 	static final int MAX_LEVEL = 6;
 	/** Lato massimo dell'icona sullo schermo, in pixel della GUI: dallo zoom {@link #FULL_SIZE_PPC} in su. */
 	static final int ICON_SIZE = 6;
-	/** Lato minimo dell'icona sullo schermo, in pixel della GUI (WP-85): a zoom lontano non scende sotto. */
-	static final int MIN_ICON_SIZE = 4;
-	/** Pixel per chunk da cui l'icona è grande {@link #ICON_SIZE} (lo zoom di default della mappa, WP-85). */
+	/**
+	 * Pixel per chunk da cui l'icona è grande {@link #ICON_SIZE} (lo zoom di default della mappa, WP-85); sotto,
+	 * l'icona copre sempre {@code ICON_SIZE / FULL_SIZE_PPC} chunk.
+	 */
 	static final double FULL_SIZE_PPC = 4;
 	/**
 	 * Dove sta la punta dell'asta nella bandierina, come frazione del lato dal bordo sinistro (1 px su 12): una
@@ -99,18 +101,17 @@ final class PinDrawPlan {
 
 	/**
 	 * Il lato dell'icona in pixel della GUI allo zoom {@code pixelsPerChunk} (WP-85): {@link #ICON_SIZE} da
-	 * {@link #FULL_SIZE_PPC} in su, poi 1 px in meno per ogni dimezzamento (arrotondato), mai meno di
-	 * {@link #MIN_ICON_SIZE}.
+	 * {@link #FULL_SIZE_PPC} in su, sotto in proporzione allo zoom (arrotondato): una grandezza fissa nel mondo, come le
+	 * celle. {@code 0} sotto mezzo pixel: il pin non si disegna né si colpisce.
 	 */
 	static int iconSize(double pixelsPerChunk) {
 		if (pixelsPerChunk >= FULL_SIZE_PPC) {
 			return ICON_SIZE;
 		}
 		if (!(pixelsPerChunk > 0)) {
-			return MIN_ICON_SIZE;
+			return 0;
 		}
-		double halvings = Math.log(FULL_SIZE_PPC / pixelsPerChunk) / Math.log(2);
-		return (int) Math.max(MIN_ICON_SIZE, Math.round(ICON_SIZE - halvings));
+		return (int) Math.round(ICON_SIZE * pixelsPerChunk / FULL_SIZE_PPC);
 	}
 
 	/** Il livello del diradamento per {@code pixelsPerChunk}: {@code floor(log2)}, entro {@link #MIN_LEVEL}..{@link #MAX_LEVEL}. */
@@ -293,8 +294,9 @@ final class PinDrawPlan {
 	/** I pin tenuti con la punta nel rettangolo dello schermo {@code [x0, x1] × [y0, y1]}, in ordine di disegno. */
 	private List<Placed> placedIn(PinIndex index, MapView view, Camera cam, double x0, double y0, double x1,
 			double y1) {
-		if (index.size() == 0) {
-			return List.of();
+		int size = iconSize(cam.pixelsPerChunk());
+		if (index.size() == 0 || size == 0) {
+			return List.of(); // da lontano i pin sono più piccoli di mezzo pixel: niente da disegnare né da colpire
 		}
 		Level lv = level(index, view, levelFor(cam.pixelsPerChunk()));
 		PinIndex kept = lv.kept();
@@ -321,7 +323,6 @@ final class PinDrawPlan {
 			Arrays.sort(all); // più dimensioni: ordine di disegno comune
 		}
 		List<Placed> out = new ArrayList<>(all.length);
-		int size = iconSize(cam.pixelsPerChunk());
 		for (int o : all) {
 			Pin p = kept.pin(o);
 			double s = scaleFor(space, p.dim());
