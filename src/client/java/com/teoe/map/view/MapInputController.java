@@ -35,12 +35,20 @@ import java.util.function.Supplier;
  * <b>Inerzia (WP-70, {@link PanInertia}):</b> lasciato il trascinamento la mappa continua a scivolare e rallenta. Un
  * tasto qualsiasi premuto, il blocco della camera e {@link #reset()} fermano la scivolata; la rotellina no.
  * <p>
+ * <b>Selezione grande (WP-78):</b> il primo angolo della selezione si salva nello spazio della vista (chunk), non in
+ * pixel: durante uno {@code Shift} + trascinamento si può zoomare con la rotellina (sempre sul cursore, anche col
+ * lucchetto: la camera è libera finché dura la selezione) e, con il cursore vicino a un bordo del viewport, la mappa
+ * scorre ({@link EdgePan}); il primo angolo resta sul suo chunk e l'area può essere più grande dello schermo.
+ * <p>
  * Solo render thread (in Minecraft è anche il main thread).
  */
 public final class MapInputController {
 	/** Fattore di zoom per ogni scatto della rotellina. */
 	public static final double ZOOM_STEP = 1.25;
-	/** Sotto questo spostamento (pixel della GUI) uno Shift+trascinamento non è una selezione. */
+	/**
+	 * Sotto questo spostamento (pixel della GUI) uno Shift+trascinamento non è una selezione: vale sul movimento del
+	 * cursore o sul rettangolo a schermo (WP-78: uno zoom o uno scorrimento senza muovere il mouse la allargano).
+	 */
 	private static final double MIN_SELECTION_PX = 2;
 
 	@FunctionalInterface
@@ -69,6 +77,7 @@ public final class MapInputController {
 	private final Supplier<@Nullable MapControlsLayout> controls;
 	private final LongSupplier clock;
 	private final PanInertia inertia = new PanInertia();
+	private final EdgePan edgePan = new EdgePan();
 	private RightClickHandler rightClickHandler = (x, y) -> {
 	};
 	private AreaSelectionHandler areaSelectionHandler = rect -> {
@@ -80,8 +89,12 @@ public final class MapInputController {
 	private double lastX;
 	private double lastY;
 	private boolean selecting;
+	/** Dove è stato premuto lo Shift + trascinamento, in pixel della GUI: solo per la soglia del movimento. */
 	private double selStartX;
 	private double selStartY;
+	/** Il primo angolo della selezione nello spazio della vista, in chunk (WP-78): resta fermo sulla mappa. */
+	private double selAnchorX;
+	private double selAnchorZ;
 	private double mouseX;
 	private double mouseY;
 
@@ -161,6 +174,10 @@ public final class MapInputController {
 					selecting = true;
 					selStartX = x;
 					selStartY = y;
+					Camera cam = camera.get();
+					selAnchorX = cam.screenToChunkX(x);
+					selAnchorZ = cam.screenToChunkZ(y);
+					edgePan.start(clock.getAsLong());
 				} else {
 					panning = !cameraLocked.getAsBoolean();
 					if (panning) {
@@ -178,8 +195,10 @@ public final class MapInputController {
 				}
 				panning = false;
 				if (selecting) {
+					boolean large = largeEnough();
 					selecting = false;
-					if (Math.abs(x - selStartX) >= MIN_SELECTION_PX || Math.abs(y - selStartY) >= MIN_SELECTION_PX) {
+					edgePan.stop();
+					if (large) {
 						onAreaSelected(selectionRect(x, y));
 					}
 				}
@@ -198,14 +217,25 @@ public final class MapInputController {
 				p.close();
 			}
 			Camera cam = camera.get();
-			boolean locked = cameraLocked.getAsBoolean(); // WP-62: lo zoom resta sul giocatore, al centro del viewport
-			cam.zoomAt(Math.pow(ZOOM_STEP, amount), locked ? cam.width() / 2.0 : x, locked ? cam.height() / 2.0 : y);
+			// WP-62: col lucchetto lo zoom resta sul giocatore, al centro del viewport; durante una selezione (WP-78) la
+			// camera non segue e lo zoom è sul cursore, così l'angolo sotto il cursore resta dov'è.
+			boolean center = followsPlayer();
+			cam.zoomAt(Math.pow(ZOOM_STEP, amount), center ? cam.width() / 2.0 : x, center ? cam.height() / 2.0 : y);
 		}
 	}
 
-	/** A ogni frame, con la posizione del cursore: applica il pan del trascinamento o la scivolata (WP-70). */
+	/**
+	 * A ogni frame, con la posizione del cursore: applica il pan del trascinamento o la scivolata (WP-70) e, durante una
+	 * selezione, lo scorrimento al bordo (WP-78).
+	 */
 	void onFrame(double x, double y) {
-		if (panning) {
+		if (selecting) {
+			Camera cam = camera.get();
+			double[] d = edgePan.step(x, y, cam.width(), cam.height(), clock.getAsLong());
+			if (d != null) {
+				cam.panPixels(-d[0], -d[1]); // la camera va verso il bordo: la mappa scorre al contrario
+			}
+		} else if (panning) {
 			if (x != lastX || y != lastY) {
 				camera.get().panPixels(x - lastX, y - lastY);
 			}
@@ -231,6 +261,7 @@ public final class MapInputController {
 		panning = false;
 		selecting = false;
 		inertia.cancel();
+		edgePan.stop();
 	}
 
 	/** {@code true} durante un trascinamento (pan o selezione): ferma lo spostamento animato della camera (WP-70). */
@@ -245,7 +276,7 @@ public final class MapInputController {
 
 	/**
 	 * {@code true} se in questo frame la camera va centrata sul giocatore (WP-62): col blocco attivo, tranne durante una
-	 * selezione, che parte da un punto dello schermo; riprende al rilascio.
+	 * selezione (la camera è libera per lo zoom e lo scorrimento al bordo, WP-78); riprende al rilascio.
 	 */
 	boolean followsPlayer() {
 		return cameraLocked.getAsBoolean() && !selecting;
@@ -259,13 +290,27 @@ public final class MapInputController {
 		return mouseY;
 	}
 
-	/** Il rettangolo, in pixel della GUI, della selezione in corso: {@code {x0, y0, x1, y1}}; {@code null} se nessuna. */
+	/**
+	 * Il rettangolo, in pixel della GUI, della selezione in corso: {@code {x0, y0, x1, y1}}, dal primo angolo riportato
+	 * a schermo con la camera di adesso (può stare fuori dallo schermo, WP-78) al cursore; {@code null} se nessuna.
+	 */
 	public double @Nullable [] selectionScreenRect() {
 		if (!selecting) {
 			return null;
 		}
-		return new double[] {Math.min(selStartX, mouseX), Math.min(selStartY, mouseY), Math.max(selStartX, mouseX),
-				Math.max(selStartY, mouseY)};
+		Camera cam = camera.get();
+		double ax = cam.chunkToScreenX(selAnchorX);
+		double ay = cam.chunkToScreenZ(selAnchorZ);
+		return new double[] {Math.min(ax, mouseX), Math.min(ay, mouseY), Math.max(ax, mouseX), Math.max(ay, mouseY)};
+	}
+
+	/** La soglia di {@link #MIN_SELECTION_PX}: sul movimento del cursore o sul rettangolo a schermo. */
+	private boolean largeEnough() {
+		if (Math.abs(mouseX - selStartX) >= MIN_SELECTION_PX || Math.abs(mouseY - selStartY) >= MIN_SELECTION_PX) {
+			return true;
+		}
+		double[] r = selectionScreenRect();
+		return r != null && (r[2] - r[0] >= MIN_SELECTION_PX || r[3] - r[1] >= MIN_SELECTION_PX);
 	}
 
 	/**
@@ -273,18 +318,16 @@ public final class MapInputController {
 	 * allineata ai chunk; {@code null} se non c'è o se il cursore non si è ancora spostato abbastanza. Aggiunto nel WP10.
 	 */
 	public @Nullable ChunkRect selectionChunkRect() {
-		boolean moved = Math.abs(mouseX - selStartX) >= MIN_SELECTION_PX
-				|| Math.abs(mouseY - selStartY) >= MIN_SELECTION_PX;
-		if (!selecting || !moved) {
+		if (!selecting || !largeEnough()) {
 			return null;
 		}
 		return selectionRect(mouseX, mouseY);
 	}
 
+	/** Dal primo angolo (spazio della vista) al cursore {@code (x, y)} convertito con la camera di adesso. */
 	private ChunkRect selectionRect(double x, double y) {
 		Camera cam = camera.get();
-		return ChunkRect.normalized(
-				(int) Math.floor(cam.screenToChunkX(selStartX)), (int) Math.floor(cam.screenToChunkZ(selStartY)),
+		return ChunkRect.normalized((int) Math.floor(selAnchorX), (int) Math.floor(selAnchorZ),
 				(int) Math.floor(cam.screenToChunkX(x)), (int) Math.floor(cam.screenToChunkZ(y)));
 	}
 }

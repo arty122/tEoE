@@ -80,6 +80,8 @@ public final class MapController {
 	private @Nullable MapPopup popup;
 	private boolean open;
 	private boolean cameraLocked;
+	/** Una selezione d'area ha sospeso il lucchetto (WP-78): al rilascio la camera torna sul giocatore scorrendo. */
+	private boolean lockSuspended;
 	private boolean autoOpened;
 	private long benchSwitchAt;
 
@@ -185,6 +187,7 @@ public final class MapController {
 		open = false;
 		input.reset();
 		glide.cancel();
+		lockSuspended = false;
 		closePopup();
 		Minecraft mc = Minecraft.getInstance();
 		if (regrabMouse && Client.screen() == null) {
@@ -197,6 +200,7 @@ public final class MapController {
 	 */
 	public void setView(MapView v) {
 		currentView = v;
+		lockSuspended = false;
 		glideToPlayer(cameras.computeIfAbsent(v.id(), id -> detached.copy()), v);
 		input.reset();
 		closePopup();
@@ -218,8 +222,19 @@ public final class MapController {
 	/**
 	 * A ogni frame della mappa aperta, prima dell'input ({@link MapHud}): fa avanzare lo spostamento animato (WP-70),
 	 * fermandolo durante un trascinamento; senza spostamento, col blocco centra la camera sul giocatore (WP-62).
+	 * Finita una selezione fatta col blocco (WP-78: durante la selezione la camera è libera, con lo zoom e lo
+	 * scorrimento al bordo) la camera torna sul giocatore come all'attivazione del blocco: scorre se è entro
+	 * {@link CenterGlide#MAX_SCREENS} schermi, altrimenti salta.
 	 */
 	void updateCamera(Camera cam, MapView view) {
+		if (cameraLocked && input.isSelecting()) {
+			lockSuspended = true;
+		} else if (lockSuspended) {
+			lockSuspended = false;
+			if (cameraLocked) {
+				glideToPlayer(cam, view);
+			}
+		}
 		if (glide.active()) {
 			double[] p = input.isDragging() ? null : playerPos(view);
 			if (p != null) {

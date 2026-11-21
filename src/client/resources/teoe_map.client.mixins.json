@@ -9,6 +9,8 @@
 		"KeyboardInputMixin",
 		"LivingEntityMixin",
 		"LocalPlayerMixin",
+		"MapKeyFilterMixin",
+		"MapToggleKeyMixin",
 		"MinecraftMixin",
 		"MouseHandlerMixin"
 	],
