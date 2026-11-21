@@ -36,14 +36,14 @@ class ChunkEventsTest {
 			assertTrue(ChunkEvents.hasReclassifiedListeners());
 			ChunkEvents.classified(DimKey.NETHER, 3, -4, CellState.OLD, true);
 			ChunkEvents.classified(new DimKey("mymod:mining"), 0, 0, CellState.NEW, false);
-			ChunkEvents.reclassified(DimKey.NETHER, 3, -4, CellState.OLD, CellState.OLD_RECENT);
+			ChunkEvents.reclassified(DimKey.NETHER, 3, -4, CellState.OLD, CellState.SOFT_OLD);
 
 			ChunkClassified first = new ChunkClassified(MapDimension.NETHER, 3, -4, ChunkState.OLD, true);
 			assertEquals(List.of(first, new ChunkClassified(new MapDimension("mymod:mining"), 0, 0, ChunkState.NEW,
 					false)), a);
 			assertEquals(a, b, "il listener rotto non ferma quelli dopo");
 			assertEquals(List.of(new ChunkReclassified(MapDimension.NETHER, 3, -4, ChunkState.OLD,
-					ChunkState.OLD_RECENT)), re);
+					ChunkState.SOFT_OLD)), re);
 
 			sa.close();
 			sa.close(); // idempotente
@@ -64,12 +64,12 @@ class ChunkEventsTest {
 		long tid = Thread.currentThread().threadId();
 		for (int i = 0; i < 200_000; i++) { // riscaldamento del JIT
 			ChunkEvents.classified(DimKey.NETHER, i, -i, CellState.OLD, true);
-			ChunkEvents.reclassified(DimKey.NETHER, i, -i, CellState.OLD, CellState.OLD_RECENT);
+			ChunkEvents.reclassified(DimKey.NETHER, i, -i, CellState.OLD, CellState.SOFT_OLD);
 		}
 		long before = bean.getThreadAllocatedBytes(tid);
 		for (int i = 0; i < 1_000_000; i++) {
 			ChunkEvents.classified(DimKey.NETHER, i, -i, CellState.OLD, true);
-			ChunkEvents.reclassified(DimKey.NETHER, i, -i, CellState.OLD, CellState.OLD_RECENT);
+			ChunkEvents.reclassified(DimKey.NETHER, i, -i, CellState.OLD, CellState.SOFT_OLD);
 		}
 		long allocated = bean.getThreadAllocatedBytes(tid) - before;
 		// Un evento costa decine di byte: con un milione di chiamate qualunque allocazione per chiamata supera di molto

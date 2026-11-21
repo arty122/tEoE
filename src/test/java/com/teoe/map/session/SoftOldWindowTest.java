@@ -6,27 +6,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-class RecentOldWindowTest {
+class SoftOldWindowTest {
 	private static final long SEC = 1_000_000_000L;
 
 	@Test
 	void windowIsThreeSeconds() {
-		assertEquals(3 * SEC, RecentOldWindow.WINDOW_NANOS);
+		assertEquals(3 * SEC, SoftOldWindow.WINDOW_NANOS);
 	}
 
 	/** WP-45: la soglia è una costante, 2 pacchetti (il default della vecchia opzione). */
 	@Test
 	void thresholdIsTwoSignals() {
-		assertEquals(2, RecentOldWindow.MIN_SIGNALS);
-		RecentOldWindow w = new RecentOldWindow();
+		assertEquals(2, SoftOldWindow.MIN_SIGNALS);
+		SoftOldWindow w = new SoftOldWindow();
 		w.classified(0, 0, 0);
-		assertFalse(w.signal(0, 0, SEC, RecentOldWindow.MIN_SIGNALS));
-		assertTrue(w.signal(0, 0, 2 * SEC, RecentOldWindow.MIN_SIGNALS));
+		assertFalse(w.signal(0, 0, SEC, SoftOldWindow.MIN_SIGNALS));
+		assertTrue(w.signal(0, 0, 2 * SEC, SoftOldWindow.MIN_SIGNALS));
 	}
 
 	@Test
 	void thresholdOneNeedsASingleSignal() {
-		RecentOldWindow w = new RecentOldWindow();
+		SoftOldWindow w = new SoftOldWindow();
 		w.classified(3, -4, 100 * SEC);
 		assertTrue(w.signal(3, -4, 100 * SEC, 1));
 		assertFalse(w.signal(5, 5, 100 * SEC, 1), "mai classificato");
@@ -35,7 +35,7 @@ class RecentOldWindowTest {
 
 	@Test
 	void thresholdTwoNeedsTwoSignalsInsideTheWindow() {
-		RecentOldWindow w = new RecentOldWindow();
+		SoftOldWindow w = new SoftOldWindow();
 		w.classified(3, -4, 100 * SEC);
 		assertFalse(w.signal(3, -4, 100 * SEC, 2), "un segnale solo non basta");
 		assertTrue(w.signal(3, -4, 103 * SEC, 2), "estremo della finestra incluso");
@@ -50,7 +50,7 @@ class RecentOldWindowTest {
 
 	@Test
 	void expiredEntryIsRemovedEvenWithoutReachingTheThreshold() {
-		RecentOldWindow w = new RecentOldWindow();
+		SoftOldWindow w = new SoftOldWindow();
 		w.classified(7, 7, 0);
 		assertFalse(w.signal(7, 7, 4 * SEC, 1));
 		assertEquals(0, w.size());
@@ -58,7 +58,7 @@ class RecentOldWindowTest {
 
 	@Test
 	void newClassificationRestartsTheCount() {
-		RecentOldWindow w = new RecentOldWindow();
+		SoftOldWindow w = new SoftOldWindow();
 		w.classified(2, 2, 0);
 		assertFalse(w.signal(2, 2, 0, 2));
 		w.classified(2, 2, 10 * SEC);
@@ -68,7 +68,7 @@ class RecentOldWindowTest {
 
 	@Test
 	void unloadRemoveAndLevelChangeCloseTheWindow() {
-		RecentOldWindow w = new RecentOldWindow();
+		SoftOldWindow w = new SoftOldWindow();
 		w.classified(1, 1, 0);
 		w.classified(-1, 1, 0);
 		w.classified(Integer.MIN_VALUE, Integer.MAX_VALUE, 0);

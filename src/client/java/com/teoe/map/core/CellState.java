@@ -1,5 +1,6 @@
 package com.teoe.map.core;
 
+import com.google.gson.annotations.SerializedName;
 import java.util.List;
 
 /**
@@ -19,10 +20,15 @@ public enum CellState {
 	/**
 	 * Old chunk "caricato da poco" (WP-26, solo Nether): classificato OLD in questa sessione e, nei primi secondi,
 	 * con fluidi che scorrono. Si raggiunge solo da {@link #OLD} (GUIDE §5.2).
+	 * <p>
+	 * Fino al WP-75 si chiamava {@code OLD_RECENT}: l'id su disco è lo stesso, e il nome vecchio resta un alias per Gson,
+	 * così una {@code teoe_map.json} scritta prima (chiavi di {@code colors}, voci di {@code navTrailStates}) si legge
+	 * senza perdere nulla e al primo salvataggio scrive {@code SOFT_OLD}.
 	 */
-	OLD_RECENT(4);
+	@SerializedName(value = "SOFT_OLD", alternate = "OLD_RECENT")
+	SOFT_OLD(4);
 
-	private static final CellState[] BY_ID = {EMPTY, NEW, OLD, OLD_GEN, OLD_RECENT};
+	private static final CellState[] BY_ID = {EMPTY, NEW, OLD, OLD_GEN, SOFT_OLD};
 
 	private final int id;
 	private final int bit;

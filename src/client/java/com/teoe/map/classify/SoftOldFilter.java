@@ -12,14 +12,14 @@ import com.teoe.map.core.CellState;
  *   appena generato.</li>
  * </ul>
  */
-public final class RecentOldFilter {
+public final class SoftOldFilter {
 	/**
 	 * Raggio attorno al giocatore in cui i fluidi che scorrono non contano, in blocchi: costante 8 (fino al WP-45
 	 * opzione della config, WP-26).
 	 */
 	public static final int PLAYER_RADIUS = 8;
 
-	private RecentOldFilter() {
+	private SoftOldFilter() {
 	}
 
 	/** Stato registrato di un chunk (solo dati in RAM). */

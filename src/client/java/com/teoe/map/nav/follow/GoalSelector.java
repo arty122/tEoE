@@ -41,7 +41,7 @@ public final class GoalSelector {
 	 *
 	 * <p>The two single modes are symmetric: the selected category drives the direction and supplies every candidate,
 	 * and the other old category is treated exactly like a NEW chunk — never followed, and avoided via the proximity
-	 * penalty. Following one trail therefore never leaks onto the other. {@code OLD_RECENT} counts as {@code OLD}
+	 * penalty. Following one trail therefore never leaks onto the other. {@code SOFT_OLD} counts as {@code OLD}
 	 * (the log stores it in the {@code OLD} queue).
 	 * <p>
 	 * Con {@link #BOTH} (WP-63) le due code sono la stessa trail: le voci si leggono fuse per numero di arrivo

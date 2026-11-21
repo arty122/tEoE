@@ -2,7 +2,7 @@ package com.teoe.map.api;
 
 /**
  * Una riconsiderazione dello stato salvato di un chunk ({@link ChunkApi#onReclassified}): oggi solo
- * {@link ChunkState#OLD} → {@link ChunkState#OLD_RECENT} nel Nether.
+ * {@link ChunkState#OLD} → {@link ChunkState#SOFT_OLD} nel Nether.
  *
  * @param dim  la dimensione del chunk
  * @param cx   X del chunk

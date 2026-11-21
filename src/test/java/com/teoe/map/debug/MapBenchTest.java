@@ -500,8 +500,8 @@ class MapBenchTest {
 		}
 
 		@Override
-		public boolean reportRecentOld(int cx, int cz) {
-			return delegate.reportRecentOld(cx, cz);
+		public boolean reportSoftOld(int cx, int cz) {
+			return delegate.reportSoftOld(cx, cz);
 		}
 
 		@Override

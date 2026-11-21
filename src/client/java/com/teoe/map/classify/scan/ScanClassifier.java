@@ -4,7 +4,7 @@ import com.teoe.map.TeoeMapClient;
 import com.teoe.map.classify.ChunkClassifier;
 import com.teoe.map.classify.ClassificationSink;
 import com.teoe.map.classify.ClassifyContext;
-import com.teoe.map.classify.RecentOldFilter;
+import com.teoe.map.classify.SoftOldFilter;
 import com.teoe.map.core.CellState;
 import com.teoe.map.core.DimKey;
 
@@ -29,8 +29,8 @@ import net.minecraft.world.level.material.FluidState;
  *   <li>Worker ({@link ClassifyContext#worker()}): decodifica ({@link PacketChunkReader}), analisi e
  *   {@code sink.initial} solo se c'è un esito. Un'eccezione si logga con le coordinate e il chunk resta senza
  *   esito.</li>
- *   <li>Block update e section update, solo nel Nether: un fluido che scorre che passa {@link RecentOldFilter#signals}
- *   dà {@code sink.recentlyLoaded} (al più uno per pacchetto). Non danno mai altri esiti.</li>
+ *   <li>Block update e section update, solo nel Nether: un fluido che scorre che passa {@link SoftOldFilter#signals}
+ *   dà {@code sink.softOld} (al più uno per pacchetto). Non danno mai altri esiti.</li>
  * </ul>
  * Ogni {@value ScanTimings#WINDOW} chunk il log di debug riporta i tempi ({@link ScanTimings}).
  */
@@ -98,7 +98,7 @@ public final class ScanClassifier implements ChunkClassifier {
 		FluidState fluid = packet.getBlockState().getFluidState();
 		LocalPlayer player = Minecraft.getInstance().player;
 		if (signals(fluid, pos.getX(), pos.getY(), pos.getZ(), player, ctx)) {
-			ctx.sink().recentlyLoaded(ctx.dim(), pos.getX() >> 4, pos.getZ() >> 4);
+			ctx.sink().softOld(ctx.dim(), pos.getX() >> 4, pos.getZ() >> 4);
 		}
 	}
 
@@ -113,7 +113,7 @@ public final class ScanClassifier implements ChunkClassifier {
 		packet.runUpdates((pos, state) -> {
 			if (!reported[0] && signals(state.getFluidState(), pos.getX(), pos.getY(), pos.getZ(), player, ctx)) {
 				reported[0] = true;
-				ctx.sink().recentlyLoaded(ctx.dim(), pos.getX() >> 4, pos.getZ() >> 4);
+				ctx.sink().softOld(ctx.dim(), pos.getX() >> 4, pos.getZ() >> 4);
 			}
 		});
 	}
@@ -123,9 +123,9 @@ public final class ScanClassifier implements ChunkClassifier {
 			return false; // lo stesso controllo del filtro, prima di creare il riferimento a stateAt
 		}
 		boolean hasPlayer = player != null;
-		return RecentOldFilter.signals(fluid.isEmpty(), fluid.isSource(), x, y, z, hasPlayer,
+		return SoftOldFilter.signals(fluid.isEmpty(), fluid.isSource(), x, y, z, hasPlayer,
 				hasPlayer ? player.getX() : 0, hasPlayer ? player.getY() : 0, hasPlayer ? player.getZ() : 0,
-				RecentOldFilter.PLAYER_RADIUS, ctx::stateAt);
+				SoftOldFilter.PLAYER_RADIUS, ctx::stateAt);
 	}
 
 	@Override

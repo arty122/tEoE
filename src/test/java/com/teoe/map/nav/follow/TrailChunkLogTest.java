@@ -65,11 +65,11 @@ class TrailChunkLogTest {
 	}
 
 	@Test
-	void oldRecentGoesIntoTheOldQueue() {
+	void softOldGoesIntoTheOldQueue() {
 		TrailChunkLog log = new TrailChunkLog(8);
-		log.add(CellState.OLD_RECENT, 5, 5);
+		log.add(CellState.SOFT_OLD, 5, 5);
 		assertEquals(1, log.size(CellState.OLD));
-		assertEquals(1, log.size(CellState.OLD_RECENT));
+		assertEquals(1, log.size(CellState.SOFT_OLD));
 		assertEquals(CellState.OLD, log.typeAt(5, 5));
 		assertThrows(IllegalArgumentException.class, () -> log.add(CellState.EMPTY, 0, 0));
 	}
@@ -115,7 +115,7 @@ class TrailChunkLogTest {
 		log.add(CellState.NEW, 1, 0);
 		log.add(CellState.NEW, 0, 0); // già nel registro
 		log.add(CellState.OLD_GEN, 2, 0);
-		log.add(CellState.OLD_RECENT, 3, 0);
+		log.add(CellState.SOFT_OLD, 3, 0);
 		TrailChunkLog.Snapshot s = log.snapshot();
 		assertArrayEquals(new long[]{1}, s.arrivals()[0]);
 		assertArrayEquals(new long[]{0, 3}, s.arrivals()[1]);

@@ -19,6 +19,9 @@ public enum ChunkState {
 	 * Old chunk del Nether caricato da poco da qualcun altro: un {@link #OLD} in cui, nei primi secondi dopo l'arrivo,
 	 * i fluidi si stavano ancora assestando. Si raggiunge solo da {@link #OLD} con una riconsiderazione
 	 * ({@link ChunkReclassified}).
+	 * <p>
+	 * Fino alla 2.0.0 si chiamava {@code OLD_RECENT} (rinominata nella 3.0.0: una mod compilata contro la 2.0.0 che usa
+	 * la costante va ricompilata).
 	 */
-	OLD_RECENT
+	SOFT_OLD
 }

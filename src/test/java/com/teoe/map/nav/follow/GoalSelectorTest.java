@@ -233,7 +233,7 @@ class GoalSelectorTest {
 
 		assertFalse(GoalSelector.TrailType.BOTH.avoids(CellState.OLD));
 		assertFalse(GoalSelector.TrailType.BOTH.avoids(CellState.OLD_GEN));
-		assertFalse(GoalSelector.TrailType.BOTH.avoids(CellState.OLD_RECENT), "conta come OLD");
+		assertFalse(GoalSelector.TrailType.BOTH.avoids(CellState.SOFT_OLD), "conta come OLD");
 		assertFalse(GoalSelector.TrailType.BOTH.avoids(null));
 		assertTrue(GoalSelector.TrailType.BOTH.avoids(CellState.NEW));
 	}
@@ -244,7 +244,7 @@ class GoalSelectorTest {
 		TrailChunkLog log = new TrailChunkLog(1024);
 		log.add(CellState.OLD, 20, 0);
 		log.add(CellState.OLD_GEN, 0, 20);
-		log.add(CellState.OLD_RECENT, -20, 0);
+		log.add(CellState.SOFT_OLD, -20, 0);
 		log.add(CellState.OLD_GEN, 0, -20);
 		log.add(CellState.NEW, 40, 40);
 		GoalSelector sel = new GoalSelector();

@@ -14,7 +14,7 @@
 	"teoe_map.state.new": "New",
 	"teoe_map.state.old": "Old",
 	"teoe_map.state.old_gen": "Old (pre-1.12)",
-	"teoe_map.state.old_recent": "Old (recently loaded)",
+	"teoe_map.state.soft_old": "Old (recently loaded)",
 	"teoe_map.legend.trail_fill": "Filled trail gaps",
 	"teoe_map.legend.trail_fill.old": "Presumed old",
 	"teoe_map.legend.trail_fill.new": "Presumed new",

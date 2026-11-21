@@ -23,9 +23,9 @@ public final class ColorPalette {
 	public static final int DEFAULT_OLD = 0xB030FF30;
 	public static final int DEFAULT_OLD_GEN = 0xB0FFD020;
 	/** Azzurro: distinto dal verde di OLD anche nell'overlay (WP-26). */
-	public static final int DEFAULT_OLD_RECENT = 0xB040A0FF;
+	public static final int DEFAULT_SOFT_OLD = 0xB040A0FF;
 	public static final List<CellState> DEFAULT_PRIORITY = List.of(CellState.NEW, CellState.OLD_GEN,
-			CellState.OLD_RECENT, CellState.OLD);
+			CellState.SOFT_OLD, CellState.OLD);
 
 	/** Gli id di stato occupano 4 bit; quelli riservati restano trasparenti. */
 	private static final int STATE_IDS = 16;
@@ -113,8 +113,8 @@ public final class ColorPalette {
 	/**
 	 * Completa una priorità parziale (senza duplicati né {@code EMPTY}) con gli stati mancanti, presi nell'ordine di
 	 * {@link #DEFAULT_PRIORITY}: ognuno va subito dopo lo stato che lo precede nel default, se presente, altrimenti in
-	 * coda. Così una priorità con i soli 3 stati della V1 riceve {@code OLD_RECENT} subito dopo {@code OLD_GEN}
-	 * (WP-26): {@code NEW > OLD_GEN > OLD > } diventa {@code NEW > OLD_GEN > OLD_RECENT > OLD}.
+	 * coda. Così una priorità con i soli 3 stati della V1 riceve {@code SOFT_OLD} subito dopo {@code OLD_GEN}
+	 * (WP-26): {@code NEW > OLD_GEN > OLD > } diventa {@code NEW > OLD_GEN > SOFT_OLD > OLD}.
 	 */
 	public static List<CellState> complete(List<CellState> priority) {
 		List<CellState> out = new ArrayList<>(priority);
@@ -142,7 +142,7 @@ public final class ColorPalette {
 			base.put(CellState.NEW, DEFAULT_NEW);
 			base.put(CellState.OLD, DEFAULT_OLD);
 			base.put(CellState.OLD_GEN, DEFAULT_OLD_GEN);
-			base.put(CellState.OLD_RECENT, DEFAULT_OLD_RECENT);
+			base.put(CellState.SOFT_OLD, DEFAULT_SOFT_OLD);
 		}
 
 		/** Colore di uno stato per tutte le dimensioni senza un colore specifico. */

@@ -525,8 +525,8 @@ class TileCacheTest {
 		}
 
 		@Override
-		public boolean reportRecentOld(int cx, int cz) {
-			return real.reportRecentOld(cx, cz);
+		public boolean reportSoftOld(int cx, int cz) {
+			return real.reportSoftOld(cx, cz);
 		}
 
 		@Override

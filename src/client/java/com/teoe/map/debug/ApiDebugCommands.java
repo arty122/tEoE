@@ -237,7 +237,7 @@ final class ApiDebugCommands {
 			chat(Component.translatable("teoe_map.debug.api.query", area.width(), area.height(), dim.id(), counts,
 					here));
 			String rows = gridText(grid);
-			TeoeMapClient.LOGGER.info("API query {} attorno a {} {} ({}; N=NEW O=OLD G=OLD_GEN R=OLD_RECENT .=UNKNOWN, "
+			TeoeMapClient.LOGGER.info("API query {} attorno a {} {} ({}; N=NEW O=OLD G=OLD_GEN S=SOFT_OLD .=UNKNOWN, "
 					+ "nord in alto, giocatore al centro):\n{}", area, cx, cz, dim.id(), rows);
 			if (radius <= MAX_GRID_RADIUS) {
 				for (String row : rows.split("\n")) {
@@ -260,7 +260,7 @@ final class ApiDebugCommands {
 					case NEW -> 'N';
 					case OLD -> 'O';
 					case OLD_GEN -> 'G';
-					case OLD_RECENT -> 'R';
+					case SOFT_OLD -> 'S';
 					default -> '.';
 				});
 			}

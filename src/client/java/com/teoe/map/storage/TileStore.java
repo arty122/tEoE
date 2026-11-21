@@ -51,11 +51,11 @@ final class TileStore implements DimensionStore {
 	private static final Logger LOG = LoggerFactory.getLogger("teoe_map/storage");
 	private static final int LEVELS = Lod.MAX_LEVEL + 1;
 	private static final int NEW_ID = CellState.NEW.id();
-	private static final int RECENT_OLD_ID = CellState.OLD_RECENT.id();
+	private static final int SOFT_OLD_ID = CellState.SOFT_OLD.id();
 	/** Upgrade a NEW: da ogni stato non vuoto tranne NEW (anche gli id riservati, come in V1). */
 	private static final int LATE_NEW_FROM = 0xFFFF & ~(1 | 1 << NEW_ID);
-	/** Upgrade a OLD_RECENT (WP-26): solo da OLD. */
-	private static final int RECENT_OLD_FROM = 1 << CellState.OLD.id();
+	/** Upgrade a SOFT_OLD (WP-26): solo da OLD. */
+	private static final int SOFT_OLD_FROM = 1 << CellState.OLD.id();
 	private static final TileChangeListener[] NO_LISTENERS = new TileChangeListener[0];
 
 	private final DimKey dim;
@@ -140,8 +140,8 @@ final class TileStore implements DimensionStore {
 	}
 
 	@Override
-	public boolean reportRecentOld(int cx, int cz) {
-		return reportUpgrade(cx, cz, RECENT_OLD_FROM, RECENT_OLD_ID);
+	public boolean reportSoftOld(int cx, int cz) {
+		return reportUpgrade(cx, cz, SOFT_OLD_FROM, SOFT_OLD_ID);
 	}
 
 	/**
