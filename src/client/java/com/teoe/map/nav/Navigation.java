@@ -86,6 +86,8 @@ public final class Navigation {
 	private static final List<Consumer<NavQueueStore>> OPEN_LISTENERS = new CopyOnWriteArrayList<>();
 	/** Il level dell'ultimo tick del runner, per riconoscere il cambio di level. Solo main thread. */
 	private static @Nullable ClientLevel lastLevel;
+	/** La velocità verso il goal per il tempo stimato della coda in esecuzione (WP-82). Campioni dal main thread. */
+	private static final NavEta ETA = new NavEta();
 
 	private Navigation() {
 	}
@@ -171,6 +173,14 @@ public final class Navigation {
 		return q == null ? null : q.get(dim);
 	}
 
+	/**
+	 * La misura della velocità verso il goal corrente (WP-82), per il tempo stimato nella riga di stato
+	 * ({@link NavLayer#statusLine()}): {@link NavEta#speed()} si legge da qualsiasi thread.
+	 */
+	public static NavEta eta() {
+		return ETA;
+	}
+
 	/** Dal mixin su {@code MouseHandler.turnPlayer} ({@code TAIL}): rimette lo yaw sul goal se il lock è attivo. */
 	public static void afterTurnPlayer() {
 		if (LOOK.goal() != null) {
@@ -249,6 +259,7 @@ public final class Navigation {
 		store = null;
 		storeSession = null;
 		lastLevel = null;
+		ETA.reset();
 		TRAIL_FILLS.clear();
 		FOLLOWER.reset();
 		if (r != null) {
@@ -316,20 +327,24 @@ public final class Navigation {
 			if (r != null) {
 				r.worldNotReady(); // l'attesa a mondo pronto ricomincia
 			}
+			ETA.reset();
 			return;
 		}
 		boolean levelChanged = lastLevel != null && lastLevel != level;
 		if (levelChanged) {
 			r.levelChanged(); // nuovo ClientLevel: cambio di dimensione o respawn
+			ETA.reset(); // WP-82: anche un respawn nella stessa dimensione
 		}
 		lastLevel = level;
 		DimKey dim = dimOf(level);
 		boolean worldReady = !(Client.screen() instanceof LevelLoadingScreen);
 		NavReadyGate g = gate;
+		boolean gateOpen = g != null && g.wouldOpen(worldReady, dim, levelChanged);
 		// WP-47: il follower prima del runner, così il runner vede già il goal nuovo.
-		tickFollower(s.queues(), dim, g != null && g.wouldOpen(worldReady, dim, levelChanged), player.getX(),
-				player.getZ());
+		tickFollower(s.queues(), dim, gateOpen, player.getX(), player.getZ());
 		r.tick(dim, worldReady, player.getX(), player.getZ());
+		// WP-82: dopo il runner, sulla coda com'è dopo il tick (goal avanzato, pausa a coda finita).
+		ETA.tick(s.queues(), dim, gateOpen, player.getX(), player.getZ());
 	}
 
 	// ------------------------------------------------------------------ trail follower (WP-47)

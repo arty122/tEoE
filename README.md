@@ -128,6 +128,14 @@ la linea retta tra i goal, in blocchi della dimensione della coda (nel Nether no
 più lungo. Con il trail follower in coda la lunghezza della trail non si conosce e il numero è un minimo (`≥ 12,3 km`).
 Con *Nascondi coordinate* la distanza resta.
 
+**Tempo stimato** (sulla mappa aperta): dopo un paio di secondi di volo la riga di stato della coda in esecuzione ha
+anche il tempo che manca a finirla (`Coda Nether: 3 azioni · 12,3 km · ~1 h 05 min · in esecuzione`). È la distanza
+rimanente divisa per la velocità media verso il goal degli ultimi 10 secondi, misurata in gioco e non presa dalla
+config: vale per ogni modalità di volo e per "guarda lì", e conta da sola deviazioni, attese dei chunk, fuochi e
+setback (un tick fermo abbassa la velocità). Il numero è arrotondato al minuto (`< 1 min`, `12 min`, `1 h 05 min`,
+`120 h` da 100 ore). In pausa, in attesa, subito dopo un portale o un respawn, o fermi, il tempo non c'è; col trail
+follower è un minimo (`≥ 1 h 05 min`).
+
 ### Trail follower
 
 *Segui la trail* (menu delle viste Overworld, Nether e overlay; non c'è un tasto) segue da solo una trail di chunk

@@ -221,22 +221,31 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 
 	/**
 	 * La riga di stato delle code di questo layer per la mappa aperta (WP-20, WP-28), per esempio
-	 * "Coda Nether: 3 azioni · 12,3 km · in esecuzione"; solo le code con delle azioni, {@code null} se sono tutte vuote
-	 * o senza sessione. Render thread, a ogni frame: i km si aggiornano a ogni tick (posizione del tick del giocatore).
+	 * "Coda Nether: 3 azioni · 12,3 km · ~1 h 05 min · in esecuzione"; solo le code con delle azioni, {@code null} se
+	 * sono tutte vuote o senza sessione. Render thread, a ogni frame: i km si aggiornano a ogni tick (posizione del tick
+	 * del giocatore), il tempo stimato (WP-82) con la velocità misurata nel tick ({@link Navigation#eta()}).
 	 */
 	public @Nullable String statusLine() {
 		NavQueues queues = Navigation.queues();
-		return queues == null ? null : statusLine(queues, NavActions.playerDim(), playerPos());
+		return queues == null ? null
+				: statusLine(queues, NavActions.playerDim(), playerPos(), Navigation.eta().speed());
+	}
+
+	/** {@link #statusLine(NavQueues, DimKey, NavDistance.Pos, double)} senza velocità misurata (nessun tempo). */
+	@Nullable String statusLine(NavQueues queues, @Nullable DimKey playerDim, NavDistance.@Nullable Pos player) {
+		return statusLine(queues, playerDim, player, Double.NaN);
 	}
 
 	/**
 	 * {@link #statusLine()} su code date: le righe di {@link #statusParts}, separate da tre spazi.
 	 *
 	 * @param player la posizione del giocatore, {@code null} se non c'è
+	 * @param speed  la velocità misurata verso il goal in blocchi/s ({@link NavEta#speed()}), {@code NaN} senza stima
 	 */
-	@Nullable String statusLine(NavQueues queues, @Nullable DimKey playerDim, NavDistance.@Nullable Pos player) {
+	@Nullable String statusLine(NavQueues queues, @Nullable DimKey playerDim, NavDistance.@Nullable Pos player,
+			double speed) {
 		StringBuilder sb = new StringBuilder();
-		for (Component part : statusParts(queues, playerDim, player)) {
+		for (Component part : statusParts(queues, playerDim, player, speed)) {
 			if (!sb.isEmpty()) {
 				sb.append("   ");
 			}
@@ -251,9 +260,13 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	 * "in attesa" per le altre con la navigazione attiva (partono quando il giocatore entra nella loro dimensione),
 	 * altrimenti "in pausa". Solo la coda in esecuzione ha i km che mancano (WP-67, {@code teoe_map.nav.status.distance}):
 	 * resto dei goal della coda più il tratto dal giocatore; in pausa e in attesa la riga resta senza km
-	 * ({@code teoe_map.nav.status}).
+	 * ({@code teoe_map.nav.status}). Con una velocità misurata (WP-82, {@link NavEta}) la coda in esecuzione ha anche il
+	 * tempo stimato dopo i km ({@code teoe_map.nav.status.distance_eta}, {@link #etaText}); senza, la riga del WP-67.
+	 *
+	 * @param speed la velocità misurata verso il goal in blocchi/s ({@link NavEta#speed()}), {@code NaN} senza stima
 	 */
-	List<Component> statusParts(NavQueues queues, @Nullable DimKey playerDim, NavDistance.@Nullable Pos player) {
+	List<Component> statusParts(NavQueues queues, @Nullable DimKey playerDim, NavDistance.@Nullable Pos player,
+			double speed) {
 		List<Component> parts = new ArrayList<>(2);
 		for (NavQueue q : queues.all()) {
 			List<NavTask> tasks = q.tasks();
@@ -266,13 +279,36 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 			if (state.equals(STATE_RUNNING)) {
 				NavDistance.Remaining rest = queueMemos.get(q.dim()).get(tasks);
 				double blocks = rest.blocks() + playerLeg(tasks.getFirst(), player);
-				parts.add(Component.translatable("teoe_map.nav.status.distance", name, tasks.size(),
-						distanceText(blocks, rest.minimum()), stateText));
+				Component eta = etaText(NavEta.seconds(blocks, speed), rest.minimum());
+				parts.add(eta == null
+						? Component.translatable("teoe_map.nav.status.distance", name, tasks.size(),
+								distanceText(blocks, rest.minimum()), stateText)
+						: Component.translatable("teoe_map.nav.status.distance_eta", name, tasks.size(),
+								distanceText(blocks, rest.minimum()), eta, stateText));
 			} else {
 				parts.add(Component.translatable("teoe_map.nav.status", name, tasks.size(), stateText));
 			}
 		}
 		return parts;
+	}
+
+	/** {@link #statusParts(NavQueues, DimKey, NavDistance.Pos, double)} senza velocità misurata (nessun tempo). */
+	List<Component> statusParts(NavQueues queues, @Nullable DimKey playerDim, NavDistance.@Nullable Pos player) {
+		return statusParts(queues, playerDim, player, Double.NaN);
+	}
+
+	/**
+	 * Il tempo stimato nella riga di stato (WP-82): il testo di {@link NavEta#format} dentro
+	 * {@code teoe_map.nav.eta.approx} ("~1 h 05 min") o, se la distanza è un minimo (trail follower), dentro
+	 * {@code teoe_map.nav.distance.min} ("≥ 1 h 05 min"); {@code null} senza stima ({@code seconds} {@code NaN}).
+	 */
+	static @Nullable Component etaText(double seconds, boolean minimum) {
+		NavEta.Text t = NavEta.format(seconds);
+		if (t == null) {
+			return null;
+		}
+		Component time = Component.translatable(t.key(), t.args().toArray());
+		return Component.translatable(minimum ? "teoe_map.nav.distance.min" : "teoe_map.nav.eta.approx", time);
 	}
 
 	/** La traduzione dello stato della coda di {@code dim} nella riga di stato ({@link #statusLine()}). */
