@@ -17,12 +17,25 @@ import java.util.UUID;
  * @param label     il testo del tooltip; {@code null} = nessuno (il tooltip dice "Pin")
  * @param source    il mod id della mod che l'ha messo con l'API; {@code null} se l'ha messo il giocatore
  * @param createdAt istante di creazione, in millisecondi epoch
+ * @param worldSize il lato massimo dell'icona nel mondo, in blocchi di {@code dim} (dalla 3.0.0, WP-86, vedi
+ *                  {@link PinApi}); {@link PinApi#UNLIMITED_SIZE} = grande uguale a ogni zoom
  */
 public record MapPin(UUID id, MapDimension dim, int x, int z, @Nullable String icon, @Nullable String label,
-		@Nullable String source, long createdAt) {
+		@Nullable String source, long createdAt, int worldSize) {
 	public MapPin {
 		Objects.requireNonNull(id, "id");
 		Objects.requireNonNull(dim, "dim");
+	}
+
+	/** Un pin con la grandezza senza limite ({@link PinApi#UNLIMITED_SIZE}). */
+	public MapPin(UUID id, MapDimension dim, int x, int z, @Nullable String icon, @Nullable String label,
+			@Nullable String source, long createdAt) {
+		this(id, dim, x, z, icon, label, source, createdAt, PinApi.UNLIMITED_SIZE);
+	}
+
+	/** {@code true} se il pin è grande uguale a ogni zoom ({@link PinApi#UNLIMITED_SIZE}). */
+	public boolean unlimitedSize() {
+		return worldSize == PinApi.UNLIMITED_SIZE;
 	}
 
 	/** {@code true} se l'ha messo il giocatore dalla mappa. */

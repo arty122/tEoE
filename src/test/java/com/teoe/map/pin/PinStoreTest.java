@@ -91,12 +91,15 @@ class PinStoreTest {
 				"Portale \"nord\" — àèì ✓");
 		Pin custom = new Pin(UUID.randomUUID(), new DimKey("mymod:moon"), Integer.MIN_VALUE, Integer.MAX_VALUE, 0,
 				null, null, null);
-		List<Pin> list = List.of(player, byMod, custom);
+		Pin local = new Pin(UUID.randomUUID(), DimKey.OVERWORLD, 0, 0, 0, null, null, null, 72);
+		List<Pin> list = List.of(player, byMod, custom, local);
 		String json = PinStore.toJson(list);
 		assertTrue(json.contains("\"version\": 1"), json);
 		assertEquals(1, json.split("\"source\"", -1).length - 1, "facoltativi scritti solo se non nulli: " + json);
 		assertEquals(1, json.split("\"icon\"", -1).length - 1, json);
 		assertEquals(1, json.split("\"label\"", -1).length - 1, json);
+		assertEquals(1, json.split("\"worldSize\"", -1).length - 1, "WP-86: solo se c'è un limite: " + json);
+		assertTrue(json.contains("\"worldSize\":72"), json);
 		assertEquals(list.size() + 6, json.split("\n", -1).length, "un pin per riga: " + json);
 		assertEquals(list, PinStore.fromJson(json));
 		assertEquals(List.of(), PinStore.fromJson(PinStore.toJson(List.of())));
@@ -123,11 +126,26 @@ class PinStoreTest {
 		List<Pin> parsed = PinStore.fromJson(json);
 		assertEquals(4, parsed.size(), parsed.toString());
 		assertEquals(new Pin(id, DimKey.OVERWORLD, 1, 2, 3, null, null, null), parsed.get(0), "doppione: la prima");
+		assertTrue(parsed.get(0).unlimitedSize(), "senza worldSize (i file di prima del WP-86): senza limite");
 		assertEquals(badSource, parsed.get(1).id());
 		assertNull(parsed.get(1).source(), "source non valido → giocatore");
 		assertEquals(badIcon, parsed.get(2).id());
 		assertNull(parsed.get(2).icon(), "icon non valida → bandierina");
 		assertEquals("x".repeat(Pin.MAX_LABEL_LENGTH), parsed.get(3).label(), "label tagliata");
+
+		// WP-86: worldSize non valido → senza limite, la voce resta.
+		String sizes = """
+				{"version": 1, "pins": [
+				  {"id": "%s", "dim": "minecraft:overworld", "x": 1, "z": 2, "worldSize": 300},
+				  {"id": "%s", "dim": "minecraft:overworld", "x": 1, "z": 2, "worldSize": 0},
+				  {"id": "%s", "dim": "minecraft:overworld", "x": 1, "z": 2, "worldSize": 2.5},
+				  {"id": "%s", "dim": "minecraft:overworld", "x": 1, "z": 2, "worldSize": "grande"},
+				  {"id": "%s", "dim": "minecraft:overworld", "x": 1, "z": 2, "worldSize": 1e12},
+				  {"id": "%s", "dim": "minecraft:overworld", "x": 1, "z": 2, "worldSize": null}
+				]}""".formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+				UUID.randomUUID(), UUID.randomUUID());
+		assertEquals(List.of(300, Pin.UNLIMITED_SIZE, Pin.UNLIMITED_SIZE, Pin.UNLIMITED_SIZE, Pin.UNLIMITED_SIZE,
+				Pin.UNLIMITED_SIZE), PinStore.fromJson(sizes).stream().map(Pin::worldSize).toList());
 
 		assertThrows(JsonParseException.class, () -> PinStore.fromJson("{\"version\": 2, \"pins\": []}"));
 		assertThrows(JsonParseException.class, () -> PinStore.fromJson("{\"pins\": []}"));

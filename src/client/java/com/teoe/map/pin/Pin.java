@@ -24,11 +24,16 @@ import java.util.regex.Pattern;
  *                  bandierina della mod
  * @param label     il testo facoltativo del tooltip (WP-80), al massimo {@link #MAX_LABEL_LENGTH} caratteri;
  *                  {@code null} = nessuno
+ * @param worldSize il lato massimo dell'icona nel mondo, in blocchi (WP-86, almeno 1): da lontano l'icona copre al
+ *                  più tanti blocchi e rimpicciolisce con la mappa ({@link PinDrawPlan#iconSize});
+ *                  {@link #UNLIMITED_SIZE} = sempre grande {@value PinDrawPlan#ICON_SIZE} px
  */
 public record Pin(UUID id, DimKey dim, int blockX, int blockZ, long createdAt, @Nullable String source,
-		@Nullable String icon, @Nullable String label) {
+		@Nullable String icon, @Nullable String label, int worldSize) {
 	/** Lunghezza massima della {@link #label}. */
 	public static final int MAX_LABEL_LENGTH = 64;
+	/** {@link #worldSize} senza limite: il pin ha la stessa grandezza a ogni zoom (il default, WP-86). */
+	public static final int UNLIMITED_SIZE = Integer.MAX_VALUE;
 	/** Un id di risorsa di Minecraft: {@code namespace:percorso}, minuscole, cifre e {@code _ - .} ({@code /} nel percorso). */
 	private static final Pattern ICON_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
 
@@ -44,9 +49,21 @@ public record Pin(UUID id, DimKey dim, int blockX, int blockZ, long createdAt, @
 		if (label != null && label.length() > MAX_LABEL_LENGTH) {
 			throw new IllegalArgumentException("Etichetta più lunga di " + MAX_LABEL_LENGTH + " caratteri");
 		}
+		if (worldSize < 1) {
+			throw new IllegalArgumentException("Grandezza nel mondo non valida: " + worldSize + " (almeno 1 blocco)");
+		}
 	}
 
-	/** Un pin del giocatore, con un id nuovo: {@code source}, {@code icon} e {@code label} nulli. */
+	/** Un pin con {@link #worldSize} = {@link #UNLIMITED_SIZE}. */
+	public Pin(UUID id, DimKey dim, int blockX, int blockZ, long createdAt, @Nullable String source,
+			@Nullable String icon, @Nullable String label) {
+		this(id, dim, blockX, blockZ, createdAt, source, icon, label, UNLIMITED_SIZE);
+	}
+
+	/**
+	 * Un pin del giocatore, con un id nuovo: {@code source}, {@code icon} e {@code label} nulli, grandezza senza limite
+	 * (WP-86).
+	 */
 	public static Pin ofPlayer(DimKey dim, int blockX, int blockZ, long createdAt) {
 		return new Pin(UUID.randomUUID(), dim, blockX, blockZ, createdAt, null, null, null);
 	}
@@ -66,6 +83,11 @@ public record Pin(UUID id, DimKey dim, int blockX, int blockZ, long createdAt, @
 			return null;
 		}
 		return s.length() > MAX_LABEL_LENGTH ? s.substring(0, MAX_LABEL_LENGTH) : s;
+	}
+
+	/** {@code true} se il pin ha la stessa grandezza a ogni zoom ({@link #UNLIMITED_SIZE}). */
+	public boolean unlimitedSize() {
+		return worldSize == UNLIMITED_SIZE;
 	}
 
 	/** Il chunk X del blocco segnato. */

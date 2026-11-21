@@ -34,10 +34,12 @@ import java.util.Set;
  * del livello; si chiedono solo le celle intorno allo schermo (e intorno al cursore per l'hit-test), quindi il costo
  * dipende dai pin tenuti vicini allo schermo, non dal totale.
  * <p>
- * <b>Grandezza</b> (WP-85): l'icona è grande {@link #ICON_SIZE} px dallo zoom {@link #FULL_SIZE_PPC} in su; sotto ha
- * una grandezza fissa nel mondo e rimpicciolisce con la mappa, come le celle ({@link #iconSize}); sotto mezzo pixel
- * il pin non si disegna né si colpisce. La distanza minima del
- * diradamento non cambia, quindi da lontano le icone piccole non si sovrappongono.
+ * <b>Grandezza</b> (WP-85, per pin dal WP-86): l'icona è grande al più {@link #ICON_SIZE} px e copre al più
+ * {@link Pin#worldSize()} blocchi del mondo: allontanando lo zoom, da dove i blocchi sono troppo piccoli rimpicciolisce
+ * con la mappa, come le celle ({@link #iconSize}); sotto mezzo pixel il pin non si disegna né si colpisce. Un pin con
+ * {@link Pin#UNLIMITED_SIZE} (il default) è sempre grande {@code ICON_SIZE}. Un pin che al livello del diradamento
+ * è sotto mezzo pixel non partecipa al diradamento, così non toglie un pin più grande vicino. La distanza minima del
+ * diradamento non dipende dalla grandezza.
  */
 final class PinDrawPlan {
 	/** Distanza minima tra due pin disegnati, in pixel della GUI. */
@@ -46,13 +48,8 @@ final class PinDrawPlan {
 	static final int MAX_LEVELS = 4;
 	static final int MIN_LEVEL = -16;
 	static final int MAX_LEVEL = 6;
-	/** Lato massimo dell'icona sullo schermo, in pixel della GUI: dallo zoom {@link #FULL_SIZE_PPC} in su. */
-	static final int ICON_SIZE = 18;
-	/**
-	 * Pixel per chunk da cui l'icona è grande {@link #ICON_SIZE} (lo zoom di default della mappa, WP-85); sotto,
-	 * l'icona copre sempre {@code ICON_SIZE / FULL_SIZE_PPC} chunk.
-	 */
-	static final double FULL_SIZE_PPC = 4;
+	/** Lato massimo dell'icona sullo schermo, in pixel della GUI. */
+	static final int ICON_SIZE = 12;
 	/**
 	 * Dove sta la punta dell'asta nella bandierina, come frazione del lato dal bordo sinistro (1 px su 12): una
 	 * bandierina grande {@code s} px va da {@code x - round(s / 12)} ({@link #iconLeft}). Dipende dal disegno della
@@ -100,18 +97,20 @@ final class PinDrawPlan {
 	}
 
 	/**
-	 * Il lato dell'icona in pixel della GUI allo zoom {@code pixelsPerChunk} (WP-85): {@link #ICON_SIZE} da
-	 * {@link #FULL_SIZE_PPC} in su, sotto in proporzione allo zoom (arrotondato): una grandezza fissa nel mondo, come le
-	 * celle. {@code 0} sotto mezzo pixel: il pin non si disegna né si colpisce.
+	 * Il lato in pixel della GUI allo zoom {@code pixelsPerChunk} dell'icona di un pin grande al più {@code worldSize}
+	 * blocchi nel mondo ({@link Pin#worldSize()}, WP-85 e WP-86): {@code worldSize} blocchi sullo schermo (arrotondato),
+	 * al più {@link #ICON_SIZE}; sempre {@code ICON_SIZE} con {@link Pin#UNLIMITED_SIZE}. {@code 0} sotto mezzo pixel:
+	 * il pin non si disegna né si colpisce.
 	 */
-	static int iconSize(double pixelsPerChunk) {
-		if (pixelsPerChunk >= FULL_SIZE_PPC) {
+	static int iconSize(double pixelsPerChunk, int worldSize) {
+		if (worldSize == Pin.UNLIMITED_SIZE) {
 			return ICON_SIZE;
 		}
 		if (!(pixelsPerChunk > 0)) {
 			return 0;
 		}
-		return (int) Math.round(ICON_SIZE * pixelsPerChunk / FULL_SIZE_PPC);
+		double px = worldSize * pixelsPerChunk / 16;
+		return px >= ICON_SIZE ? ICON_SIZE : (int) Math.round(px);
 	}
 
 	/** Il livello del diradamento per {@code pixelsPerChunk}: {@code floor(log2)}, entro {@link #MIN_LEVEL}..{@link #MAX_LEVEL}. */
@@ -168,11 +167,14 @@ final class PinDrawPlan {
 	/**
 	 * Il diradamento: dal pin più recente al più vecchio, tiene un pin se nessuno di quelli già tenuti è a meno di
 	 * {@link #MIN_SPACING} px alla scala di {@code 2^level} px per chunk. Griglia di celle grandi quanto la distanza
-	 * minima: basta guardare le 3 × 3 celle intorno.
+	 * minima: basta guardare le 3 × 3 celle intorno. Un pin sotto mezzo pixel a {@code 2^level} px per chunk
+	 * ({@link #iconSize} = 0, WP-86) si salta: non si vedrebbe in quasi tutto il livello e non deve togliere i pin
+	 * più grandi vicini (nella parte alta del livello, sotto il pixel, sparisce un po' prima).
 	 */
 	private PinIndex thin(PinIndex index, DimKey space, int level) {
 		int n = index.size();
-		double spacing = MIN_SPACING / Math.scalb(1.0, level); // in chunk della vista
+		double levelPpc = Math.scalb(1.0, level);
+		double spacing = MIN_SPACING / levelPpc; // in chunk della vista
 		double inv = 1 / spacing;
 		double spacing2 = spacing * spacing;
 		PinIndex.LongIntTable heads = new PinIndex.LongIntTable(n);
@@ -187,7 +189,7 @@ final class PinDrawPlan {
 				continue;
 			}
 			double s = scaleFor(space, p.dim());
-			if (Double.isNaN(s)) {
+			if (Double.isNaN(s) || iconSize(levelPpc * s, p.worldSize()) == 0) {
 				continue;
 			}
 			double vx = (p.blockX() + 0.5) / 16 * s;
@@ -251,7 +253,7 @@ final class PinDrawPlan {
 
 	/**
 	 * Il pin sotto il cursore {@code (x, y)}: tra i pin tenuti allo zoom della camera, quelli con l'icona (grande
-	 * {@link #iconSize}, con 1 px in più intorno, {@link #iconContains}) sotto il cursore; vince il più recente (disegnato sopra).
+	 * {@link #iconSize} per pin, con 1 px in più intorno, {@link #iconContains}) sotto il cursore; vince il più recente (disegnato sopra).
 	 * {@code null} se non c'è.
 	 */
 	@Nullable Pin hitTest(PinIndex index, MapView view, Camera cam, double x, double y) {
@@ -294,9 +296,8 @@ final class PinDrawPlan {
 	/** I pin tenuti con la punta nel rettangolo dello schermo {@code [x0, x1] × [y0, y1]}, in ordine di disegno. */
 	private List<Placed> placedIn(PinIndex index, MapView view, Camera cam, double x0, double y0, double x1,
 			double y1) {
-		int size = iconSize(cam.pixelsPerChunk());
-		if (index.size() == 0 || size == 0) {
-			return List.of(); // da lontano i pin sono più piccoli di mezzo pixel: niente da disegnare né da colpire
+		if (index.size() == 0) {
+			return List.of();
 		}
 		Level lv = level(index, view, levelFor(cam.pixelsPerChunk()));
 		PinIndex kept = lv.kept();
@@ -328,7 +329,8 @@ final class PinDrawPlan {
 			double s = scaleFor(space, p.dim());
 			double sx = cam.chunkToScreenX((p.blockX() + 0.5) / 16 * s);
 			double sy = cam.chunkToScreenZ((p.blockZ() + 0.5) / 16 * s);
-			if (sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) {
+			int size = iconSize(cam.pixelsPerChunk() * s, p.worldSize()); // 0: né disegno né hit-test
+			if (size > 0 && sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) {
 				out.add(new Placed(p, sx, sy, !p.dim().equals(space), size));
 			}
 		}

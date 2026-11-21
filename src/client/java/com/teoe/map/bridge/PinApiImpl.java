@@ -119,9 +119,9 @@ final class PinApiImpl implements PinApi {
 	// ------------------------------------------------------------------ modifiche
 
 	@Override
-	public MapPin add(MapDimension dim, int x, int z, @Nullable String icon, @Nullable String label) {
+	public MapPin add(MapDimension dim, int x, int z, @Nullable String icon, @Nullable String label, int worldSize) {
 		PinStore store = runtime.requirePins();
-		Pin p = newPin(new PinRequest(dim, x, z, icon, label));
+		Pin p = newPin(new PinRequest(dim, x, z, icon, label, worldSize));
 		requireRoom(store, 1);
 		store.add(p);
 		return Conversions.toApi(p);
@@ -142,6 +142,17 @@ final class PinApiImpl implements PinApi {
 
 	@Override
 	public MapPin update(UUID id, int x, int z, @Nullable String icon, @Nullable String label) {
+		return replace(id, x, z, icon, label, null);
+	}
+
+	@Override
+	public MapPin update(UUID id, int x, int z, @Nullable String icon, @Nullable String label, int worldSize) {
+		return replace(id, x, z, icon, label, worldSize);
+	}
+
+	/** Il pin {@code id} con i valori nuovi; {@code worldSize} nullo: quella del pin di prima. */
+	private MapPin replace(UUID id, int x, int z, @Nullable String icon, @Nullable String label,
+			@Nullable Integer worldSize) {
 		Objects.requireNonNull(id, "id");
 		PinStore store = runtime.requirePins();
 		Pin old = store.get(id);
@@ -150,7 +161,9 @@ final class PinApiImpl implements PinApi {
 		}
 		requireOwn(old);
 		requireCoordinates(x, z);
-		Pin p = new Pin(old.id(), old.dim(), x, z, old.createdAt(), old.source(), icon(icon), Pin.sanitizeLabel(label));
+		int size = worldSize == null ? old.worldSize() : worldSize(worldSize);
+		Pin p = new Pin(old.id(), old.dim(), x, z, old.createdAt(), old.source(), icon(icon), Pin.sanitizeLabel(label),
+				size);
 		store.add(p); // stesso id: lo sostituisce al suo posto
 		return Conversions.toApi(p);
 	}
@@ -202,7 +215,7 @@ final class PinApiImpl implements PinApi {
 	private Pin newPin(PinRequest r) {
 		requireCoordinates(r.x(), r.z());
 		return new Pin(UUID.randomUUID(), Conversions.toInternal(r.dim()), r.x(), r.z(), runtime.host.currentTimeMillis(),
-				modId, icon(r.icon()), Pin.sanitizeLabel(r.label()));
+				modId, icon(r.icon()), Pin.sanitizeLabel(r.label()), worldSize(r.worldSize()));
 	}
 
 	private void requireRoom(PinStore store, int added) {
@@ -226,6 +239,15 @@ final class PinApiImpl implements PinApi {
 			throw new IllegalArgumentException("Coordinate fuori dal mondo: " + x + " " + z + " (al massimo ±"
 					+ MAX_COORDINATE + ")");
 		}
+	}
+
+	/** La grandezza nel mondo se è valida (almeno 1 blocco). */
+	private static int worldSize(int worldSize) {
+		if (worldSize < 1) {
+			throw new IllegalArgumentException("Grandezza nel mondo non valida: " + worldSize + " (almeno 1 blocco, "
+					+ "PinApi.UNLIMITED_SIZE = senza limite)");
+		}
+		return worldSize;
 	}
 
 	/** L'id dell'icona se è valido ({@code namespace:percorso}); {@code null} resta {@code null}. */

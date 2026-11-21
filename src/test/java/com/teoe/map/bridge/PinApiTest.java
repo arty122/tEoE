@@ -230,6 +230,34 @@ class PinApiTest {
 		assertNull(mine.update(a.id(), 30, 40, null, "   ").label(), "etichetta vuota → nessuna");
 	}
 
+	/** WP-86: la grandezza nel mondo: senza limite di default, una per pin, tenuta da update senza grandezza. */
+	@Test
+	void eachPinHasAWorldSize() {
+		MapPin unlimited = mine.add(MapDimension.OVERWORLD, 1, 2, ICON, null);
+		assertEquals(PinApi.UNLIMITED_SIZE, unlimited.worldSize());
+		assertTrue(unlimited.unlimitedSize());
+		MapPin local = mine.add(MapDimension.OVERWORLD, 3, 4, ICON, null, 64);
+		assertEquals(64, local.worldSize());
+		assertEquals(64, mine.get(local.id()).orElseThrow().worldSize());
+		assertEquals(64, mine.update(local.id(), 5, 6, null, "x").worldSize(), "update senza grandezza la tiene");
+		assertEquals(PinApi.UNLIMITED_SIZE, mine.update(local.id(), 5, 6, null, "x", PinApi.UNLIMITED_SIZE)
+				.worldSize());
+		assertEquals(1, mine.update(local.id(), 5, 6, null, "x", 1).worldSize());
+		for (int bad : new int[] {0, -1, Integer.MIN_VALUE}) {
+			assertThrows(IllegalArgumentException.class, () -> mine.add(MapDimension.OVERWORLD, 0, 0, null, null, bad));
+			assertThrows(IllegalArgumentException.class, () -> mine.update(local.id(), 0, 0, null, null, bad));
+		}
+		assertEquals(1, mine.get(local.id()).orElseThrow().worldSize(), "update rifiutato: nulla cambia");
+		List<MapPin> added = mine.addAll(List.of(new PinRequest(MapDimension.NETHER, 0, 0, null, null),
+				new PinRequest(MapDimension.NETHER, 1, 1, null, null, 500)));
+		assertEquals(List.of(PinApi.UNLIMITED_SIZE, 500), added.stream().map(MapPin::worldSize).toList());
+		int before = mine.own().size();
+		assertThrows(IllegalArgumentException.class, () -> mine.addAll(List.of(
+				new PinRequest(MapDimension.NETHER, 0, 0, null, null),
+				new PinRequest(MapDimension.NETHER, 0, 0, null, null, 0))));
+		assertEquals(before, mine.own().size(), "tutto o niente");
+	}
+
 	@Test
 	void labelsAreTrimmedAndCut() {
 		assertEquals(Pin.MAX_LABEL_LENGTH, PinApi.MAX_LABEL_LENGTH);

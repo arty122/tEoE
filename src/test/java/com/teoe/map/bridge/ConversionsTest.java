@@ -1,8 +1,10 @@
 package com.teoe.map.bridge;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.teoe.map.api.BlockPos2;
 import com.teoe.map.api.ChunkArea;
@@ -12,6 +14,7 @@ import com.teoe.map.api.MapCheckpoint;
 import com.teoe.map.api.MapDimension;
 import com.teoe.map.api.MapPin;
 import com.teoe.map.api.NavAction;
+import com.teoe.map.api.PinApi;
 import com.teoe.map.api.ResumeResult;
 import com.teoe.map.checkpoint.Checkpoint;
 import com.teoe.map.core.BlockXZ;
@@ -112,5 +115,15 @@ class ConversionsTest {
 		assertEquals(List.of(api, p), Conversions.toApiPins(List.of(mod, player)));
 		assertThrows(IllegalArgumentException.class, () -> Conversions.toInternal(new MapPin(id, MapDimension.END, 0,
 				0, "Non Valido", null, null, 0)));
+		// WP-86: la grandezza nel mondo passa nei due versi; "senza limite" ha lo stesso valore dalle due parti.
+		assertEquals(Pin.UNLIMITED_SIZE, PinApi.UNLIMITED_SIZE);
+		assertTrue(p.unlimitedSize());
+		Pin sized = new Pin(id, DimKey.OVERWORLD, 1, 2, 3, "mymod", null, null, 256);
+		MapPin s = Conversions.toApi(sized);
+		assertEquals(256, s.worldSize());
+		assertFalse(s.unlimitedSize());
+		assertEquals(sized, Conversions.toInternal(s));
+		assertThrows(IllegalArgumentException.class, () -> Conversions.toInternal(new MapPin(id, MapDimension.END, 0,
+				0, null, null, null, 0, 0)));
 	}
 }
