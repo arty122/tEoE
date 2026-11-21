@@ -45,9 +45,12 @@ class NavLayerBenchTest {
 	static final double GUI_SCALE = 2;
 	static final int WARMUP = 60;
 	static final int FRAMES = 300;
-	/** Pixel per chunk delle camere: vicino, medio, lontano; il massimo zoom-out è {@link Camera#minPixelsPerChunk()}. */
-	static final double[] ZOOMS = {8, 0.25, 1 / 32.0, 0};
-	static final String[] ZOOM_NAMES = {"vicino", "medio", "lontano", "max zoom-out"};
+	/**
+	 * Pixel per chunk delle camere: vicino, il più lontano ancora a L0 della piramide (con la GUI ×2: 0,6 px fisici per
+	 * chunk), medio (L1), lontano; il massimo zoom-out è {@link Camera#minPixelsPerChunk()}.
+	 */
+	static final double[] ZOOMS = {8, 0.3, 0.25, 1 / 32.0, 0};
+	static final String[] ZOOM_NAMES = {"vicino", "L0 lontano", "medio", "lontano", "max zoom-out"};
 
 	static final MapView NETHER = new MapView("nether", Component.literal("N"), DimKey.NETHER, List.of());
 	static final MapView OVERLAY = new MapView("overlay", Component.literal("O"), DimKey.OVERWORLD, List.of());

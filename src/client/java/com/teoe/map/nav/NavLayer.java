@@ -54,15 +54,13 @@ import java.util.Set;
  * <p>
  * <b>Molti goal</b> (scansioni dei WP-18/19, WP-77): cosa disegnare lo calcola {@link NavDrawPlan} (Java puro) dalla
  * geometria in cache ({@link NavGeometryCache}: posizioni dei goal nello spazio della vista calcolate una volta per
- * azione, livelli di dettaglio a potenze di 2 dello zoom). Dentro un'azione un goal a meno di {@link #MIN_SPACING} px
- * dall'ultimo tenuto si salta (né marker né vertice della linea; il goal corrente, il primo e l'ultimo si tengono
- * sempre); azioni e blocchi di goal fuori dallo schermo non si guardano; dei tratti si disegna solo la parte dentro lo
- * schermo, un quad per tratto. Un'azione con più di {@link NavDrawPlan#COMPACT_MARKERS} goal tenuti sullo schermo si
- * disegna <i>compatta</i>: una linea opaca del suo colore con il goal corrente e l'ultimo goal. Questo layer disegna e
- * basta.
+ * azione, livelli di dettaglio a potenze di 2 dello zoom). A L0 della piramide si disegnano tutti i goal; più lontano,
+ * dentro un'azione un goal a meno di {@link #MIN_SPACING} px dall'ultimo tenuto si salta (né marker né vertice della
+ * linea; il goal corrente, il primo e l'ultimo si tengono sempre); azioni e blocchi di goal fuori dallo schermo non si
+ * guardano; dei tratti si disegna solo la parte dentro lo schermo, un quad per tratto. Questo layer disegna e basta.
  * <p>
  * <b>Hit-test</b> ({@link MarkerHitTester}): il goal tenuto più vicino al cursore entro {@link #HIT_RADIUS} px (a
- * pari distanza quello disegnato più in alto; anche i goal tenuti non disegnati di un'azione compatta), restituito come
+ * pari distanza quello disegnato più in alto), restituito come
  * {@link Checkpoint} <i>sintetico</i>
  * ({@link #checkpointOf}): id del goal ({@link NavQueue#goalId}), nome "Spirale 3/12" ({@link #actionLine}), colore
  * dell'azione.
@@ -81,8 +79,11 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	public static final String ID = "teoe_map:nav";
 	/** Raggio dell'hit-test e del tooltip, in pixel della GUI (come i checkpoint). */
 	public static final double HIT_RADIUS = 6;
-	/** Distanza minima sullo schermo, in pixel della GUI, tra due goal disegnati della stessa azione. */
-	public static final double MIN_SPACING = 4;
+	/**
+	 * Distanza minima sullo schermo, in pixel della GUI, tra due goal disegnati della stessa azione, solo oltre L0 della
+	 * piramide (a L0 si disegnano tutti i goal); 4 px a ogni zoom fino al WP-77.
+	 */
+	public static final double MIN_SPACING = 8;
 	/**
 	 * I modelli di {@code teoe_map.nav.goto.label} nelle lingue della mod. L'etichetta di un {@code GOTO} si salva
 	 * già tradotta in {@code nav-queue.json} e può venire da un'altra lingua o da una sessione precedente: non basta
@@ -407,10 +408,9 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 
 	/**
 	 * I goal tenuti, coda per coda (nell'ordine di {@link NavQueues#DIMS}) e in ordine di coda, anche quelli fuori
-	 * schermo e quelli non disegnati di un'azione compatta: per ogni azione delle code di {@code dims} il goal corrente e
-	 * i goal tenuti dopo di lui al livello di dettaglio dello zoom ({@link NavGeometryCache}: almeno
-	 * {@link #MIN_SPACING} px dall'ultimo tenuto, l'ultimo goal sempre). Sono i goal che l'hit-test può trovare. Per i
-	 * test.
+	 * schermo: per ogni azione delle code di {@code dims} il goal corrente e i goal tenuti dopo di lui al livello di
+	 * dettaglio dello zoom ({@link NavGeometryCache}: tutti a L0 della piramide, se no almeno {@link #MIN_SPACING} px
+	 * dall'ultimo tenuto, l'ultimo goal sempre). Sono i goal che l'hit-test può trovare. Per i test.
 	 */
 	static List<Marker> place(NavQueues queues, Set<DimKey> dims, MapView view, Camera cam) {
 		return NavDrawPlan.kept(queues, dims, view, cam, new NavGeometryCache());

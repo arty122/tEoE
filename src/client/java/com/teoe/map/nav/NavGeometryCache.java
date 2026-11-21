@@ -1,6 +1,7 @@
 package com.teoe.map.nav;
 
 import com.teoe.map.core.BlockXZ;
+import com.teoe.map.view.Camera;
 import com.teoe.map.view.MapView;
 
 import org.jetbrains.annotations.Nullable;
@@ -26,13 +27,15 @@ import java.util.Map;
  * ({@link Level}): i goal tenuti, i tratti della linea tra i goal tenuti (allineati uniti, doppioni tolti) e i riquadri
  * di blocchi di {@link #BLOCK} goal tenuti e di {@link #BLOCK} tratti consecutivi.
  * <p>
- * <b>Livelli</b> ({@link #levelFor}): uno per potenza di 2 dei pixel per chunk, il livello {@code L} vale per gli zoom
- * con {@code 2^(L-1) < pixel per chunk ≤ 2^L}. Al livello {@code L} si tiene un goal se dista almeno
+ * <b>Livelli</b> ({@link #levelFor(Camera)}): al livello L0 della piramide dei tile ({@link Camera#level()}) uno solo,
+ * {@link #ALL}, con <b>tutti</b> i goal; più lontano uno per potenza di 2 dei pixel per chunk, il livello {@code L} vale
+ * per gli zoom con {@code 2^(L-1) < pixel per chunk ≤ 2^L}. Al livello {@code L} si tiene un goal se dista almeno
  * {@link NavLayer#MIN_SPACING} px dall'ultimo tenuto della stessa azione a {@code 2^L} pixel per chunk (la regola di
- * prima del WP-77, che però cambiava a ogni frame dello zoom): allo zoom attuale i goal tenuti distano quindi da 2 a 4
- * px. Il primo e l'ultimo goal sono sempre tenuti. I goal tenuti si contano dal primo goal dell'azione, non dal goal
- * corrente: così non cambiano quando l'azione avanza (il goal corrente si aggiunge al frame, {@link NavDrawPlan}).
- * Ogni geometria tiene al massimo {@link #MAX_LEVELS} livelli, gli ultimi usati.
+ * prima del WP-77, che però cambiava a ogni frame dello zoom e valeva anche a L0): allo zoom attuale i goal tenuti
+ * distano quindi da metà a tutto {@code MIN_SPACING}. Il primo e l'ultimo goal sono sempre tenuti. I goal tenuti si
+ * contano dal primo goal dell'azione, non dal goal corrente: così non cambiano quando l'azione avanza (il goal corrente
+ * si aggiunge al frame, {@link NavDrawPlan}). Ogni geometria tiene al massimo {@link #MAX_LEVELS} livelli, gli ultimi
+ * usati.
  * <p>
  * <b>Pulizia:</b> {@link #sweep} toglie le geometrie non usate da {@link #STALE_SWEEPS} passate (azioni finite,
  * annullate o tolte dalla coda).
@@ -45,6 +48,11 @@ final class NavGeometryCache {
 	/** Il livello più basso (zoom più lontano) e il più alto: oltre si usa il limite. */
 	static final int MIN_LEVEL = -16;
 	static final int MAX_LEVEL = 6;
+	/**
+	 * Il livello con tutti i goal, per lo zoom a L0 della piramide: non dipende dallo zoom (tratti uniti e doppioni
+	 * guardati alla scala di {@link #MAX_LEVEL}, cioè solo quelli che coincidono davvero).
+	 */
+	static final int ALL = MAX_LEVEL + 1;
 	/** Distanza massima, in pixel del livello, di un goal dalla retta di un tratto perché il tratto lo comprenda. */
 	static final double COLLINEAR_TOLERANCE = 0.25;
 	/** Ogni quante chiamate di {@link #sweep} si puliscono le geometrie. */
@@ -105,6 +113,14 @@ final class NavGeometryCache {
 				it.remove();
 			}
 		}
+	}
+
+	/**
+	 * Il livello di dettaglio per lo zoom di {@code cam}: {@link #ALL} (tutti i goal) a L0 della piramide dei tile, se no
+	 * {@link #levelFor(double)}.
+	 */
+	static int levelFor(Camera cam) {
+		return cam.level() == 0 ? ALL : levelFor(cam.pixelsPerChunk());
 	}
 
 	/** Il livello di dettaglio per {@code pixelsPerChunk}: il più piccolo {@code L} con {@code 2^L ≥ pixelsPerChunk}. */
@@ -199,7 +215,9 @@ final class NavGeometryCache {
 					oldest = i;
 					break;
 				}
-				if (nearest == null || Math.abs(l.level - level) < Math.abs(nearest.level - level)) {
+				// al posto di un livello diradato non si usa quello con tutti i goal (troppi da lontano)
+				boolean candidate = l.level != ALL || level == ALL;
+				if (candidate && (nearest == null || Math.abs(l.level - level) < Math.abs(nearest.level - level))) {
 					nearest = l;
 				}
 				if (l.lastUsed < levels[oldest].lastUsed) {
@@ -220,7 +238,7 @@ final class NavGeometryCache {
 
 	/**
 	 * Un livello di dettaglio di una geometria: i goal tenuti ({@link #kept}, indici crescenti, il primo e l'ultimo
-	 * goal sempre), i tratti della linea tra goal tenuti consecutivi e i riquadri dei blocchi.
+	 * goal sempre; tutti a {@link #ALL}), i tratti della linea tra goal tenuti consecutivi e i riquadri dei blocchi.
 	 * <p>
 	 * <b>Tratti</b> ({@link #segA}, {@link #segB}: indici dei goal agli estremi, crescenti): un tratto unisce goal tenuti
 	 * consecutivi; più tratti allineati (ogni goal entro {@link #COLLINEAR_TOLERANCE} px del livello dalla retta del primo,
@@ -231,8 +249,10 @@ final class NavGeometryCache {
 	 */
 	static final class Level {
 		final int level;
-		/** Pixel per chunk del livello, {@code 2^level}. */
+		/** Pixel per chunk del livello, {@code 2^level} ({@code 2^MAX_LEVEL} per {@link #ALL}). */
 		final double scale;
+		/** Distanza minima, in pixel del livello, tra due goal tenuti: {@link NavLayer#MIN_SPACING}, 0 per {@link #ALL}. */
+		final double spacing;
 		final int[] kept;
 		final int keptCount;
 		final int[] segA;
@@ -246,16 +266,17 @@ final class NavGeometryCache {
 
 		Level(Geometry g, int level) {
 			this.level = level;
-			this.scale = Math.scalb(1.0, level);
+			this.scale = Math.scalb(1.0, Math.min(level, MAX_LEVEL));
+			this.spacing = level == ALL ? 0 : NavLayer.MIN_SPACING;
 			int n = g.size();
 			double[] x = g.x;
 			double[] z = g.z;
 
-			// goal tenuti: almeno MIN_SPACING px dall'ultimo tenuto a 2^level px per chunk; primo e ultimo sempre
+			// goal tenuti: almeno spacing px dall'ultimo tenuto a 2^level px per chunk (tutti con 0); primo e ultimo sempre
 			int[] k = new int[n];
 			int kc = 0;
 			k[kc++] = 0;
-			double min2 = NavLayer.MIN_SPACING * NavLayer.MIN_SPACING;
+			double min2 = spacing * spacing;
 			int last = 0;
 			for (int i = 1; i < n; i++) {
 				double dx = (x[i] - x[last]) * scale;

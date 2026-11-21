@@ -37,7 +37,10 @@ class NavDrawPlanTest {
 	private static final Set<DimKey> NETHER_ONLY = Set.of(DimKey.NETHER);
 	private static final Set<DimKey> BOTH = Set.of(DimKey.OVERWORLD, DimKey.NETHER);
 
-	/** 200×200 px, {@code ppc} px per chunk, centro (0, 0): il chunk c sta in 100 + ppc·c. */
+	/**
+	 * 200×200 px con la GUI ×1, {@code ppc} px per chunk, centro (0, 0): il chunk c sta in 100 + ppc·c. Sopra 0,5 px per
+	 * chunk la camera è a L0 della piramide (tutti i goal), da 0,5 in giù oltre (goal diradati).
+	 */
 	private static Camera camera(double ppc) {
 		Camera cam = new Camera();
 		cam.setViewport(200, 200, 1);
@@ -113,13 +116,20 @@ class NavDrawPlanTest {
 		assertEquals(-8, NavGeometryCache.levelFor(1 / 300.0));
 		assertEquals(NavGeometryCache.MAX_LEVEL, NavGeometryCache.levelFor(1e6));
 		assertEquals(NavGeometryCache.MIN_LEVEL, NavGeometryCache.levelFor(1e-12));
+		// A L0 della piramide il livello con tutti i goal, oltre quello dello zoom.
+		assertEquals(NavGeometryCache.ALL, NavGeometryCache.levelFor(camera(32)));
+		assertEquals(NavGeometryCache.ALL, NavGeometryCache.levelFor(camera(0.51)));
+		assertEquals(-1, NavGeometryCache.levelFor(camera(0.5)));
 	}
 
 	@Test
-	void keptGoalsAreTheOldOnesAtAZoomInsideTheLevelPlusTheLast() {
+	void keptGoalsAreAllAtL0AndTheOldRuleFurtherPlusTheLast() {
 		List<BlockXZ> goals = trail(3000, 40, 7);
 		NavQueues q = queues(task(NavTask.Kind.TRAIL_SCAN, DimKey.OVERWORLD, goals));
-		for (double ppc : new double[] {4, 1, 0.25, 1 / 32.0}) { // potenze di 2: proprio la soglia di un livello
+		for (double ppc : new double[] {32, 4, 1, 0.6}) { // L0: tutti
+			assertEquals(goals.size(), NavLayer.place(q, OW_ONLY, OVERWORLD, camera(ppc)).size(), "ppc " + ppc);
+		}
+		for (double ppc : new double[] {0.5, 0.25, 1 / 32.0}) { // potenze di 2: proprio la soglia di un livello
 			Camera cam = camera(ppc);
 			List<Integer> expected = new ArrayList<>(legacyKept(goals, cam));
 			if (expected.getLast() != goals.size() - 1) {
@@ -128,29 +138,31 @@ class NavDrawPlanTest {
 			List<Integer> got = NavLayer.place(q, OW_ONLY, OVERWORLD, cam).stream().map(m -> m.ref().index()).toList();
 			assertEquals(expected, got, "ppc " + ppc);
 		}
-		// Dentro il livello (3 px per chunk usa il livello di 4): stessi goal tenuti, la scelta non cambia con lo zoom.
-		assertEquals(NavLayer.place(q, OW_ONLY, OVERWORLD, camera(4)).stream().map(m -> m.ref().index()).toList(),
-				NavLayer.place(q, OW_ONLY, OVERWORLD, camera(2.5)).stream().map(m -> m.ref().index()).toList());
+		// Dentro il livello (0,3 px per chunk usa il livello di 0,5): stessi goal tenuti, la scelta non cambia con lo zoom.
+		assertEquals(NavLayer.place(q, OW_ONLY, OVERWORLD, camera(0.5)).stream().map(m -> m.ref().index()).toList(),
+				NavLayer.place(q, OW_ONLY, OVERWORLD, camera(0.3)).stream().map(m -> m.ref().index()).toList());
 	}
 
 	@Test
 	void currentFirstLastAndFinishAreAlwaysKept() {
 		List<BlockXZ> dense = new ArrayList<>();
 		for (int i = 0; i < 200; i++) {
-			dense.add(new BlockXZ(i, 0)); // 1/16 di chunk l'uno dall'altro: 0,25 px a 4 px per chunk
+			dense.add(new BlockXZ(i * 4, 0)); // 1/4 di chunk l'uno dall'altro: 0,125 px a 0,5 px per chunk
 		}
 		NavTask scan = task(NavTask.Kind.AREA_SCAN, DimKey.OVERWORLD, dense);
-		NavTask finish = task(NavTask.Kind.FINISH, DimKey.OVERWORLD, List.of(new BlockXZ(201, 0)));
+		NavTask finish = task(NavTask.Kind.FINISH, DimKey.OVERWORLD, List.of(new BlockXZ(797, 0)));
 		NavQueues q = queues(scan, finish);
 		q.get(DimKey.OVERWORLD).advance(); // goal corrente 1, che il livello non tiene
-		Camera cam = camera(4);
+		// A L0 tutti: 199 goal rimasti più il "Finisci qui".
+		assertEquals(200, NavLayer.place(q, OW_ONLY, OVERWORLD, camera(4)).size());
+		Camera cam = camera(0.5);
 		List<NavLayer.Marker> kept = NavLayer.place(q, OW_ONLY, OVERWORLD, cam);
 		assertEquals(1, kept.getFirst().ref().index(), "il goal corrente");
 		assertTrue(kept.getFirst().isHeadGoal());
 		assertTrue(kept.stream().anyMatch(m -> m.ref().index() == 199 && m.number() == 1), "l'ultimo goal");
-		// Il goal tenuto dopo il corrente dista almeno 4 px da lui.
+		// Il goal tenuto dopo il corrente dista almeno MIN_SPACING px da lui.
 		assertTrue(kept.get(1).x() - kept.get(0).x() >= NavLayer.MIN_SPACING, "" + kept.get(1));
-		// Il "Finisci qui" a 0,06 px dall'ultimo goal dell'altra azione resta.
+		// Il "Finisci qui" a 0,03 px dall'ultimo goal dell'altra azione resta.
 		assertTrue(kept.getLast().isFinish());
 
 		NavDrawPlan plan = compute(q, OW_ONLY, OVERWORLD, cam, new NavGeometryCache());
@@ -204,10 +216,10 @@ class NavDrawPlanTest {
 	}
 
 	@Test
-	void aBigTaskOnScreenIsCompactWithItsFirstAndLastGoal() {
-		// Griglia quadrata di più di COMPACT_MARKERS goal a 2 chunk (8 px a 4 px per chunk), percorsa a serpentina:
-		// righe dritte di `side` goal, tutte nello schermo di 400 × 400 px.
-		int side = (int) Math.ceil(Math.sqrt(NavDrawPlan.COMPACT_MARKERS + 1));
+	void aBigTaskOnScreenAtL0HasAllItsGoalsAsMarkers() {
+		// Griglia di 40 × 40 goal a 2 chunk (8 px a 4 px per chunk), percorsa a serpentina: righe dritte di 40 goal,
+		// tutte nello schermo di 400 × 400 px.
+		int side = 40;
 		List<BlockXZ> rows = new ArrayList<>();
 		for (int r = 0; r < side; r++) {
 			for (int c = 0; c < side; c++) {
@@ -221,54 +233,33 @@ class NavDrawPlanTest {
 		Camera cam = camera(4);
 		cam.setViewport(400, 400, 1);
 		cam.centerOn(0, 0);
-		assertTrue(NavLayer.place(q, OW_ONLY, OVERWORLD, cam).size() > NavDrawPlan.COMPACT_MARKERS);
 
 		NavGeometryCache cache = new NavGeometryCache();
 		NavDrawPlan plan = compute(q, OW_ONLY, OVERWORLD, cam, cache);
-		assertEquals(List.of(q.get(DimKey.OVERWORLD).tasks().getFirst()), plan.compactTasks());
-		// Marker: goal corrente (grande), ultimo goal della scansione, il goal dell'azione dopo.
+		// Ogni goal è un marker (la testa il goal corrente grande), più il goal dell'azione dopo.
 		List<NavLayer.Marker> m = plan.markers();
-		assertEquals(3, m.size());
+		assertEquals(rows.size() + 1, m.size());
 		assertTrue(m.get(0).isHeadGoal());
 		assertEquals(0, m.get(0).ref().index());
-		assertEquals(rows.size() - 1, m.get(1).ref().index());
-		assertEquals(2, m.get(2).number());
-		// Linea opaca della scansione, semitrasparente quella dell'azione dopo; righe unite: un tratto per riga.
-		int opaque = 0;
+		assertEquals(rows.size() - 1, m.get(rows.size() - 1).ref().index());
+		assertEquals(2, m.getLast().number());
+		// Linea tutta semitrasparente; righe unite: un tratto per riga e uno per ogni cambio di riga, più quello verso
+		// l'azione dopo.
 		for (int i = 0; i < plan.segmentCount(); i++) {
-			if (plan.segmentColor(i) >>> 24 == 0xFF) {
-				opaque++;
-			} else {
-				assertEquals(NavDrawPlan.LINE_ALPHA, plan.segmentColor(i) >>> 24);
-			}
+			assertEquals(NavDrawPlan.LINE_ALPHA, plan.segmentColor(i) >>> 24);
 		}
-		assertTrue(opaque > 0 && opaque < rows.size(), "" + opaque);
-		assertEquals(1, plan.segmentCount() - opaque, "il tratto verso l'azione dopo");
+		assertEquals(2 * side - 1 + 1, plan.segmentCount());
 
-		// Tooltip anche in compatta: un goal tenuto non disegnato (la fine della seconda riga).
-		NavLayer.Marker hidden = NavDrawPlan.kept(q, OW_ONLY, OVERWORLD, cam, cache).get(3);
-		NavLayer.Marker hit = NavDrawPlan.hitTest(q, OW_ONLY, OVERWORLD, cam, hidden.x() + 1, hidden.y(), cache);
+		// Tooltip su un goal in mezzo a una riga.
+		NavLayer.Marker goal = NavDrawPlan.kept(q, OW_ONLY, OVERWORLD, cam, cache).get(3);
+		NavLayer.Marker hit = NavDrawPlan.hitTest(q, OW_ONLY, OVERWORLD, cam, goal.x() + 1, goal.y(), cache);
 		assertNotNull(hit);
-		assertEquals(hidden.ref(), hit.ref());
+		assertEquals(goal.ref(), hit.ref());
 		assertNull(NavDrawPlan.hitTest(q, OW_ONLY, OVERWORLD, cam, 5, 5, cache));
 
-		// Avvicinando tornano i quadratini.
-		Camera near = camera(32);
-		plan = compute(q, OW_ONLY, OVERWORLD, near, cache);
-		assertTrue(plan.compactTasks().isEmpty());
-		assertTrue(plan.markers().size() > 2);
-	}
-
-	@Test
-	void theFollowerAndFinishAreNeverCompact() {
-		List<BlockXZ> goals = new ArrayList<>();
-		for (int i = 0; i < 400; i++) {
-			goals.add(new BlockXZ((i % 20) * 32 - 320, (i / 20) * 32 - 320));
-		}
-		NavQueues q = queues(task(NavTask.Kind.FINISH, DimKey.OVERWORLD, goals));
-		NavDrawPlan plan = compute(q, OW_ONLY, OVERWORLD, camera(4), new NavGeometryCache());
-		assertTrue(plan.compactTasks().isEmpty());
-		assertEquals(400, plan.markers().size());
+		// Oltre L0 i goal si diradano: a 0,5 px per chunk (1 px tra due goal) uno ogni 8 px.
+		plan = compute(q, OW_ONLY, OVERWORLD, camera(0.5), cache);
+		assertTrue(plan.markers().size() < rows.size() / 5, "" + plan.markers().size());
 	}
 
 	@Test
@@ -335,14 +326,25 @@ class NavDrawPlanTest {
 		NavQueues q = queues(tasks);
 		NavGeometryCache cache = new NavGeometryCache();
 		NavDrawPlan plan = new NavDrawPlan();
-		plan.compute(q, OW_ONLY, OVERWORLD, camera(1), null, Double.NaN, Double.NaN, cache);
+		plan.compute(q, OW_ONLY, OVERWORLD, camera(0.5), null, Double.NaN, Double.NaN, cache);
 		List<NavGeometryCache.Geometry> g = q.get(DimKey.OVERWORLD).tasks().stream()
 				.map(t -> cache.get(t, OVERWORLD)).toList();
 		assertEquals(List.of(1, 1, 1), g.stream().map(x -> x.levelBuilds).toList(), "nessun livello pronto: tutti");
-		plan.compute(q, OW_ONLY, OVERWORLD, camera(0.5), null, Double.NaN, Double.NaN, cache);
+		plan.compute(q, OW_ONLY, OVERWORLD, camera(0.25), null, Double.NaN, Double.NaN, cache);
 		assertEquals(List.of(2, 2, 1), g.stream().map(x -> x.levelBuilds).toList(), "oltre il budget: il livello vecchio");
-		plan.compute(q, OW_ONLY, OVERWORLD, camera(0.5), null, Double.NaN, Double.NaN, cache);
+		plan.compute(q, OW_ONLY, OVERWORLD, camera(0.25), null, Double.NaN, Double.NaN, cache);
 		assertEquals(List.of(2, 2, 2), g.stream().map(x -> x.levelBuilds).toList());
+		// Senza budget al posto di un livello diradato si usa il diradato pronto più vicino, mai quello con tutti i goal
+		// (L0), anche se è pronto; senza diradati pronti si calcola.
+		NavGeometryCache.Geometry first = g.getFirst();
+		first.level(NavGeometryCache.ALL, cache.now());
+		int builds = first.levelBuilds;
+		assertEquals(-2, first.level(-3, cache.now(), false).level);
+		assertEquals(builds, first.levelBuilds);
+		NavGeometryCache.Geometry only = new NavGeometryCache.Geometry(List.of(new BlockXZ(0, 0), new BlockXZ(16, 0)),
+				0, 0, 1, 1);
+		only.level(NavGeometryCache.ALL, 0);
+		assertEquals(-3, only.level(-3, 0, false).level);
 	}
 
 	@Test
@@ -354,7 +356,6 @@ class NavDrawPlanTest {
 		NavDrawPlan plan = compute(q, OW_ONLY, OVERWORLD, cam, new NavGeometryCache());
 		int kept = NavLayer.place(q, OW_ONLY, OVERWORLD, cam).size();
 		assertTrue(plan.segmentCount() < kept / 4, plan.segmentCount() + " tratti, " + kept + " goal tenuti");
-		assertFalse(plan.compactTasks().isEmpty());
 
 		// Goal corrente a metà di un tratto unito (una riga dritta): la linea parte da lui.
 		List<BlockXZ> line = new ArrayList<>();

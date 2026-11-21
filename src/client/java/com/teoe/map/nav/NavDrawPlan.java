@@ -19,30 +19,24 @@ import java.util.Set;
  * allocazioni per goal: solo un {@link NavLayer.Marker} per goal disegnato); non thread-safe (render thread).
  * <p>
  * <b>Per azione</b> (code nell'ordine di {@link NavQueues#DIMS}, azioni in ordine di coda), dalla geometria in cache
- * ({@link NavGeometryCache}) al livello di dettaglio dello zoom:
+ * ({@link NavGeometryCache}) al livello di dettaglio dello zoom (a L0 della piramide tutti i goal):
  * <ul>
  * <li>un'azione col riquadro fuori dallo schermo (più {@link #MARGIN}) non si guarda; dentro un'azione si saltano i
  * blocchi di goal e di tratti col riquadro fuori dallo schermo;</li>
  * <li>goal tenuti: il goal corrente (il primo goal rimasto) e i goal tenuti del livello dopo di lui, tranne quelli a meno
- * di {@link NavLayer#MIN_SPACING} px del livello dal goal corrente; l'ultimo goal è sempre tenuto;</li>
+ * della distanza minima del livello dal goal corrente; l'ultimo goal è sempre tenuto; ogni goal tenuto sullo schermo
+ * è un marker;</li>
  * <li>linea: (giocatore o ultimo goal dell'azione prima →) goal corrente → tratti del livello, ritagliati allo schermo
- * più il margine; un tratto che attraversa lo schermo con gli estremi fuori si disegna;</li>
- * <li><b>modalità compatta</b>: con più di {@link #COMPACT_MARKERS} goal tenuti sullo schermo l'azione è una sola linea
- * del suo colore, opaca, con i soli marker del goal corrente (il primo goal rimasto: per la testa il goal corrente
- * grande) e dell'ultimo goal; il numero dell'azione va sul primo dei due che si vede. <i>Finisci qui</i> e trail
- * follower non sono mai compatti (i loro goal sono tutti marker).</li>
+ * più il margine; un tratto che attraversa lo schermo con gli estremi fuori si disegna.</li>
  * </ul>
- * <b>Hit-test</b> ({@link #hitTest}): il goal tenuto più vicino al cursore entro {@link NavLayer#HIT_RADIUS}, anche in
- * modalità compatta (dove i goal tenuti non si vedono), guardando solo i blocchi vicini al cursore; a pari distanza il
- * primo nell'ordine delle code, che si disegna più in alto.
+ * Fino alla prima versione del WP-77 c'era anche una <i>modalità compatta</i> (sopra una soglia di goal sullo schermo
+ * l'azione era una linea opaca col goal corrente e l'ultimo): tolta su richiesta dell'operatore.
+ * <p>
+ * <b>Hit-test</b> ({@link #hitTest}): il goal tenuto più vicino al cursore entro {@link NavLayer#HIT_RADIUS}, guardando
+ * solo i blocchi vicini al cursore; a pari distanza il primo nell'ordine delle code, che si disegna più in alto.
  */
 final class NavDrawPlan {
-	/**
-	 * Sopra questi goal tenuti sullo schermo un'azione si disegna compatta (150 nella prima versione del WP-77: le azioni
-	 * grandi erano quasi sempre compatte, alzata su richiesta dell'operatore).
-	 */
-	static final int COMPACT_MARKERS = 1000;
-	/** Alpha della linea del percorso; in modalità compatta la linea è opaca. */
+	/** Alpha della linea del percorso. */
 	static final int LINE_ALPHA = 0x90;
 	/** Margine fuori dallo schermo, in pixel della GUI, entro cui marker e linee si disegnano ancora. */
 	static final int MARGIN = 16;
@@ -60,9 +54,8 @@ final class NavDrawPlan {
 	private int segCount;
 	private final List<NavLayer.Marker> markers = new ArrayList<>();
 	private double[] prev = new double[64];
-	private final List<NavTask> compact = new ArrayList<>();
 	/** Le posizioni in {@code kept} dei goal tenuti sullo schermo dell'azione in corso. */
-	private int[] onScreen = new int[COMPACT_MARKERS + 2];
+	private int[] onScreen = new int[256];
 
 	// rettangolo del frame: schermo in pixel della GUI e spazio della vista, con il margine
 	private double minSX;
@@ -108,11 +101,6 @@ final class NavDrawPlan {
 		return prev[2 * i + 1];
 	}
 
-	/** Le azioni disegnate in modalità compatta in questo frame. */
-	List<NavTask> compactTasks() {
-		return compact;
-	}
-
 	/**
 	 * Calcola il frame.
 	 *
@@ -123,10 +111,9 @@ final class NavDrawPlan {
 			double playerX, double playerY, NavGeometryCache cache) {
 		segCount = 0;
 		markers.clear();
-		compact.clear();
 		cache.sweep();
 		long now = cache.now();
-		int level = NavGeometryCache.levelFor(cam.pixelsPerChunk());
+		int level = NavGeometryCache.levelFor(cam);
 		int budget = LEVEL_BUILD_BUDGET;
 		setRect(cam);
 		for (NavQueue q : queues.all()) {
@@ -161,15 +148,9 @@ final class NavDrawPlan {
 					}
 					p = firstKeptAfterCurrent(g, lv, s);
 				}
-				boolean allMarkers = t.kind() == NavTask.Kind.FINISH || t.kind() == NavTask.Kind.TRAIL_FOLLOW;
 				boolean currentOnScreen = onScreen(sx, sy);
-				int count = visible ? keptOnScreen(g, lv, p, cam, currentOnScreen ? 1 : 0, allMarkers) : 0;
-				boolean isCompact = !allMarkers && count < 0;
-				if (isCompact) {
-					compact.add(t);
-				}
-				int color = NavLayer.colorOf(t);
-				int lineColor = ((isCompact ? 0xFF : LINE_ALPHA) << 24) | (color & 0xFFFFFF);
+				int count = visible ? keptOnScreen(g, lv, p, cam) : 0;
+				int lineColor = (LINE_ALPHA << 24) | (NavLayer.colorOf(t) & 0xFFFFFF);
 
 				// linea: dal giocatore (testa della coda della sua dimensione) o dall'azione prima, poi i tratti
 				if (n == 0) {
@@ -183,29 +164,18 @@ final class NavDrawPlan {
 					addTaskSegments(g, lv, s, sx, sy, cam, lineColor);
 				}
 
-				// marker: il goal corrente, poi i goal tenuti sullo schermo (o in compatta l'ultimo)
+				// marker: il goal corrente, poi i goal tenuti sullo schermo
 				double fromX = n > 0 && hasPrev ? prevEndX : Double.NaN;
 				double fromY = n > 0 && hasPrev ? prevEndY : Double.NaN;
 				if (currentOnScreen) {
 					addMarker(t, s, q.dim(), n + 1, sx, sy, fromX, fromY);
 				}
-				if (isCompact) {
-					int last = g.size() - 1;
-					double lx = cam.chunkToScreenX(g.x[last]);
-					double ly = cam.chunkToScreenZ(g.z[last]);
-					if (last != s && onScreen(lx, ly)) {
-						int before = lv.keptCount - 2 >= p ? lv.kept[lv.keptCount - 2] : s;
-						addMarker(t, last, q.dim(), n + 1, lx, ly, cam.chunkToScreenX(g.x[before]),
-								cam.chunkToScreenZ(g.z[before]));
-					}
-				} else {
-					for (int c = 0; c < count; c++) {
-						int k = onScreen[c];
-						int i = lv.kept[k];
-						int before = k > p ? lv.kept[k - 1] : s;
-						addMarker(t, i, q.dim(), n + 1, cam.chunkToScreenX(g.x[i]), cam.chunkToScreenZ(g.z[i]),
-								cam.chunkToScreenX(g.x[before]), cam.chunkToScreenZ(g.z[before]));
-					}
+				for (int c = 0; c < count; c++) {
+					int k = onScreen[c];
+					int i = lv.kept[k];
+					int before = k > p ? lv.kept[k - 1] : s;
+					addMarker(t, i, q.dim(), n + 1, cam.chunkToScreenX(g.x[i]), cam.chunkToScreenZ(g.z[i]),
+							cam.chunkToScreenX(g.x[before]), cam.chunkToScreenZ(g.z[before]));
 				}
 				int last = g.size() - 1;
 				prevEndX = cam.chunkToScreenX(g.x[last]);
@@ -216,13 +186,12 @@ final class NavDrawPlan {
 	}
 
 	/**
-	 * Il goal tenuto più vicino a {@code (guiX, guiY)} entro {@link NavLayer#HIT_RADIUS} (anche in modalità compatta), o
-	 * {@code null}; a pari distanza il primo nell'ordine delle code. Guarda solo le azioni e i blocchi di goal tenuti col
-	 * riquadro vicino al cursore.
+	 * Il goal tenuto più vicino a {@code (guiX, guiY)} entro {@link NavLayer#HIT_RADIUS}, o {@code null}; a pari distanza
+	 * il primo nell'ordine delle code. Guarda solo le azioni e i blocchi di goal tenuti col riquadro vicino al cursore.
 	 */
 	static NavLayer.@Nullable Marker hitTest(NavQueues queues, Set<DimKey> dims, MapView view, Camera cam,
 			double guiX, double guiY, NavGeometryCache cache) {
-		int level = NavGeometryCache.levelFor(cam.pixelsPerChunk());
+		int level = NavGeometryCache.levelFor(cam);
 		long now = cache.now();
 		double r = NavLayer.HIT_RADIUS / cam.pixelsPerChunk();
 		double cx = cam.screenToChunkX(guiX);
@@ -269,13 +238,13 @@ final class NavDrawPlan {
 	}
 
 	/**
-	 * Tutti i goal tenuti delle code (anche fuori dallo schermo e in modalità compatta), nell'ordine delle code: quelli
-	 * che l'hit-test può trovare. Per i test.
+	 * Tutti i goal tenuti delle code (anche fuori dallo schermo), nell'ordine delle code: quelli che l'hit-test può
+	 * trovare. Per i test.
 	 */
 	static List<NavLayer.Marker> kept(NavQueues queues, Set<DimKey> dims, MapView view, Camera cam,
 			NavGeometryCache cache) {
 		List<NavLayer.Marker> out = new ArrayList<>();
-		int level = NavGeometryCache.levelFor(cam.pixelsPerChunk());
+		int level = NavGeometryCache.levelFor(cam);
 		for (NavQueue q : queues.all()) {
 			if (!dims.contains(q.dim())) {
 				continue;
@@ -305,13 +274,13 @@ final class NavDrawPlan {
 	}
 
 	/**
-	 * La posizione in {@code lv.kept} del primo goal tenuto dopo il goal corrente {@code s}, saltando quelli a meno di
-	 * {@link NavLayer#MIN_SPACING} px del livello da {@code s} (i goal tenuti si contano dal primo goal dell'azione, non
-	 * da quello corrente); l'ultimo goal resta sempre.
+	 * La posizione in {@code lv.kept} del primo goal tenuto dopo il goal corrente {@code s}, saltando quelli a meno della
+	 * distanza minima del livello da {@code s} (i goal tenuti si contano dal primo goal dell'azione, non da quello
+	 * corrente); l'ultimo goal resta sempre.
 	 */
 	private static int firstKeptAfterCurrent(Geometry g, Level lv, int s) {
 		int p = lv.firstKeptAfter(s);
-		double min2 = NavLayer.MIN_SPACING * NavLayer.MIN_SPACING;
+		double min2 = lv.spacing * lv.spacing;
 		while (p < lv.keptCount - 1) {
 			int i = lv.kept[p];
 			double dx = (g.x[i] - g.x[s]) * lv.scale;
@@ -324,14 +293,9 @@ final class NavDrawPlan {
 		return p;
 	}
 
-	/**
-	 * I goal tenuti dopo il goal corrente (da {@code p} in {@code lv.kept}) sullo schermo, messi in {@link #onScreen};
-	 * {@code -1} appena con i {@code already} già contati (il goal corrente) sono più di {@link #COMPACT_MARKERS}
-	 * (modalità compatta), salvo con {@code all}.
-	 */
-	private int keptOnScreen(Geometry g, Level lv, int p, Camera cam, int already, boolean all) {
+	/** I goal tenuti dopo il goal corrente (da {@code p} in {@code lv.kept}) sullo schermo, messi in {@link #onScreen}. */
+	private int keptOnScreen(Geometry g, Level lv, int p, Camera cam) {
 		int count = 0;
-		int limit = COMPACT_MARKERS - already;
 		for (int k = p; k < lv.keptCount; ) {
 			int b = k / NavGeometryCache.BLOCK;
 			int end = Math.min(lv.keptCount, (b + 1) * NavGeometryCache.BLOCK);
@@ -342,9 +306,6 @@ final class NavDrawPlan {
 			for (; k < end; k++) {
 				int i = lv.kept[k];
 				if (onScreen(cam.chunkToScreenX(g.x[i]), cam.chunkToScreenZ(g.z[i]))) {
-					if (count >= limit && !all) {
-						return -1;
-					}
 					if (count == onScreen.length) {
 						onScreen = Arrays.copyOf(onScreen, count * 2);
 					}
