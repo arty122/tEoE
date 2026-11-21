@@ -2,14 +2,17 @@ package com.teoe.map.select;
 
 import com.teoe.map.compat.GuiCanvas;
 import com.teoe.map.core.ChunkRect;
+import com.teoe.map.core.ChunkShape;
 import com.teoe.map.render.MapTheme;
 import com.teoe.map.view.Camera;
+import com.teoe.map.view.MapInputController;
 import com.teoe.map.view.MapView;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
 
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix3x2fStack;
 
 /**
  * La selezione di un'area sulla mappa (SPEC §7.4): {@code Shift} + trascinamento sinistro. Il trascinamento lo segue
@@ -26,6 +29,13 @@ import org.jetbrains.annotations.Nullable;
  * WP-78: la selezione può essere più grande dello schermo. Il rettangolo si ritaglia al viewport (i lati e gli angoli
  * fuori dallo schermo non si vedono), l'etichetta resta dentro lo schermo ({@link #labelY}) e un rettangolo tutto fuori
  * (la selezione tenuta mentre la camera segue il giocatore) non si disegna.
+ * <p>
+ * WP-84, <b>poligono</b> ({@code Ctrl} + click): in costruzione ({@link #renderDraft}) i lati con linee d'accento di
+ * 1 px, i vertici come quadratini di 3 px (il primo di 5 px quando un click col cursore sopra lo chiuderebbe) e il lato
+ * provvisorio dall'ultimo vertice all'angolo sotto il cursore; chiuso e tenuto col menu dell'area ({@link #render}) un
+ * riempimento d'accento leggero dei chunk dentro (righe di {@link ChunkShape#spans} alla scala dello schermo, ritagliate
+ * al viewport: al più un rettangolo per intervallo per riga di schermo, {@link #fillRows}), i lati, i vertici e
+ * l'etichetta con i chunk dentro ({@link #countLabel}).
  */
 public final class AreaSelection {
 	private static final int FILL = MapTheme.alpha(MapTheme.ACCENT, 0x28);
@@ -33,15 +43,15 @@ public final class AreaSelection {
 	private static final int CORNER = MapTheme.ACCENT;
 	private static final int LABEL_TEXT = MapTheme.TEXT;
 
-	private static @Nullable ChunkRect held;
+	private static @Nullable ChunkShape held;
 	private static @Nullable String heldViewId;
 
 	private AreaSelection() {
 	}
 
-	/** Tiene visibile {@code rect} della vista {@code view} mentre si apre il menu dell'area. */
-	public static void hold(MapView view, ChunkRect rect) {
-		held = rect;
+	/** Tiene visibile {@code shape} della vista {@code view} mentre si apre il menu dell'area. */
+	public static void hold(MapView view, ChunkShape shape) {
+		held = shape;
 		heldViewId = view.id();
 	}
 
@@ -55,7 +65,7 @@ public final class AreaSelection {
 	 * La selezione tenuta da disegnare nella vista {@code view}: c'è solo se il menu dell'area è ancora aperto; quando
 	 * non lo è più la selezione si scarta.
 	 */
-	public static @Nullable ChunkRect visible(MapView view, boolean menuOpen) {
+	public static @Nullable ChunkShape visible(MapView view, boolean menuOpen) {
 		if (held == null) {
 			return null;
 		}
@@ -64,6 +74,15 @@ public final class AreaSelection {
 			return null;
 		}
 		return held;
+	}
+
+	/** Disegna la forma {@code shape}: il rettangolo con le sue dimensioni o il poligono chiuso coi chunk dentro. */
+	public static void render(GuiCanvas g, Font font, Camera cam, ChunkShape shape, int w, int h) {
+		if (shape instanceof ChunkShape.Polygon p) {
+			renderPolygon(g, font, cam, p, w, h);
+		} else {
+			render(g, font, cam, shape.bounds(), w, h);
+		}
 	}
 
 	/** Disegna il rettangolo di chunk {@code rect} con le sue dimensioni, in uno schermo di {@code w × h} pixel della GUI. */
@@ -83,13 +102,107 @@ public final class AreaSelection {
 		corner(g, x1 - 1, y0);
 		corner(g, x0, y1 - 1);
 		corner(g, x1 - 1, y1 - 1);
+		label(g, font, sizeLabel(rect), x0, y0, x1, y1, w, h);
+	}
 
-		Component label = sizeLabel(rect);
-		int tw = font.width(label);
+	/** Il poligono chiuso (WP-84): riempimento dei chunk dentro, lati, vertici ed etichetta col conteggio. */
+	private static void renderPolygon(GuiCanvas g, Font font, Camera cam, ChunkShape.Polygon p, int w, int h) {
+		ChunkRect b = p.bounds();
+		int x0 = clamp(Math.floor(cam.chunkToScreenX(b.minX())), w);
+		int y0 = clamp(Math.floor(cam.chunkToScreenZ(b.minZ())), h);
+		int x1 = clamp(Math.ceil(cam.chunkToScreenX(b.maxX() + 1.0)), w);
+		int y1 = clamp(Math.ceil(cam.chunkToScreenZ(b.maxZ() + 1.0)), h);
+		if (x1 <= 0 || y1 <= 0 || x0 >= w || y0 >= h) {
+			return; // tutto fuori dallo schermo
+		}
+		fillRows(cam, p, w, h, (fx0, fy0, fx1, fy1) -> g.fill(fx0, fy0, fx1, fy1, FILL));
+		int n = p.size();
+		for (int i = 0; i < n; i++) {
+			int j = (i + 1) % n;
+			line(g, cam.chunkToScreenX(p.x(i)), cam.chunkToScreenZ(p.z(i)), cam.chunkToScreenX(p.x(j)),
+					cam.chunkToScreenZ(p.z(j)), w, h, BORDER);
+		}
+		for (int i = 0; i < n; i++) {
+			vertex(g, cam.chunkToScreenX(p.x(i)), cam.chunkToScreenZ(p.z(i)), 1, w, h);
+		}
+		label(g, font, countLabel(p), x0, y0, Math.max(x1, x0 + 1), Math.max(y1, y0 + 1), w, h);
+	}
+
+	/**
+	 * Il poligono in costruzione (WP-84): lati, lato provvisorio dall'ultimo vertice all'angolo sotto il cursore e
+	 * vertici (il primo più grande se un click lo chiuderebbe).
+	 */
+	public static void renderDraft(GuiCanvas g, Camera cam, MapInputController.PolygonDraft d, int w, int h) {
+		int[] xs = d.xs();
+		int[] zs = d.zs();
+		int n = xs.length;
+		for (int i = 0; i + 1 < n; i++) {
+			line(g, cam.chunkToScreenX(xs[i]), cam.chunkToScreenZ(zs[i]), cam.chunkToScreenX(xs[i + 1]),
+					cam.chunkToScreenZ(zs[i + 1]), w, h, BORDER);
+		}
+		line(g, cam.chunkToScreenX(xs[n - 1]), cam.chunkToScreenZ(zs[n - 1]), cam.chunkToScreenX(d.cursorX()),
+				cam.chunkToScreenZ(d.cursorZ()), w, h, BORDER);
+		for (int i = n - 1; i >= 0; i--) {
+			vertex(g, cam.chunkToScreenX(xs[i]), cam.chunkToScreenZ(zs[i]), i == 0 && d.closable() ? 2 : 1, w, h);
+		}
+	}
+
+	/** Un rettangolo pieno del riempimento, in pixel della GUI (estremi {@code x1}, {@code y1} esclusi). */
+	@FunctionalInterface
+	interface FillSink {
+		void fill(int x0, int y0, int x1, int y1);
+	}
+
+	/**
+	 * Le righe del riempimento del poligono {@code p} nello schermo {@code w × h} (WP-84), ritagliate al viewport e senza
+	 * sovrapposizioni. Da vicino (almeno 1 px per chunk) una riga per riga di chunk visibile, con gli intervalli di
+	 * {@link ChunkShape#spans} (i chunk dentro, esatti); da lontano una riga per riga di schermo, con gli intervalli della
+	 * retta al centro del pixel ({@link ChunkShape.Polygon#crossings}). In entrambi i casi al più un rettangolo per
+	 * intervallo per riga di schermo.
+	 */
+	static void fillRows(Camera cam, ChunkShape.Polygon p, int w, int h, FillSink sink) {
+		ChunkRect b = p.bounds();
+		if (cam.pixelsPerChunk() >= 1) {
+			int czFrom = (int) Math.max(b.minZ(), Math.floor(cam.screenToChunkZ(0)));
+			int czTo = (int) Math.min(b.maxZ(), Math.floor(cam.screenToChunkZ(h)));
+			for (int cz = czFrom; cz <= czTo; cz++) {
+				int y0 = clampTo(Math.round(cam.chunkToScreenZ(cz)), h);
+				int y1 = clampTo(Math.round(cam.chunkToScreenZ(cz + 1.0)), h);
+				if (y1 <= y0) {
+					continue;
+				}
+				int[] s = p.spans(cz);
+				for (int i = 0; i < s.length; i += 2) {
+					int x0 = clampTo(Math.round(cam.chunkToScreenX(s[i])), w);
+					int x1 = clampTo(Math.round(cam.chunkToScreenX(s[i + 1] + 1.0)), w);
+					if (x1 > x0) {
+						sink.fill(x0, y0, x1, y1);
+					}
+				}
+			}
+			return;
+		}
+		int yFrom = clampTo(Math.round(cam.chunkToScreenZ(b.minZ())), h);
+		int yTo = clampTo(Math.round(cam.chunkToScreenZ(b.maxZ() + 1.0)), h);
+		for (int y = yFrom; y < yTo; y++) {
+			double[] c = p.crossings(cam.screenToChunkZ(y + 0.5));
+			for (int i = 0; i + 1 < c.length; i += 2) {
+				int x0 = clampTo(Math.round(cam.chunkToScreenX(c[i])), w);
+				int x1 = clampTo(Math.round(cam.chunkToScreenX(c[i + 1])), w);
+				if (x1 > x0) {
+					sink.fill(x0, y, x1, y + 1);
+				}
+			}
+		}
+	}
+
+	/** L'etichetta {@code text} centrata sopra (o sotto, o dentro) il rettangolo a schermo {@code x0..x1 × y0..y1}. */
+	private static void label(GuiCanvas g, Font font, Component text, int x0, int y0, int x1, int y1, int w, int h) {
+		int tw = font.width(text);
 		int lx = Math.clamp((x0 + x1) / 2 - tw / 2, 2, Math.max(2, w - tw - 2));
 		int ly = labelY(y0, y1, font.lineHeight, h);
 		MapTheme.panel(g, lx - 3, ly - 3, lx + tw + 2, ly + font.lineHeight + 1);
-		g.drawString(font, label, lx, ly, LABEL_TEXT, false);
+		g.drawString(font, text, lx, ly, LABEL_TEXT, false);
 	}
 
 	/**
@@ -114,14 +227,91 @@ public final class AreaSelection {
 		g.fill(x - 1, y - 1, x + 2, y + 2, CORNER);
 	}
 
+	/** Un vertice del poligono in {@code (sx, sy)}: quadratino di lato {@code 2r + 1}, se è sullo schermo. */
+	private static void vertex(GuiCanvas g, double sx, double sy, int r, int w, int h) {
+		if (sx < -r || sy < -r || sx > w + r || sy > h + r) {
+			return;
+		}
+		int x = (int) Math.floor(sx);
+		int y = (int) Math.floor(sy);
+		g.fill(x - r, y - r, x + r + 1, y + r + 1, CORNER);
+	}
+
+	/**
+	 * Una linea di 1 px (un quad ruotato, come quelle dei goal di navigazione) da {@code (x0, y0)} a {@code (x1, y1)},
+	 * ritagliata a poco fuori dallo schermo {@code w × h} (i lati lunghissimi non devono traboccare).
+	 */
+	private static void line(GuiCanvas g, double x0, double y0, double x1, double y1, int w, int h, int argb) {
+		double[] c = clip(x0, y0, x1, y1, -2, -2, w + 2.0, h + 2.0);
+		if (c == null) {
+			return;
+		}
+		double dx = c[2] - c[0];
+		double dy = c[3] - c[1];
+		double len = Math.sqrt(dx * dx + dy * dy);
+		if (len < 0.01) {
+			return;
+		}
+		Matrix3x2fStack pose = g.pose();
+		pose.pushMatrix();
+		pose.translate((float) c[0], (float) c[1]);
+		pose.rotate((float) Math.atan2(dy, dx));
+		pose.scale((float) len, 1f);
+		pose.translate(0f, -0.5f);
+		g.fill(0, 0, 1, 1, argb);
+		pose.popMatrix();
+	}
+
+	/**
+	 * Il segmento {@code (x0, y0) → (x1, y1)} ritagliato al rettangolo {@code [minX, maxX] × [minY, maxY]}
+	 * (Liang–Barsky): {@code {x0, y0, x1, y1}}, {@code null} se è tutto fuori.
+	 */
+	static double @Nullable [] clip(double x0, double y0, double x1, double y1, double minX, double minY,
+			double maxX, double maxY) {
+		double dx = x1 - x0;
+		double dy = y1 - y0;
+		double t0 = 0;
+		double t1 = 1;
+		double[] p = {-dx, dx, -dy, dy};
+		double[] q = {x0 - minX, maxX - x0, y0 - minY, maxY - y0};
+		for (int i = 0; i < 4; i++) {
+			if (p[i] == 0) {
+				if (q[i] < 0) {
+					return null;
+				}
+			} else {
+				double r = q[i] / p[i];
+				if (p[i] < 0) {
+					t0 = Math.max(t0, r);
+				} else {
+					t1 = Math.min(t1, r);
+				}
+				if (t0 > t1) {
+					return null;
+				}
+			}
+		}
+		return new double[] {x0 + t0 * dx, y0 + t0 * dy, x0 + t1 * dx, y0 + t1 * dy};
+	}
+
 	/** "W × H chunk (W·16 × H·16 blocchi)". */
 	public static Component sizeLabel(ChunkRect rect) {
 		return Component.translatable("teoe_map.select.size", rect.width(), rect.height(), rect.width() * 16L,
 				rect.height() * 16L);
 	}
 
+	/** "1234 chunk": i chunk dentro la forma (WP-84, etichetta del poligono e intestazione del suo menu). */
+	public static Component countLabel(ChunkShape shape) {
+		return Component.translatable("teoe_map.select.polygon.size", shape.chunkCount());
+	}
+
 	/** Coordinate dello schermo limitate a poco fuori dai bordi (i rettangoli enormi non devono traboccare negli int). */
 	private static int clamp(double v, int size) {
 		return (int) Math.max(-2, Math.min(size + 2, v));
+	}
+
+	/** Una coordinata dello schermo limitata a {@code 0..size}. */
+	private static int clampTo(long v, int size) {
+		return (int) Math.max(0, Math.min(size, v));
 	}
 }

@@ -25,8 +25,8 @@ public final class ActionRegistry {
 	private final List<Entry<AreaContext>> area = new ArrayList<>();
 	private final Set<String> failingAvailability = new HashSet<>();
 
-	/** Un'azione registrata, con {@code id} e {@code order} letti una volta. */
-	private record Entry<C extends ActionContext>(String id, int order, MapAction<C> action) {
+	/** Un'azione registrata, con {@code id}, {@code order} e {@code supportsShape} (WP-84) letti una volta. */
+	private record Entry<C extends ActionContext>(String id, int order, boolean supportsShape, MapAction<C> action) {
 	}
 
 	/** @throws IllegalArgumentException se l'id è vuoto o c'è già un'azione di punto con lo stesso id */
@@ -54,9 +54,17 @@ public final class ActionRegistry {
 		return available(snapshot(point), ctx);
 	}
 
-	/** Le azioni d'area da mostrare per {@code ctx}, nell'ordine del menu. */
+	/**
+	 * Le azioni d'area da mostrare per {@code ctx}, nell'ordine del menu; con un poligono (WP-84) solo quelle con
+	 * {@link MapAction#supportsShape}.
+	 */
 	public List<MapAction<AreaContext>> available(AreaContext ctx) {
-		return available(snapshot(area), ctx);
+		Objects.requireNonNull(ctx, "ctx");
+		List<Entry<AreaContext>> entries = snapshot(area);
+		if (!ctx.shape().isRect()) {
+			entries = entries.stream().filter(Entry::supportsShape).toList();
+		}
+		return available(entries, ctx);
 	}
 
 	private synchronized <C extends ActionContext> void register(List<Entry<C>> list, MapAction<C> action) {
@@ -70,7 +78,7 @@ public final class ActionRegistry {
 				throw new IllegalArgumentException("Azione già registrata: " + id);
 			}
 		}
-		list.add(new Entry<>(id, action.order(), action));
+		list.add(new Entry<>(id, action.order(), action.supportsShape(), action));
 		list.sort(ORDER);
 	}
 

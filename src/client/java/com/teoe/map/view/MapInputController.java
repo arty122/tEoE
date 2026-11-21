@@ -1,6 +1,7 @@
 package com.teoe.map.view;
 
 import com.teoe.map.core.ChunkRect;
+import com.teoe.map.core.ChunkShape;
 
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
@@ -43,6 +44,16 @@ import java.util.function.Supplier;
  * lucchetto: la camera è libera finché dura la selezione) e, con il cursore vicino a un bordo del viewport, la mappa
  * scorre ({@link EdgePan}); il primo angolo resta sul suo chunk e l'area può essere più grande dello schermo.
  * <p>
+ * <b>Selezione a poligono (WP-84, {@link PolygonSelection}):</b> {@code Ctrl} + click sinistro (premuto e rilasciato
+ * senza trascinare) mette un vertice sull'angolo di chunk più vicino al cursore; il primo click inizia il poligono. Tra
+ * un click e l'altro la mappa si usa come sempre (trascinamento = pan, anche col lucchetto: la camera è libera finché
+ * dura la costruzione; rotellina = zoom sul cursore; scorrimento al bordo). Si chiude con un click sul primo vertice
+ * (entro {@link PolygonSelection#CLOSE_PX}) o con un doppio click, con almeno 3 vertici, e al
+ * {@link ChunkShape#MAX_VERTICES}-esimo vertice; chiuso, va al gestore dell'area come la selezione rettangolare (un
+ * poligono senza chunk dentro si scarta). {@code Ctrl} + click destro toglie l'ultimo vertice; {@code ESC}
+ * ({@link #cancelPolygon}), {@code Shift} + trascinamento e {@link #reset()} lo annullano. Il click della rotellina,
+ * anche con {@code Ctrl}, va al suo gestore con i modificatori come prima.
+ * <p>
  * Solo render thread (in Minecraft è anche il main thread).
  */
 public final class MapInputController {
@@ -53,6 +64,8 @@ public final class MapInputController {
 	 * cursore o sul rettangolo a schermo (WP-78: uno zoom o uno scorrimento senza muovere il mouse la allargano).
 	 */
 	private static final double MIN_SELECTION_PX = 2;
+	/** Oltre questo spostamento (pixel della GUI, per asse) un {@code Ctrl} + click è un trascinamento: niente vertice. */
+	static final double CLICK_SLOP_PX = 3;
 
 	@FunctionalInterface
 	public interface RightClickHandler {
@@ -67,8 +80,18 @@ public final class MapInputController {
 
 	@FunctionalInterface
 	public interface AreaSelectionHandler {
-		/** @param rectInViewSpace i chunk selezionati, nello spazio della vista */
-		void onAreaSelected(ChunkRect rectInViewSpace);
+		/**
+		 * @param shape i chunk selezionati, nello spazio della vista: un rettangolo ({@code Shift} + trascinamento) o,
+		 *              dal WP-84, un poligono ({@code Ctrl} + click)
+		 */
+		void onAreaSelected(ChunkShape shape);
+	}
+
+	/**
+	 * Il poligono in costruzione da disegnare (WP-84): i vertici, angoli di chunk nello spazio della vista, l'angolo
+	 * sotto il cursore (dove andrebbe il prossimo vertice) e se un click lì chiuderebbe il poligono sul primo vertice.
+	 */
+	public record PolygonDraft(int[] xs, int[] zs, int cursorX, int cursorZ, boolean closable) {
 	}
 
 	private final Supplier<Camera> camera;
@@ -81,6 +104,7 @@ public final class MapInputController {
 	private final LongSupplier clock;
 	private final PanInertia inertia = new PanInertia();
 	private final EdgePan edgePan = new EdgePan();
+	private final PolygonSelection polygon = new PolygonSelection();
 	private RightClickHandler rightClickHandler = (x, y) -> {
 	};
 	private AreaSelectionHandler areaSelectionHandler = rect -> {
@@ -102,6 +126,13 @@ public final class MapInputController {
 	private double selAnchorZ;
 	private double mouseX;
 	private double mouseY;
+	/** Un {@code Ctrl} + click sinistro premuto (WP-84): al rilascio, se il cursore non si è spostato, un vertice. */
+	private boolean ctrlPress;
+	private double ctrlPressX;
+	private double ctrlPressY;
+	/** L'angolo di chunk sotto il cursore alla pressione: il vertice del click. */
+	private int ctrlVertexX;
+	private int ctrlVertexZ;
 
 	/**
 	 * @param camera           la camera della vista attuale
@@ -154,9 +185,9 @@ public final class MapInputController {
 		rightClickHandler.onRightClick(screenX, screenY);
 	}
 
-	/** Fine di uno Shift+trascinamento: chiama il gestore del WP10. */
-	public void onAreaSelected(ChunkRect rect) {
-		areaSelectionHandler.onAreaSelected(rect);
+	/** Fine di uno Shift+trascinamento o poligono chiuso (WP-84): chiama il gestore del WP10. */
+	public void onAreaSelected(ChunkShape shape) {
+		areaSelectionHandler.onAreaSelected(shape);
 	}
 
 	/** Un tasto del mouse premuto o rilasciato ({@code GLFW_PRESS} / {@code GLFW_RELEASE}). */
@@ -183,6 +214,7 @@ public final class MapInputController {
 				} else if (c != null && c.configBtn().contains(x, y)) {
 					configButtonHandler.run();
 				} else if ((modifiers & GLFW.GLFW_MOD_SHIFT) != 0) {
+					cancelPolygon(); // WP-84: lo Shift + trascinamento sostituisce il poligono in costruzione
 					selecting = true;
 					selStartX = x;
 					selStartY = y;
@@ -190,8 +222,16 @@ public final class MapInputController {
 					selAnchorX = cam.screenToChunkX(x);
 					selAnchorZ = cam.screenToChunkZ(y);
 					edgePan.start(clock.getAsLong());
+				} else if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
+					Camera cam = camera.get();
+					ctrlPress = true;
+					ctrlPressX = x;
+					ctrlPressY = y;
+					ctrlVertexX = corner(cam.screenToChunkX(x));
+					ctrlVertexZ = corner(cam.screenToChunkZ(y));
 				} else {
-					panning = !cameraLocked.getAsBoolean();
+					// WP-84: durante la costruzione del poligono la camera è libera, quindi il pan c'è anche col lucchetto
+					panning = !cameraLocked.getAsBoolean() || polygon.active();
 					if (panning) {
 						inertia.startDrag(clock.getAsLong());
 					}
@@ -204,6 +244,9 @@ public final class MapInputController {
 				onFrame(x, y);
 				if (panning) {
 					inertia.release(clock.getAsLong());
+					if (polygon.active()) {
+						edgePan.start(clock.getAsLong()); // durante il pan lo scorrimento al bordo era fermo
+					}
 				}
 				panning = false;
 				if (selecting) {
@@ -211,12 +254,24 @@ public final class MapInputController {
 					selecting = false;
 					edgePan.stop();
 					if (large) {
-						onAreaSelected(selectionRect(x, y));
+						onAreaSelected(ChunkShape.rect(selectionRect(x, y)));
+					}
+				}
+				if (ctrlPress) {
+					ctrlPress = false;
+					if (Math.abs(x - ctrlPressX) <= CLICK_SLOP_PX && Math.abs(y - ctrlPressY) <= CLICK_SLOP_PX) {
+						polygonClick(ctrlVertexX, ctrlVertexZ, ctrlPressX, ctrlPressY);
 					}
 				}
 			}
 		} else if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && press) {
-			onRightClick(x, y);
+			if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0 && polygon.active()) {
+				if (!polygon.removeLast()) {
+					edgePan.stop(); // WP-84: tolto l'ultimo vertice rimasto, poligono annullato
+				}
+			} else {
+				onRightClick(x, y);
+			}
 		} else if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE && press && !selecting) {
 			middleClickHandler.onMiddleClick(x, y, modifiers); // WP-31; ignorato durante una selezione d'area
 		}
@@ -242,23 +297,24 @@ public final class MapInputController {
 	 */
 	void onFrame(double x, double y) {
 		if (selecting) {
-			Camera cam = camera.get();
-			double[] d = edgePan.step(x, y, cam.width(), cam.height(), clock.getAsLong());
-			if (d != null) {
-				cam.panPixels(-d[0], -d[1]); // la camera va verso il bordo: la mappa scorre al contrario
-			}
+			edgeStep(x, y);
 		} else if (panning) {
 			if (x != lastX || y != lastY) {
 				camera.get().panPixels(x - lastX, y - lastY);
 			}
 			inertia.drag(x - lastX, y - lastY, clock.getAsLong());
-		} else if (inertia.gliding()) {
-			if (cameraLocked.getAsBoolean()) {
-				inertia.cancel();
-			} else {
-				double[] d = inertia.step(clock.getAsLong());
-				if (d != null) {
-					camera.get().panPixels(d[0], d[1]);
+		} else {
+			if (polygon.active()) {
+				edgeStep(x, y); // WP-84: scorrimento al bordo mentre si costruisce il poligono
+			}
+			if (inertia.gliding()) {
+				if (followsPlayer()) {
+					inertia.cancel();
+				} else {
+					double[] d = inertia.step(clock.getAsLong());
+					if (d != null) {
+						camera.get().panPixels(d[0], d[1]);
+					}
 				}
 			}
 		}
@@ -268,12 +324,97 @@ public final class MapInputController {
 		mouseY = y;
 	}
 
-	/** Annulla trascinamenti, selezioni e scivolate in corso (alla chiusura della mappa o al cambio di vista). */
+	/** Lo scorrimento al bordo di questo frame (WP-78), col cursore in {@code (x, y)}. */
+	private void edgeStep(double x, double y) {
+		Camera cam = camera.get();
+		double[] d = edgePan.step(x, y, cam.width(), cam.height(), clock.getAsLong());
+		if (d != null) {
+			cam.panPixels(-d[0], -d[1]); // la camera va verso il bordo: la mappa scorre al contrario
+		}
+	}
+
+	/** Un {@code Ctrl} + click sul vertice {@code (vx, vz)}, premuto in {@code (sx, sy)} (WP-84). */
+	private void polygonClick(int vx, int vz, double sx, double sy) {
+		Camera cam = camera.get();
+		boolean wasActive = polygon.active();
+		double fx = wasActive ? cam.chunkToScreenX(polygon.x(0)) : sx;
+		double fy = wasActive ? cam.chunkToScreenZ(polygon.z(0)) : sy;
+		long now = clock.getAsLong();
+		switch (polygon.click(vx, vz, sx, sy, fx, fy, now)) {
+			case ADDED -> {
+				if (!wasActive) {
+					edgePan.start(now);
+				}
+			}
+			case CLOSED -> {
+				edgePan.stop();
+				ChunkShape.Polygon p = polygon.closed();
+				if (p != null && p.chunkCount() > 0) {
+					onAreaSelected(p);
+				}
+			}
+			case IGNORED -> {
+			}
+		}
+	}
+
+	/** L'angolo di chunk più vicino alla coordinata {@code c} (in chunk) dello spazio della vista. */
+	private static int corner(double c) {
+		return (int) Math.max(Integer.MIN_VALUE + 1, Math.min(Integer.MAX_VALUE - 1, Math.round(c)));
+	}
+
+	/**
+	 * Annulla il poligono in costruzione (WP-84; {@code ESC} dopo il popup, prima della chiusura della mappa).
+	 *
+	 * @return {@code true} se c'era un poligono da annullare
+	 */
+	boolean cancelPolygon() {
+		ctrlPress = false;
+		if (!polygon.active()) {
+			return false;
+		}
+		polygon.cancel();
+		edgePan.stop();
+		return true;
+	}
+
+	/** {@code true} mentre si costruisce un poligono (WP-84). */
+	boolean isBuildingPolygon() {
+		return polygon.active();
+	}
+
+	/**
+	 * Il poligono in costruzione da disegnare (WP-84), con l'angolo sotto il cursore; {@code null} se non se ne
+	 * costruisce uno.
+	 */
+	public @Nullable PolygonDraft polygonDraft() {
+		if (!polygon.active()) {
+			return null;
+		}
+		int n = polygon.size();
+		int[] xs = new int[n];
+		int[] zs = new int[n];
+		for (int i = 0; i < n; i++) {
+			xs[i] = polygon.x(i);
+			zs[i] = polygon.z(i);
+		}
+		Camera cam = camera.get();
+		boolean closable = polygon.closesAt(mouseX, mouseY, cam.chunkToScreenX(xs[0]), cam.chunkToScreenZ(zs[0]));
+		return new PolygonDraft(xs, zs, corner(cam.screenToChunkX(mouseX)), corner(cam.screenToChunkZ(mouseY)),
+				closable);
+	}
+
+	/**
+	 * Annulla trascinamenti, selezioni, poligoni in costruzione e scivolate in corso (alla chiusura della mappa o al
+	 * cambio di vista).
+	 */
 	void reset() {
 		panning = false;
 		selecting = false;
 		inertia.cancel();
 		edgePan.stop();
+		polygon.cancel();
+		ctrlPress = false;
 	}
 
 	/** {@code true} durante un trascinamento (pan o selezione): ferma lo spostamento animato della camera (WP-70). */
@@ -287,11 +428,20 @@ public final class MapInputController {
 	}
 
 	/**
+	 * {@code true} durante una selezione (WP-78) o la costruzione di un poligono (WP-84): la camera è libera anche col
+	 * lucchetto, che riprende alla fine.
+	 */
+	boolean freesCamera() {
+		return selecting || polygon.active();
+	}
+
+	/**
 	 * {@code true} se in questo frame la camera va centrata sul giocatore (WP-62): col blocco attivo, tranne durante una
-	 * selezione (la camera è libera per lo zoom e lo scorrimento al bordo, WP-78); riprende al rilascio.
+	 * selezione o la costruzione di un poligono ({@link #freesCamera()}: la camera è libera per il pan, lo zoom e lo
+	 * scorrimento al bordo, WP-78, WP-84); riprende al rilascio o alla chiusura.
 	 */
 	boolean followsPlayer() {
-		return cameraLocked.getAsBoolean() && !selecting;
+		return cameraLocked.getAsBoolean() && !freesCamera();
 	}
 
 	public double mouseX() {

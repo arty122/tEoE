@@ -78,6 +78,8 @@
 	"teoe_map.pin.no_session": "Pins unavailable: no session",
 	"teoe_map.pin.not_loaded": "Pins not loaded yet: try again in a moment",
 	"teoe_map.select.size": "%s × %s chunks (%s × %s blocks)",
+	"teoe_map.select.polygon.size": "%s chunks",
+	"teoe_map.select.polygon.help": "Ctrl + click: vertex · click the first: close · Ctrl + right: undo the last · ESC: cancel",
 	"teoe_map.action.screenshot": "Screenshot",
 	"teoe_map.screenshot.progress": "Screenshot: %s%%",
 	"teoe_map.screenshot.size": "%s × %s px (1 px = 1 chunk)",

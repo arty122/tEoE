@@ -49,9 +49,14 @@ import java.util.function.Consumer;
  * ({@link TrailLoadedFilter}) e si calcola l'ordine del resto. {@link #MAX_WAYPOINTS} vale dopo il taglio, prima
  * {@link #MAX_CUT_GOALS}. Senza filtro tratti e ordine si fanno di seguito, con il limite di sempre.
  * <p>
- * <b>Dall'API pubblica</b> (WP-49, {@link #start(DimensionStore, IoExecutor, ChunkRect, int, List, int, BlockXZ,
- * boolean, int, DimensionStore, CompletableFuture)} con un {@code result}): nessun messaggio; l'esito completa {@code result} (l'id
- * dell'azione accodata, altrimenti un'eccezione con il messaggio che il menu avrebbe mostrato).
+ * <b>Dall'API pubblica</b> (WP-49, {@link #start(DimensionStore, IoExecutor, ChunkRect, TrailGridReader.Mask, int,
+ * List, int, BlockXZ, boolean, int, DimensionStore, CompletableFuture)} con un {@code result}): nessun messaggio; l'esito
+ * completa {@code result} (l'id dell'azione accodata, altrimenti un'eccezione con il messaggio che il menu avrebbe
+ * mostrato).
+ * <p>
+ * <b>Poligono</b> (WP-84, {@link TrailGridReader.Mask}): la griglia, i limiti d'area e l'etichetta sono quelli del
+ * rettangolo che lo contiene; le celle fuori contano vuote prima di riempimento ed esclusione, e le celle presunte fuori
+ * si tolgono ({@link TrailGridReader#maskFill}).
  */
 final class TrailScanJob {
 	static final String PLANNER_THREAD = "teoe-map-nav-plan";
@@ -118,7 +123,7 @@ final class TrailScanJob {
 	 */
 	static void start(DimensionStore nether, IoExecutor io, ChunkRect netherRect, int gapChunks,
 			List<CellState> states, int edgeChunks, BlockXZ start, boolean fill, int fillRadius) {
-		start(nether, io, netherRect, gapChunks, states, edgeChunks, start, fill, fillRadius, null, null);
+		start(nether, io, netherRect, null, gapChunks, states, edgeChunks, start, fill, fillRadius, null, null);
 	}
 
 	/**
@@ -126,10 +131,10 @@ final class TrailScanJob {
 	 * con {@code result} (API pubblica, WP-49) senza messaggi: una scansione già in corso completa {@code result} con
 	 * {@link IllegalStateException}, un'area troppo grande lancia {@link IllegalArgumentException}. Con
 	 * {@code overworld} (WP-66) il percorso salta le zone già caricate in Overworld, con il raggio di
-	 * {@link TrailLoadedFilter#radiusFor}.
+	 * {@link TrailLoadedFilter#radiusFor}. Con {@code mask} (WP-84) le celle fuori dal poligono contano vuote.
 	 */
-	static void start(DimensionStore nether, IoExecutor io, ChunkRect netherRect, int gapChunks,
-			List<CellState> states, int edgeChunks, BlockXZ start, boolean fill, int fillRadius,
+	static void start(DimensionStore nether, IoExecutor io, ChunkRect netherRect, TrailGridReader.@Nullable Mask mask,
+			int gapChunks, List<CellState> states, int edgeChunks, BlockXZ start, boolean fill, int fillRadius,
 			@Nullable DimensionStore overworld, @Nullable CompletableFuture<UUID> result) {
 		if (RUNNING.get()) {
 			reject(result, Component.translatable("teoe_map.nav.trails.busy"),
@@ -149,11 +154,12 @@ final class TrailScanJob {
 							netherRect.height(), gapChunks));
 			return;
 		}
-		TrailGridReader reader = new TrailGridReader(nether, netherRect, level, states, edgeChunks, fill);
+		TrailGridReader reader = new TrailGridReader(nether, netherRect, mask, level, states, edgeChunks, fill);
 		RUNNING.set(true);
-		TeoeMapClient.LOGGER.info("Trail del Nether: area {} ({}×{} chunk), livello {}, {} tile da leggere, gap {}, "
+		TeoeMapClient.LOGGER.info("Trail del Nether: area {} ({}×{} chunk){}, livello {}, {} tile da leggere, gap {}, "
 				+ "esclusione del bordo {} chunk ({} celle), riempimento dei buchi {}, zone già caricate {}", netherRect,
-				netherRect.width(), netherRect.height(), level, reader.tiles(), gapChunks, edgeChunks,
+				netherRect.width(), netherRect.height(), mask == null ? "" : ", poligono " + mask.shape(), level,
+				reader.tiles(), gapChunks, edgeChunks,
 				reader.edgeCells(), fill ? "sì (raggio " + fillRadius + " chunk)" : "no",
 				overworld != null ? "saltate (raggio " + TrailLoadedFilter.radiusFor(gapChunks) + " chunk)" : "no");
 		TrailScanJob job = new TrailScanJob(io, reader, gapChunks, start, fillRadius, overworld, result);
@@ -292,7 +298,7 @@ final class TrailScanJob {
 	 */
 	private void stretches() {
 		TrailGrid grid = reader.grid();
-		TrailGapFiller.Result fill = fill(grid, reader.fillCells(), fillRadius);
+		TrailGapFiller.Result fill = fill(grid, reader.fillCells(), fillRadius, reader);
 		TrailLinePlanner.Stretches stretches = stretches(grid, reader.edgeCells(), gapChunks,
 				overworld != null ? MAX_CUT_GOALS : MAX_WAYPOINTS);
 		if (overworld == null || stretches.isEmpty() || stretches.tooMany()) {
@@ -422,17 +428,33 @@ final class TrailScanJob {
 	 */
 	static Scan plan(TrailGrid grid, TrailGapFiller.@Nullable Cells fillCells, int fillRadius, int edgeCells,
 			int gapChunks, BlockXZ start) {
-		TrailGapFiller.Result fill = fill(grid, fillCells, fillRadius);
+		TrailGapFiller.Result fill = fill(grid, fillCells, fillRadius, null);
 		return new Scan(plan(grid, edgeCells, gapChunks, start), fill, null);
 	}
 
-	/** Il riempimento dei buchi di {@code grid} (WP-27); {@code null} senza {@code fillCells}. */
+	/**
+	 * Come {@link #plan(TrailGrid, TrailGapFiller.Cells, int, int, int, BlockXZ)} sulla lettura finita {@code reader},
+	 * con le celle presunte fuori dal suo poligono tolte (WP-84, {@link TrailGridReader#maskFill}): quello che fa la
+	 * scansione senza il filtro delle zone già caricate.
+	 */
+	static Scan plan(TrailGridReader reader, int fillRadius, int gapChunks, BlockXZ start) {
+		TrailGapFiller.Result fill = fill(reader.grid(), reader.fillCells(), fillRadius, reader);
+		return new Scan(plan(reader.grid(), reader.edgeCells(), gapChunks, start), fill, null);
+	}
+
+	/**
+	 * Il riempimento dei buchi di {@code grid} (WP-27); {@code null} senza {@code fillCells}. Con {@code reader} le celle
+	 * presunte fuori dal suo poligono si tolgono prima di aggiungerle alla griglia (WP-84).
+	 */
 	private static TrailGapFiller.@Nullable Result fill(TrailGrid grid, TrailGapFiller.@Nullable Cells fillCells,
-			int fillRadius) {
+			int fillRadius, @Nullable TrailGridReader reader) {
 		if (fillCells == null) {
 			return null;
 		}
 		TrailGapFiller.Result fill = TrailGapFiller.fill(fillCells, fillRadius);
+		if (reader != null) {
+			fill = reader.maskFill(fill);
+		}
 		grid.addFilled(fill);
 		TeoeMapClient.LOGGER.info("Trail del Nether: {}", fillSummary(fill));
 		return fill;

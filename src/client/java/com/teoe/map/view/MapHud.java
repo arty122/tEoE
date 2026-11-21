@@ -6,6 +6,7 @@ import com.teoe.map.compat.Client;
 import com.teoe.map.compat.GuiCanvas;
 import com.teoe.map.config.TeoeMapConfig;
 import com.teoe.map.core.ChunkRect;
+import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.CoordText;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.DimTransform;
@@ -25,6 +26,7 @@ import com.teoe.map.session.MapSession;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.network.chat.Component;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -36,7 +38,8 @@ import java.util.Set;
  * Disegno della mappa aperta (SPEC §7.4), come elemento dell'HUD di Fabric sotto action bar, titoli e chat (WP-50:
  * prima era subito sotto la chat; così le conferme dell'action bar si vedono anche a mappa aperta): sfondo
  * semitrasparente (opacità dalla config), layer della vista (sopra i chunk la cella sotto il cursore, WP-24:
- * {@link HoverHighlight}), rettangolo della selezione (in corso, o tenuta mentre il menu dell'area è aperto), barra
+ * {@link HoverHighlight}), rettangolo della selezione (in corso, o tenuta mentre il menu dell'area è aperto; WP-84:
+ * anche il poligono, in costruzione con il suo aiuto vicino al cursore, o chiuso e tenuto col menu), barra
  * informativa in basso (WP-69: solo il blocco sotto il cursore, col nome della dimensione, e il livello LOD,
  * {@code Nether: 1234,-567   L1}; nell'overlay anche il blocco Nether, {@code Overworld: x,z   Nether: x/8,z/8   L1};
  * con <i>Nascondi coordinate</i> {@code ???} al posto delle coordinate, WP-50; a destra il nome della vista; niente
@@ -63,6 +66,8 @@ final class MapHud {
 	private static final int TEXT = MapTheme.TEXT;
 	private static final int BAR_HEIGHT = 12;
 	private static final int NAV_STATUS_TEXT = 0xFFCDD5E0;
+	/** L'aiuto della costruzione del poligono (WP-84). */
+	static final String POLYGON_HELP = "teoe_map.select.polygon.help";
 
 	private final MapController controller;
 	private final MapPerfLog perf = new MapPerfLog();
@@ -161,18 +166,28 @@ final class MapHud {
 		lastLevel = level;
 		perf.frame(lastLayersNanos, level);
 
-		// Selezione: quella in corso oppure quella tenuta mentre il menu dell'area è aperto (WP10).
+		// Selezione: quella in corso oppure quella tenuta mentre il menu dell'area è aperto (WP10); il poligono in
+		// costruzione (WP-84).
 		ChunkRect sel = input.selectionChunkRect();
-		if (sel == null) {
-			sel = AreaSelection.visible(view, popupOpen);
-		}
+		ChunkShape held = sel == null ? AreaSelection.visible(view, popupOpen) : null;
 		if (sel != null) {
 			AreaSelection.render(g, mc.font, cam, sel, w, h);
+		} else if (held != null) {
+			AreaSelection.render(g, mc.font, cam, held, w, h);
+		}
+		MapInputController.PolygonDraft draft = input.polygonDraft();
+		if (draft != null) {
+			AreaSelection.renderDraft(g, cam, draft, w, h);
 		}
 
 		drawInfoBar(g, mc.font, cam, view, level, mx, my, w, h);
 		drawNavStatus(g, mc.font, view, h);
-		drawControls(g, mc.font, view, session.activeDim(), cache, !popupOpen && !input.isSelecting(), mx, my, w, h);
+		drawControls(g, mc.font, view, session.activeDim(), cache, !popupOpen && !input.isSelecting() && draft == null,
+				mx, my, w, h);
+		if (draft != null && !popupOpen) {
+			// WP-84: l'aiuto della costruzione del poligono al posto dei tooltip dei bottoni
+			MapCameraLock.drawTooltip(g, mc.font, Component.translatable(POLYGON_HELP).getString(), mx, my, w, h);
+		}
 
 		if (popupOpen) {
 			popup.render(g, mc.font, w, h, mx, my);

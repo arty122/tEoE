@@ -1,6 +1,7 @@
 package com.teoe.map.select;
 
 import com.teoe.map.core.CellState;
+import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.Lod;
 import com.teoe.map.core.TileKey;
@@ -10,6 +11,8 @@ import com.teoe.map.storage.DimensionStore;
 import com.teoe.map.storage.MaskTile;
 import com.teoe.map.storage.StateTile;
 import com.teoe.map.storage.TileSnapshot;
+
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.Arrays;
@@ -29,6 +32,11 @@ import java.util.Objects;
  * <p>
  * <b>Memoria:</b> un buffer di {@code larghezza × 256} pixel e, per ogni layer, i tile della riga di tile corrente
  * (al massimo {@code larghezza / 256 + 1}). Non thread-safe.
+ * <p>
+ * <b>Maschera</b> (WP-84, selezione a poligono): con una forma i pixel delle celle fuori sono trasparenti; una cella
+ * del livello dell'immagine è dentro se il suo centro è dentro ({@link ChunkShape#cellSpans}, una riga di intervalli
+ * per riga di pixel). La forma è immutabile: si legge dal thread di IO. Senza forma (selezione rettangolare) nulla
+ * cambia.
  */
 public final class ScreenshotRenderer {
 	/** Un layer chunk da comporre: la dimensione dei dati, il suo stile e lo store da cui leggere. */
@@ -45,9 +53,20 @@ public final class ScreenshotRenderer {
 	private final int firstTileZ;
 	private final int strips;
 	private final int[] buffer;
+	private final @Nullable ChunkShape mask;
 
 	public ScreenshotRenderer(ScreenshotPlan plan, List<Layer> layers, ColorPalette palette) {
+		this(plan, layers, palette, null);
+	}
+
+	/**
+	 * Come {@link #ScreenshotRenderer(ScreenshotPlan, List, ColorPalette)}, con le celle fuori da {@code mask} (nello
+	 * spazio della vista; {@code null} = nessuna maschera) trasparenti (WP-84).
+	 */
+	public ScreenshotRenderer(ScreenshotPlan plan, List<Layer> layers, ColorPalette palette,
+			@Nullable ChunkShape mask) {
 		this.plan = Objects.requireNonNull(plan);
+		this.mask = mask;
 		this.layers = new LayerState[layers.size()];
 		for (int i = 0; i < layers.size(); i++) {
 			this.layers[i] = new LayerState(layers.get(i), plan, palette);
@@ -79,8 +98,31 @@ public final class ScreenshotRenderer {
 		for (LayerState layer : layers) {
 			layer.compose(buf, z0, z1);
 		}
+		if (mask != null) {
+			for (int r = 0; r < rows; r++) {
+				clearOutside(buf, r * width, mask.cellSpans(z0 + r, plan.level()));
+			}
+		}
 		for (int r = 0; r < rows; r++) {
 			out.writeRow(buf, r * width);
+		}
+	}
+
+	/** Rende trasparenti i pixel della riga che parte da {@code off} fuori dagli intervalli di celle {@code spans}. */
+	private void clearOutside(int[] buf, int off, int[] spans) {
+		int width = plan.width();
+		int cellMinX = plan.cellMinX();
+		int from = 0; // il primo pixel non ancora controllato
+		for (int i = 0; i < spans.length && from < width; i += 2) {
+			int a = (int) Math.clamp((long) spans[i] - cellMinX, 0, width);
+			int b = (int) Math.clamp((long) spans[i + 1] - cellMinX + 1, 0, width);
+			if (a > from) {
+				Arrays.fill(buf, off + from, off + a, 0);
+			}
+			from = Math.max(from, b);
+		}
+		if (from < width) {
+			Arrays.fill(buf, off + from, off + width, 0);
 		}
 	}
 

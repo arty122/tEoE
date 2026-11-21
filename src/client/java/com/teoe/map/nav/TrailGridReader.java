@@ -2,6 +2,7 @@ package com.teoe.map.nav;
 
 import com.teoe.map.core.CellState;
 import com.teoe.map.core.ChunkRect;
+import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.DimTransform;
 import com.teoe.map.core.Lod;
 import com.teoe.map.core.TileKey;
@@ -16,6 +17,7 @@ import com.teoe.map.view.MapView;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -44,10 +46,43 @@ import java.util.Objects;
  * <li><b>Riempimento dei buchi</b> (WP-27, {@code navTrailFill}): solo al livello 0, le celle del rettangolo sono anche
  * l'ingresso di {@link TrailGapFiller} ({@link #fillCells}): {@code OLD}, {@code OLD_GEN} e {@code SOFT_OLD} sono
  * sorgenti OLD, {@code NEW} sorgente NEW, indipendentemente da {@code navTrailStates}.</li>
+ * <li><b>Poligono</b> (WP-84, {@link Mask}): la griglia è quella del rettangolo che lo contiene, come oggi; le celle fuori
+ * dal poligono (centro della cella fuori, {@link ChunkShape#cellSpans}) non sono bersagli né ingresso del riempimento:
+ * contano vuote, come fuori dal rettangolo. Anche le celle presunte del riempimento fuori dal poligono si tolgono
+ * ({@link #maskFill}). Le celle NEW invece si leggono come prima, anche fuori dal poligono: escludono il bordo e servono
+ * alla stima dell'angolo come i chunk NEW appena fuori dalla selezione rettangolare.</li>
  * </ul>
  * Non thread-safe: si usa da un thread alla volta (il thread di IO, tile dopo tile).
  */
 final class TrailGridReader {
+	/**
+	 * La forma di una selezione a poligono (WP-84) per la lettura delle trail: la forma nello spazio della vista e lo
+	 * spostamento delle celle del Nether in quello spazio ({@code 0} nella vista Nether, {@code 3} nell'overlay, dove un
+	 * chunk del Nether copre 8 × 8 chunk dell'Overworld). Al livello {@code L} una cella del Nether è dentro se lo è la
+	 * cella di {@code 2^(L + extraShift)} chunk della vista con le stesse coordinate. Immutabile.
+	 */
+	record Mask(ChunkShape shape, int extraShift) {
+		Mask {
+			Objects.requireNonNull(shape, "shape");
+			if (extraShift != 0 && extraShift != 3) {
+				throw new IllegalArgumentException("extraShift 0 o 3: " + extraShift);
+			}
+		}
+
+		/** La maschera della forma {@code shape} selezionata nella vista {@code view}; {@code null} per un rettangolo. */
+		static @Nullable Mask of(MapView view, ChunkShape shape) {
+			if (shape.isRect()) {
+				return null;
+			}
+			return new Mask(shape, view.spaceDim().isNether() ? 0 : 3);
+		}
+
+		/** Gli intervalli delle celle dentro sulla riga {@code cellZ} delle celle del livello {@code level}. */
+		int[] spans(int cellZ, int level) {
+			return shape.cellSpans(cellZ, level + extraShift);
+		}
+	}
+
 
 	private final DimensionStore store;
 	private final ChunkRect rect;
@@ -68,6 +103,11 @@ final class TrailGridReader {
 	private static final byte[] FILL_CLASS = fillClasses();
 	/** L'ingresso del riempimento dei buchi (WP-27); {@code null} senza {@code navTrailFill}. */
 	private final TrailGapFiller.@Nullable Cells fillCells;
+	/** Il poligono della selezione (WP-84); {@code null} = tutto il rettangolo. */
+	private final @Nullable Mask mask;
+	/** Gli intervalli della maschera per le righe del tile corrente (WP-84), dalla riga {@link #maskRowsFrom}. */
+	private final int[][] maskRows = new int[Lod.TILE_SIZE][];
+	private int maskRowsFrom = Integer.MIN_VALUE;
 	private int read;
 
 	/**
@@ -100,6 +140,17 @@ final class TrailGridReader {
 	 */
 	TrailGridReader(DimensionStore store, ChunkRect rect, int level, Collection<CellState> states, int edgeChunks,
 			boolean fill) {
+		this(store, rect, null, level, states, edgeChunks, fill);
+	}
+
+	/**
+	 * Come {@link #TrailGridReader(DimensionStore, ChunkRect, int, Collection, int, boolean)}, con le celle fuori da
+	 * {@code polygon} (WP-84, il poligono della selezione; {@code null} = nessuna maschera) vuote per i bersagli e il
+	 * riempimento.
+	 */
+	TrailGridReader(DimensionStore store, ChunkRect rect, @Nullable Mask polygon, int level, Collection<CellState> states,
+			int edgeChunks, boolean fill) {
+		this.mask = polygon;
 		if (fill && level != 0) {
 			throw new IllegalArgumentException("il riempimento dei buchi richiede il livello 0: " + level);
 		}
@@ -252,12 +303,20 @@ final class TrailGridReader {
 		for (int z = z0; z <= z1; z++) {
 			int row = (z - tz0) << Lod.TILE_SHIFT;
 			boolean rowInside = z >= gz0 && z <= gz1;
+			int[] spans = rowInside && this.mask != null ? maskRow(tz0, z) : null;
+			int k = 0; // l'intervallo della maschera da cui cercare: x cresce
 			for (int x = x0; x <= x1; x++) {
 				int i = row | (x - tx0);
 				int id = st != null ? st.stateId(i) : 0;
 				int mask = mt != null ? mt.mask(i) : 0;
 				// bersaglio solo nel rettangolo, NEW anche nel margine
 				boolean inside = rowInside && x >= gx0 && x <= gx1;
+				if (inside && spans != null) {
+					while (k < spans.length && spans[k + 1] < x) {
+						k += 2;
+					}
+					inside = k < spans.length && spans[k] <= x; // WP-84: fuori dal poligono conta vuota
+				}
 				if (inside && (st != null ? targetIds[id] : (mask & targetMask) != 0)) {
 					grid.set(x - gx0, z - gz0);
 				}
@@ -273,6 +332,66 @@ final class TrailGridReader {
 				}
 			}
 		}
+	}
+
+	/** Gli intervalli della maschera della riga di celle {@code z} del tile che parte dalla riga {@code tz0}. */
+	private int[] maskRow(int tz0, int z) {
+		if (maskRowsFrom != tz0) {
+			maskRowsFrom = tz0;
+			Arrays.fill(maskRows, null);
+		}
+		int r = z - tz0;
+		int[] s = maskRows[r];
+		if (s == null) {
+			s = Objects.requireNonNull(mask).spans(z, level);
+			maskRows[r] = s;
+		}
+		return s;
+	}
+
+	/** Il poligono della selezione (WP-84); {@code null} senza. */
+	@Nullable Mask mask() {
+		return mask;
+	}
+
+	/**
+	 * Le celle presunte di {@code fill} (sulla griglia letta) senza quelle fuori dal poligono (WP-84): il riempimento
+	 * chiude anche le concavità del poligono, fuori dalla selezione. Senza poligono {@code fill} così com'è.
+	 */
+	TrailGapFiller.Result maskFill(TrailGapFiller.Result fill) {
+		if (mask == null) {
+			return fill;
+		}
+		long[] old = fill.oldBits().clone();
+		long[] nb = fill.newBits().clone();
+		int wpr = fill.wordsPerRow();
+		long oldCount = 0;
+		long newCount = 0;
+		for (int z = 0; z < fill.height(); z++) {
+			long[] keep = rowMask(mask.spans(grid.originZ() + z, level), grid.originX(), fill.width(), wpr);
+			int base = z * wpr;
+			for (int w = 0; w < wpr; w++) {
+				old[base + w] &= keep[w];
+				nb[base + w] &= keep[w];
+				oldCount += Long.bitCount(old[base + w]);
+				newCount += Long.bitCount(nb[base + w]);
+			}
+		}
+		return new TrailGapFiller.Result(fill.width(), fill.height(), fill.angle(), fill.area(), old, nb, oldCount,
+				newCount, fill.nanos());
+	}
+
+	/** I bit delle colonne {@code 0..width-1} (relative a {@code originX}) dentro gli intervalli assoluti {@code spans}. */
+	static long[] rowMask(int[] spans, int originX, int width, int wordsPerRow) {
+		long[] bits = new long[wordsPerRow];
+		for (int i = 0; i < spans.length; i += 2) {
+			long from = Math.max(0, (long) spans[i] - originX);
+			long to = Math.min(width - 1L, (long) spans[i + 1] - originX);
+			for (long x = from; x <= to; x++) {
+				bits[(int) (x >>> 6)] |= 1L << x;
+			}
+		}
+		return bits;
 	}
 
 	/** La griglia letta (completa quando {@link #done()}). */

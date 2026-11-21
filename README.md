@@ -72,13 +72,23 @@ azione stanno nel menu del goal e sul click della rotellina, i pin si mettono co
   chiudendola (*Fatto* o *Annulla*) la mappa si riapre com'era.
 - **Lucchetto** (sopra la legenda, a sinistra del bottone delle viste): blocca la camera sul giocatore, che resta
   seguito mentre si muove; un altro click la sblocca. Da bloccata il trascinamento non sposta la mappa e lo zoom resta sul giocatore;
-  Shift + trascinamento e menu funzionano come sempre. Vale per tutte le viste, resta chiudendo la mappa e si toglie
+  Shift + trascinamento, selezione a poligono e menu funzionano come sempre. Vale per tutte le viste, resta chiudendo la mappa e si toglie
   alla disconnessione. In una vista che non può mostrare il giocatore la camera sta ferma.
 - **Selezione d'area** (Shift + trascinamento, al rilascio il menu dell'area): può essere più grande dello schermo.
   Durante il trascinamento il primo angolo resta fermo sul suo chunk: con la rotellina si allontana o si avvicina la
   mappa, e portando il cursore vicino a un bordo la mappa scorre, più veloce più si è vicini al bordo (negli angoli in
   diagonale). Vale anche col lucchetto: la camera resta libera finché dura la selezione e al rilascio torna sul
   giocatore. I limiti delle azioni (screenshot, trail, riempimento, goal) restano quelli di sempre.
+- **Selezione a poligono** (Ctrl + click): ogni Ctrl + click mette un vertice sull'angolo di chunk più vicino; tra un
+  click e l'altro la mappa si sposta, si zooma e scorre al bordo come sempre, anche col lucchetto. Si chiude con un
+  click sul primo vertice (che si ingrandisce quando il click lo chiuderebbe) o con un doppio click, con almeno 3
+  vertici (al massimo 64); poi si apre il menu dell'area, con i chunk dentro. Ctrl + click destro toglie l'ultimo
+  vertice, ESC annulla (con un menu aperto, prima chiude il menu); Shift + trascinamento sostituisce il poligono con un
+  rettangolo. Un chunk è dentro se il suo centro è dentro; un poligono che si incrocia è accettato (le zone coperte due
+  volte sono fuori). Le tre azioni d'area lavorano solo dentro il poligono: lo *Screenshot* è l'immagine del
+  rettangolo che lo contiene con il fuori trasparente, *Carica l'area* fa righe solo sui chunk dentro (in un poligono a
+  "U" una riga ha due tratti, collegati in linea retta), *Carica in OW le trail del Nether* ignora le trail fuori. I
+  limiti d'area valgono sul rettangolo che contiene il poligono.
 - **Tasti a mappa aperta**: accovacciarsi e scattare non arrivano al giocatore (Shift e Ctrl servono alla mappa),
   qualunque tasto sia assegnato e anche con le opzioni *a interruttore* (lo stato dell'interruttore resta quello di
   quando la mappa si è aperta); WASD e salto funzionano come sempre. Aprendo la mappa mentre sei accovacciato ti alzi;

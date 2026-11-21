@@ -3,6 +3,7 @@ package com.teoe.map.select;
 import com.teoe.map.TeoeMapClient;
 import com.teoe.map.action.AreaContext;
 import com.teoe.map.action.MapMessages;
+import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.WorldId;
 import com.teoe.map.render.ChunkLayer;
 import com.teoe.map.render.ColorPalette;
@@ -92,14 +93,17 @@ final class ScreenshotJob {
 			return;
 		}
 		ColorPalette palette = MapController.get().cache().palette();
-		ScreenshotRenderer renderer = new ScreenshotRenderer(plan, chunkLayers(ctx.view(), session.storage()), palette);
+		// WP-84: con un poligono le celle fuori sono trasparenti; i limiti del piano valgono sul rettangolo che lo contiene
+		ChunkShape mask = ctx.shape().isRect() ? null : ctx.shape();
+		ScreenshotRenderer renderer = new ScreenshotRenderer(plan, chunkLayers(ctx.view(), session.storage()), palette,
+				mask);
 		Path dir = Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots").resolve(FOLDER);
 		String name = fileName(ctx.world(), ctx.view().id(), LocalDateTime.now());
 
 		RUNNING.set(true);
 		ScreenshotJob job = new ScreenshotJob(io, renderer, dir, name);
-		TeoeMapClient.LOGGER.info("Screenshot {}: area {}, livello {}, {}×{} px", name, plan.area(), plan.level(),
-				plan.width(), plan.height());
+		TeoeMapClient.LOGGER.info("Screenshot {}: area {}{}, livello {}, {}×{} px", name, plan.area(),
+				mask == null ? "" : " (poligono " + mask + ")", plan.level(), plan.width(), plan.height());
 		MapMessages.info(MapMessages.withDetail(Component.translatable("teoe_map.screenshot.progress", 0),
 				sizeMessage(plan)));
 		job.scheduleNext();

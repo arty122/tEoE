@@ -2,8 +2,10 @@ package com.teoe.map.nav.plan;
 
 import com.teoe.map.core.BlockXZ;
 import com.teoe.map.core.ChunkRect;
+import com.teoe.map.core.ChunkShape;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
@@ -22,6 +24,13 @@ import java.util.Objects;
  * <li>Waypoint = gli estremi di ogni riga, al centro del chunk ({@code chunk × 16 + 8}); una riga lunga un chunk ha un
  * solo waypoint.</li>
  * </ul>
+ * <b>Forma</b> (WP-84, {@link #plan(ChunkShape, int, BlockXZ)}): le righe sono quelle del rettangolo che contiene la
+ * forma ({@link ChunkShape#bounds()}), tagliate sugli intervalli dei chunk dentro ({@link ChunkShape#spans}; per le righe
+ * lungo Z quelli della forma trasposta): una riga di un poligono concavo può dare più tratti, ognuno con i suoi due
+ * estremi (uno se è lungo un chunk), percorsi nel verso della riga; il trasferimento tra due tratti della stessa riga è
+ * in linea retta, anche fuori dal poligono. Le righe senza chunk dentro si saltano e la serpentina alterna il verso tra
+ * le righe rimaste; gli angoli di partenza sono gli estremi della prima e dell'ultima riga rimaste. Con il rettangolo il
+ * piano è quello di sempre.
  */
 public final class RowSweepPlanner {
 	/** Blocchi per chunk. */
@@ -42,44 +51,109 @@ public final class RowSweepPlanner {
 	 */
 	public static List<BlockXZ> plan(ChunkRect rect, int gapChunks, BlockXZ start) {
 		Objects.requireNonNull(rect, "rect");
+		return plan(ChunkShape.rect(rect), gapChunks, start);
+	}
+
+	/**
+	 * I waypoint della scansione di {@code shape} (WP-84): le righe del rettangolo che la contiene tagliate sugli
+	 * intervalli dei chunk dentro (vedi la descrizione della classe). Con un rettangolo è
+	 * {@link #plan(ChunkRect, int, BlockXZ)}.
+	 *
+	 * @param shape     la forma, in chunk della dimensione della scansione, con almeno un chunk dentro
+	 * @param gapChunks la distanza massima tra due righe in chunk, almeno 1
+	 * @param start     la posizione di partenza (il giocatore), in blocchi della stessa dimensione
+	 * @return gli estremi dei tratti nell'ordine di percorrenza, in blocchi
+	 * @throws IllegalArgumentException se {@code gapChunks} è minore di 1 o la forma non ha chunk dentro
+	 * @throws ArithmeticException      se un waypoint esce dall'intervallo di {@code int}
+	 */
+	public static List<BlockXZ> plan(ChunkShape shape, int gapChunks, BlockXZ start) {
+		Objects.requireNonNull(shape, "shape");
 		Objects.requireNonNull(start, "start");
-		boolean alongX = alongX(rect);
-		int[] rows = rowOffsets(alongX ? rect.height() : rect.width(), gapChunks);
-		// asse delle righe (lungo) e asse trasversale, in chunk
-		int lineMin = alongX ? rect.minX() : rect.minZ();
-		int lineMax = alongX ? rect.maxX() : rect.maxZ();
-		int crossMin = alongX ? rect.minZ() : rect.minX();
+		boolean alongX = alongX(shape.bounds());
+		Rows rows = rows(shape, gapChunks);
+		int n = rows.cross.length;
 
 		// l'angolo più vicino: prima o ultima riga, estremo minimo o massimo
-		int firstRow = crossMin + rows[0];
-		int lastRow = crossMin + rows[rows.length - 1];
+		int[] first = rows.spans[0];
+		int[] last = rows.spans[n - 1];
 		boolean fromLastRow = false;
 		boolean fromMax = false;
 		long best = Long.MAX_VALUE;
 		for (int corner = 0; corner < 4; corner++) {
-			boolean last = (corner & 2) != 0;
+			boolean isLast = (corner & 2) != 0;
 			boolean max = (corner & 1) != 0;
-			long d = distanceSq(point(alongX, max ? lineMax : lineMin, last ? lastRow : firstRow), start);
+			int[] s = isLast ? last : first;
+			long d = distanceSq(point(alongX, max ? s[s.length - 1] : s[0], rows.cross[isLast ? n - 1 : 0]), start);
 			if (d < best) {
 				best = d;
-				fromLastRow = last;
+				fromLastRow = isLast;
 				fromMax = max;
 			}
 		}
 
-		List<BlockXZ> goals = new ArrayList<>(2 * rows.length);
+		List<BlockXZ> goals = new ArrayList<>(2 * n);
 		boolean forward = !fromMax;
-		for (int i = 0; i < rows.length; i++) {
-			int cross = crossMin + rows[fromLastRow ? rows.length - 1 - i : i];
-			int from = forward ? lineMin : lineMax;
-			int to = forward ? lineMax : lineMin;
-			goals.add(point(alongX, from, cross));
-			if (from != to) {
-				goals.add(point(alongX, to, cross));
+		for (int i = 0; i < n; i++) {
+			int r = fromLastRow ? n - 1 - i : i;
+			int cross = rows.cross[r];
+			int[] s = rows.spans[r];
+			for (int k = 0; k < s.length; k += 2) {
+				int from = forward ? s[k] : s[s.length - 1 - k];
+				int to = forward ? s[k + 1] : s[s.length - 2 - k];
+				goals.add(point(alongX, from, cross));
+				if (from != to) {
+					goals.add(point(alongX, to, cross));
+				}
 			}
 			forward = !forward;
 		}
 		return goals;
+	}
+
+	/** Le righe con chunk dentro: la coordinata trasversale e gli intervalli lungo la riga, crescenti. */
+	private record Rows(int[] cross, int[][] spans) {
+	}
+
+	/**
+	 * Le righe della scansione di {@code shape} con almeno un chunk dentro. Se nessuna riga ne ha (un poligono più sottile
+	 * di un chunk dove passano le righe) una sola riga, quella con chunk dentro più vicina al centro del rettangolo, con
+	 * il solo chunk a metà del suo primo intervallo.
+	 */
+	private static Rows rows(ChunkShape shape, int gapChunks) {
+		ChunkRect rect = shape.bounds();
+		boolean alongX = alongX(rect);
+		ChunkShape lines = alongX ? shape : shape.transposed();
+		int across = alongX ? rect.height() : rect.width();
+		int crossMin = alongX ? rect.minZ() : rect.minX();
+		int[] offsets = rowOffsets(across, gapChunks);
+		int[] cross = new int[offsets.length];
+		int[][] spans = new int[offsets.length][];
+		int n = 0;
+		for (int off : offsets) {
+			int c = crossMin + off;
+			int[] s = lines.spans(c);
+			if (s.length > 0) {
+				cross[n] = c;
+				spans[n++] = s;
+			}
+		}
+		if (n > 0) {
+			return new Rows(Arrays.copyOf(cross, n), Arrays.copyOf(spans, n));
+		}
+		int middle = (across - 1) / 2;
+		for (int d = 0; d <= across; d++) {
+			for (int c : new int[] {middle - d, middle + d}) {
+				if (c < 0 || c >= across) {
+					continue;
+				}
+				int[] s = lines.spans(crossMin + c);
+				if (s.length > 0) {
+					int mid = (int) (((long) s[0] + s[1]) >> 1);
+					return new Rows(new int[] {crossMin + c}, new int[][] {{mid, mid}});
+				}
+			}
+		}
+		throw new IllegalArgumentException("forma senza chunk dentro: " + shape);
 	}
 
 	/** {@code true} se le righe di {@code rect} corrono lungo X (rettangolo largo o quadrato), {@code false} lungo Z. */
@@ -90,6 +164,17 @@ public final class RowSweepPlanner {
 	/** Il numero di righe della scansione di {@code rect} (uguale per ogni partenza). */
 	public static int rowCount(ChunkRect rect, int gapChunks) {
 		return rowOffsets(alongX(rect) ? rect.height() : rect.width(), gapChunks).length;
+	}
+
+	/**
+	 * Il numero di righe della scansione di {@code shape} con chunk dentro (WP-84; per un rettangolo
+	 * {@link #rowCount(ChunkRect, int)}).
+	 */
+	public static int rowCount(ChunkShape shape, int gapChunks) {
+		if (shape.isRect()) {
+			return rowCount(shape.bounds(), gapChunks);
+		}
+		return rows(shape, gapChunks).cross.length;
 	}
 
 	/**
