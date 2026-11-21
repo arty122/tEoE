@@ -23,7 +23,8 @@ import java.util.List;
 /**
  * Il lucchetto della camera (WP-62): click sul bottone, pan, zoom e selezione col blocco, popup. Il bottone delle viste
  * (WP-68): click con e senza Shift, popup, nessun bottone prima del primo frame; i bottoni stanno nel layout di
- * {@link MapControlsLayout}.
+ * {@link MapControlsLayout}. La selezione grande (WP-78): angolo fermo sulla mappa dopo uno zoom e uno scorrimento al
+ * bordo, rettangolo al rilascio, soglia, lucchetto.
  */
 class MapInputControllerTest {
 	private static final double EPS = 1e-9;
@@ -32,6 +33,7 @@ class MapInputControllerTest {
 	private static final int PRESS = GLFW.GLFW_PRESS;
 	private static final int RELEASE = GLFW.GLFW_RELEASE;
 	private static final int SHIFT = GLFW.GLFW_MOD_SHIFT;
+	private static final long MS = 1_000_000L;
 	/** Il layout di un frame con la posizione di default (in alto a destra), legenda di 90 × 66 px. */
 	private static final MapControlsLayout LAYOUT = MapControlsLayout.compute(MinimapPosition.TOP_RIGHT, 90, 66, 800,
 			600, 24);
@@ -50,6 +52,8 @@ class MapInputControllerTest {
 	private int cycles;
 	private int navToggles;
 	private @Nullable MapControlsLayout controls = LAYOUT;
+	/** L'orologio dell'input (inerzia e scorrimento al bordo): fermo, tranne nei test che lo fanno avanzare. */
+	private long now;
 	private MapInputController input;
 
 	private static final class FakePopup implements MapPopup {
@@ -88,7 +92,7 @@ class MapInputControllerTest {
 		input = new MapInputController(() -> camera, () -> popup, () -> locked, () -> {
 			locked = !locked;
 			toggles++;
-		}, () -> cycles++, () -> navToggles++, () -> controls);
+		}, () -> cycles++, () -> navToggles++, () -> controls, () -> now);
 		input.setAreaSelectionHandler(selections::add);
 	}
 
@@ -358,5 +362,147 @@ class MapInputControllerTest {
 		drag(SHIFT, ON_NAV_X, ON_NAV_Y, ON_NAV_X - 40, ON_NAV_Y + 40);
 		assertEquals(0, navToggles);
 		assertEquals(1, selections.size());
+	}
+
+	// ------------------------------------------------------------------ selezione grande (WP-78)
+
+	/** Il rettangolo di chunk dal chunk {@code (ax, az)} al punto dello schermo {@code (x, y)} con la camera di adesso. */
+	private ChunkRect rectTo(int ax, int az, double x, double y) {
+		return ChunkRect.normalized(ax, az, (int) Math.floor(camera.screenToChunkX(x)),
+				(int) Math.floor(camera.screenToChunkZ(y)));
+	}
+
+	@Test
+	void anchorStaysOnItsChunkAfterAZoom() {
+		input.onMouseButton(LEFT, PRESS, SHIFT, 402, 302); // chunk (100.5, 200.5)
+		input.onFrame(442, 342);
+		assertEquals(new ChunkRect(100, 200, 110, 210), input.selectionChunkRect());
+		input.onScroll(-3, 442, 342); // allontana sul cursore
+		assertTrue(camera.pixelsPerChunk() < 4);
+		assertEquals(new ChunkRect(100, 200, 110, 210), input.selectionChunkRect()); // nulla si è spostato sulla mappa
+		double[] r = input.selectionScreenRect();
+		assertNotNull(r);
+		assertEquals(camera.chunkToScreenX(100.5), r[0], EPS);
+		assertEquals(camera.chunkToScreenZ(200.5), r[1], EPS);
+		assertEquals(442, r[2], EPS);
+		assertEquals(342, r[3], EPS);
+	}
+
+	@Test
+	void releaseAfterAZoomSelectsTheLargerArea() {
+		input.onMouseButton(LEFT, PRESS, SHIFT, 402, 302);
+		input.onFrame(442, 342);
+		input.onScroll(-5, 442, 342);
+		input.onFrame(700, 550);
+		input.onMouseButton(LEFT, RELEASE, SHIFT, 700, 550);
+		assertEquals(1, selections.size());
+		ChunkRect sel = selections.get(0);
+		assertEquals(rectTo(100, 200, 700, 550), sel);
+		assertTrue(sel.width() > 800 / 4); // più larga dello schermo di partenza
+		assertTrue(sel.height() > 600 / 4);
+	}
+
+	@Test
+	void anchorStaysOnItsChunkWhileTheMapScrollsAtTheEdge() {
+		input.onMouseButton(LEFT, PRESS, SHIFT, 402, 302);
+		input.onFrame(798, 598); // angolo in basso a destra
+		ChunkRect before = input.selectionChunkRect();
+		assertNotNull(before);
+		for (int i = 0; i < 10; i++) {
+			now += 16 * MS;
+			input.onFrame(798, 598);
+		}
+		assertTrue(camera.centerX() > 100);
+		assertTrue(camera.centerZ() > 200);
+		assertEquals(camera.centerX() - 100, camera.centerZ() - 200, EPS); // diagonale
+		ChunkRect after = input.selectionChunkRect();
+		assertNotNull(after);
+		assertEquals(100, after.minX());
+		assertEquals(200, after.minZ());
+		assertTrue(after.maxX() > before.maxX());
+		assertTrue(after.maxZ() > before.maxZ());
+		double[] r = input.selectionScreenRect();
+		assertNotNull(r);
+		assertTrue(r[0] < 402);
+		input.onMouseButton(LEFT, RELEASE, SHIFT, 798, 598);
+		assertEquals(List.of(rectTo(100, 200, 798, 598)), selections);
+	}
+
+	@Test
+	void edgePanStopsAtTheReleaseAndAtReset() {
+		input.onMouseButton(LEFT, PRESS, SHIFT, 402, 302);
+		input.onMouseButton(LEFT, RELEASE, SHIFT, 0, 300);
+		double x = camera.centerX();
+		now += 100 * MS;
+		input.onFrame(0, 300);
+		assertEquals(x, camera.centerX(), EPS);
+
+		input.onMouseButton(LEFT, PRESS, SHIFT, 402, 302);
+		input.reset();
+		now += 100 * MS;
+		input.onFrame(0, 300);
+		assertEquals(x, camera.centerX(), EPS);
+		assertFalse(input.isSelecting());
+	}
+
+	@Test
+	void noEdgePanWithoutASelection() {
+		input.onFrame(0, 0);
+		now += 100 * MS;
+		input.onFrame(0, 0);
+		assertCameraAt(100, 200);
+		drag(0, 400, 300, 799, 300); // un pan normale che finisce al bordo: niente scorrimento in più
+		now += 100 * MS;
+		input.onFrame(799, 300);
+		assertCameraAt(100 - 399 / 4.0, 200);
+	}
+
+	@Test
+	void edgePanAloneMakesTheSelectionLargeEnough() {
+		input.onMouseButton(LEFT, PRESS, SHIFT, 790, 300); // già nella fascia, il mouse non si muove
+		input.onFrame(790, 300);
+		assertNull(input.selectionChunkRect());
+		now += 100 * MS;
+		input.onFrame(790, 300);
+		assertNotNull(input.selectionChunkRect());
+		input.onMouseButton(LEFT, RELEASE, SHIFT, 790, 300);
+		assertEquals(1, selections.size());
+		assertTrue(selections.get(0).width() > 1);
+	}
+
+	@Test
+	void tinySelectionIsStillIgnored() {
+		input.onMouseButton(LEFT, PRESS, SHIFT, 400, 300);
+		input.onFrame(401, 300);
+		assertNull(input.selectionChunkRect());
+		input.onScroll(1, 401, 300); // zoom sul cursore: l'angolo resta a ~1 px
+		assertNull(input.selectionChunkRect());
+		input.onMouseButton(LEFT, RELEASE, SHIFT, 401, 300);
+		assertTrue(selections.isEmpty());
+	}
+
+	@Test
+	void lockedSelectionZoomsOnTheCursorAndScrollsAtTheEdge() {
+		locked = true;
+		input.onMouseButton(LEFT, PRESS, SHIFT, 402, 302);
+		assertFalse(input.followsPlayer());
+		input.onFrame(442, 342);
+		double cx = camera.screenToChunkX(442);
+		input.onScroll(-2, 442, 342); // durante la selezione la camera è libera: zoom sul cursore
+		assertEquals(cx, camera.screenToChunkX(442), EPS);
+		assertEquals(new ChunkRect(100, 200, 110, 210), input.selectionChunkRect());
+		double centerX = camera.centerX();
+		input.onFrame(0, 342);
+		now += 50 * MS;
+		input.onFrame(0, 342);
+		assertTrue(camera.centerX() < centerX); // scorre anche col lucchetto
+		input.onMouseButton(LEFT, RELEASE, SHIFT, 0, 342);
+		assertTrue(input.followsPlayer()); // il lucchetto riprende al rilascio
+		assertEquals(100, selections.get(0).maxX());
+		assertEquals(1, selections.size());
+		// Finita la selezione lo zoom col lucchetto torna sul centro.
+		double before = camera.centerX();
+		input.onScroll(1, 100, 50);
+		assertEquals(before, camera.centerX(), EPS);
 	}
 }

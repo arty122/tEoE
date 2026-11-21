@@ -63,6 +63,16 @@ azione stanno nel menu del goal e sul click della rotellina.
   seguito mentre si muove; un altro click la sblocca. Da bloccata il trascinamento non sposta la mappa e lo zoom resta sul giocatore;
   Shift + trascinamento e menu funzionano come sempre. Vale per tutte le viste, resta chiudendo la mappa e si toglie
   alla disconnessione. In una vista che non può mostrare il giocatore la camera sta ferma.
+- **Selezione d'area** (Shift + trascinamento, al rilascio il menu dell'area): può essere più grande dello schermo.
+  Durante il trascinamento il primo angolo resta fermo sul suo chunk: con la rotellina si allontana o si avvicina la
+  mappa, e portando il cursore vicino a un bordo la mappa scorre, più veloce più si è vicini al bordo (negli angoli in
+  diagonale). Vale anche col lucchetto: la camera resta libera finché dura la selezione e al rilascio torna sul
+  giocatore. I limiti delle azioni (screenshot, trail, riempimento, goal) restano quelli di sempre.
+- **Tasti a mappa aperta**: accovacciarsi e scattare non arrivano al giocatore (Shift e Ctrl servono alla mappa),
+  qualunque tasto sia assegnato e anche con le opzioni *a interruttore* (lo stato dell'interruttore resta quello di
+  quando la mappa si è aperta); WASD e salto funzionano come sempre. Aprendo la mappa mentre sei accovacciato ti alzi;
+  uno scatto già in corso finisce quando smetti di andare avanti (il doppio W continua a far scattare). Il pilota
+  elytra, quando deve accovacciarsi per atterrare, lo fa anche a mappa aperta.
 - **Colori**: ARGB (l'alpha è la trasparenza) per dimensione e stato; le dimensioni custom usano i colori
   dell'Overworld.
 - **Nascondi coordinate** (spenta di default): per giocare o registrare senza mostrare dove sei. Tutti i testi della

@@ -2,12 +2,15 @@ package com.teoe.map.view;
 
 import com.teoe.map.compat.Client;
 
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
 
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Ingresso dai mixin su {@code MouseHandler} e {@code KeyboardHandler}. Pubblico solo perché lo chiamano i mixin: non
+ * Ingresso dai mixin su {@code MouseHandler} e {@code KeyboardHandler} (e, dal WP-78, su {@code KeyboardInput} e
+ * {@code ToggleKeyMapping}: {@link #filtersMovementKeys()}). Pubblico solo perché lo chiamano i mixin: non
  * va usato da altri WP. Gli eventi vanno alla mappa solo se è aperta e non c'è una {@code Screen} né un overlay
  * (schermata di caricamento).
  */
@@ -69,6 +72,27 @@ public final class MapInputHooks {
 			c.close();
 		}
 		return true;
+	}
+
+	/**
+	 * {@code true} se accovacciarsi e scattare non vanno al giocatore (WP-78, {@link MapKeyFilter}): mappa aperta e
+	 * nessuna {@code Screen}. Main thread (il tick dell'input).
+	 */
+	public static boolean filtersMovementKeys() {
+		return MapController.get().isOpen() && Client.screen() == null;
+	}
+
+	/**
+	 * {@code true} se la pressione di {@code key} va ignorata (WP-78, {@link MapKeyFilter#ignoresTogglePress}): mappa
+	 * aperta, {@code key} è accovacciarsi o scattare e la sua opzione è <i>interruttore</i>.
+	 */
+	public static boolean ignoresTogglePress(KeyMapping key, boolean down) {
+		if (!down || !filtersMovementKeys()) {
+			return false;
+		}
+		Options o = Minecraft.getInstance().options;
+		boolean toggleMode = key == o.keyShift && o.toggleCrouch().get() || key == o.keySprint && o.toggleSprint().get();
+		return MapKeyFilter.ignoresTogglePress(true, down, toggleMode);
 	}
 
 	static double guiX(Minecraft mc) {
