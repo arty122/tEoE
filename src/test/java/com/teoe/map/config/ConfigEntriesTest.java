@@ -30,6 +30,7 @@ import com.teoe.map.core.CellState;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.elytra.FlightMode;
 import com.teoe.map.minimap.MinimapPosition;
+import com.teoe.map.nav.ElytraEngine;
 import com.teoe.map.nav.follow.GoalSelector;
 
 import org.junit.jupiter.api.Test;
@@ -77,7 +78,7 @@ class ConfigEntriesTest {
 				"navFollowDirectionWeight", "navFollowAvoidWeight")) {
 			CATEGORY_OF.put(f, "nav");
 		}
-		for (String f : List.of("elytraPredictTerrain", "elytraNetherSeed", "elytraAutoSwap", "elytraSetbackRecovery",
+		for (String f : List.of("navElytraEngine", "elytraPredictTerrain", "elytraNetherSeed", "elytraAutoSwap", "elytraSetbackRecovery",
 				"elytraMinimumDurability", "elytraAllowEmergencyLand", "elytraMinFireworksBeforeLanding",
 				"elytraConserveFireworks", "elytraAutoTakeoff", "elytraFlightMode", "elytraFlightSpeed",
 				"elytraUnloadedChunkMargin", "elytraRenderPath", "elytraRenderSimulation", "elytraRenderRaytraces")) {
@@ -164,7 +165,7 @@ class ConfigEntriesTest {
 				"nav.follow_hop_weight", "nav.follow_direction_window", "nav.follow_recency_weight",
 				"nav.follow_direction_weight", "nav.follow_avoid_weight", "nav.follow_log_size"));
 		assertEquals(nav, ids(category("nav")));
-		assertEquals(List.of("elytra.predict_terrain", "elytra.nether_seed", "elytra.flight_mode",
+		assertEquals(List.of("elytra.engine", "elytra.predict_terrain", "elytra.nether_seed", "elytra.flight_mode",
 				"elytra.flight_speed", "elytra.unloaded_chunk_margin", "elytra.auto_swap", "elytra.setback_recovery",
 				"elytra.minimum_durability", "elytra.emergency_land", "elytra.min_fireworks",
 				"elytra.conserve_fireworks", "elytra.auto_takeoff", "elytra.render_path", "elytra.render_simulation",
@@ -214,6 +215,7 @@ class ConfigEntriesTest {
 		assertEquals(Kind.DOUBLE, entry("nav.follow_hop_weight").kind());
 		assertEquals(Kind.LONG, entry("elytra.nether_seed").kind());
 		assertEquals(Kind.ENUM, entry("elytra.flight_mode").kind());
+		assertEquals(Kind.ENUM, entry("elytra.engine").kind());
 		assertEquals(Kind.BOOL, entry("nav.trail_states.old").kind());
 	}
 
@@ -347,6 +349,36 @@ class ConfigEntriesTest {
 		@SuppressWarnings("unchecked")
 		EnumEntry<FlightMode> mode = (EnumEntry<FlightMode>) entry("elytra.flight_mode");
 		assertEquals(new Key(ConfigEntries.KEY + "elytra.flight_mode.packet"), mode.valueName(FlightMode.PACKET));
+		@SuppressWarnings("unchecked")
+		EnumEntry<ElytraEngine> engine = (EnumEntry<ElytraEngine>) entry("elytra.engine");
+		assertEquals(List.of(ElytraEngine.TEOE, ElytraEngine.BARITONE), engine.values());
+		assertEquals(ElytraEngine.TEOE, engine.defaultValue());
+		assertEquals(new Key(ConfigEntries.KEY + "elytra.engine.baritone"), engine.valueName(ElytraEngine.BARITONE));
+	}
+
+	/**
+	 * WP-83: senza Baritone (i test girano senza) il motore dell'elytra non si può cambiare, con il suo tooltip; il
+	 * valore resta e la bozza lo copia; tutte le altre voci si cambiano sempre.
+	 */
+	@Test
+	void theElytraEngineIsUnavailableWithoutBaritone() {
+		Entry<?> engine = entry("elytra.engine");
+		assertFalse(engine.isAvailable());
+		assertEquals(new Key(ConfigEntries.KEY + "elytra.engine.unavailable"), engine.unavailableTooltip());
+		assertEquals(new Key(ConfigEntries.KEY + "elytra.engine.tooltip"), engine.tooltip());
+		for (Entry<?> e : ConfigEntries.all()) {
+			if (e != engine) {
+				assertTrue(e.isAvailable(), e.id());
+				assertNull(e.unavailableTooltip(), e.id());
+			}
+		}
+		TeoeMapConfig c = new TeoeMapConfig();
+		c.navElytraEngine = ElytraEngine.BARITONE;
+		Draft draft = new Draft(c);
+		TeoeMapConfig target = new TeoeMapConfig();
+		draft.applyTo(target);
+		assertEquals(ElytraEngine.BARITONE, target.navElytraEngine, "scelto prima, resta salvato");
+		assertFalse(draft.isDefault(engine), "il ripristino resta attivo: si torna a TEOE");
 	}
 
 	// ------------------------------------------------------------------ parsing

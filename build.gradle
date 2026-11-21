@@ -23,6 +23,23 @@ repositories {
 		name = 'TerraformersMC'
 		url = 'https://maven.terraformersmc.com/'
 	}
+	// WP-83: Baritone distribuito da Meteor Client (facoltativo: solo compilazione, e runClient con -PwithBaritone).
+	maven {
+		name = 'MeteorSnapshots'
+		url = 'https://maven.meteordev.org/snapshots'
+		content {
+			includeGroup 'meteordevelopment'
+		}
+	}
+	// WP-83 (come il WP-15): la libreria del pathfinder elytra di Baritone. Nel jar di Baritone è annidata (JiJ), ma Loom
+	// non porta i jar annidati delle dipendenze nell'ambiente di sviluppo: per runClient -PwithBaritone serve a parte.
+	maven {
+		name = 'Babbaj'
+		url = 'https://babbaj.github.io/maven/'
+		content {
+			includeGroup 'dev.babbaj'
+		}
+	}
 }
 
 // WP-55: l'access widener è scritto con i nomi Mojang (intestazione "named", come vuole Loom con la rimappatura).
@@ -87,6 +104,15 @@ dependencies {
 	}
 	add(modLocalRuntime, "com.terraformersmc:modmenu:${project.modmenu_version}") {
 		exclude(group: "net.fabricmc.fabric-api")
+	}
+
+	// WP-83: Baritone è facoltativo. Si compila contro la sua API (solo il package nav.baritone la importa); nel jar della
+	// mod e tra le sue dipendenze non c'è. Con -PwithBaritone runClient lo carica (con la libreria del pathfinder);
+	// senza, runClient parte senza Baritone (prova dell'isolamento).
+	add(modCompileOnly, "meteordevelopment:baritone:${project.baritone_version}")
+	if (project.hasProperty('withBaritone')) {
+		add(modLocalRuntime, "meteordevelopment:baritone:${project.baritone_version}")
+		localRuntime "dev.babbaj:nether-pathfinder:${project.nether_pathfinder_version}"
 	}
 
 	testImplementation platform("org.junit:junit-bom:${project.junit_version}")

@@ -11,7 +11,8 @@
  * ({@link com.teoe.map.nav.TrailGridReader}, {@link com.teoe.map.nav.TrailScanJob}).
  * <p>
  * Package interno: le azioni del menu sono interne e le registra {@link com.teoe.map.nav.NavActions} (WP-49); le mod
- * esterne usano l'API pubblica ({@code com.teoe.map.api}, implementata in {@code com.teoe.map.bridge}). Dal WP-35 la
- * mod non usa più Baritone: l'elytra del Nether è il pilota di {@code com.teoe.map.elytra}.
+ * esterne usano l'API pubblica ({@code com.teoe.map.api}, implementata in {@code com.teoe.map.bridge}). Dal WP-35
+ * l'elytra del Nether è il pilota di {@code com.teoe.map.elytra}; dal WP-83, se Baritone è installato, può volare il suo
+ * processo elytra ({@link com.teoe.map.nav.ElytraEngine}, {@code com.teoe.map.nav.baritone}).
  */
 package com.teoe.map.nav;

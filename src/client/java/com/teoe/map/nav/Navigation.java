@@ -11,6 +11,8 @@ import com.teoe.map.core.CellState;
 import com.teoe.map.core.CoordText;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.elytra.ElytraPilot;
+import com.teoe.map.elytra.ElytraWorld;
+import com.teoe.map.nav.baritone.BaritoneSupport;
 import com.teoe.map.nav.follow.GoalSelector;
 import com.teoe.map.nav.follow.TrailChunkLog;
 import com.teoe.map.nav.follow.TrailFollower;
@@ -88,6 +90,22 @@ public final class Navigation {
 	private static @Nullable ClientLevel lastLevel;
 	/** La velocità verso il goal per il tempo stimato della coda in esecuzione (WP-82). Campioni dal main thread. */
 	private static final NavEta ETA = new NavEta();
+	/** Il driver elytra del motore scelto (WP-83, {@code navElytraEngine}). Solo main thread. */
+	private static final ElytraDriverChooser ELYTRA_DRIVERS = new ElytraDriverChooser(
+			() -> TeoeMapConfig.get().navElytraEngine,
+			new ElytraDriverChooser.Baritone() {
+				@Override
+				public boolean isAvailable() {
+					return BaritoneSupport.isAvailable();
+				}
+
+				@Override
+				public @Nullable NavDriver createDriver() {
+					return BaritoneSupport.createDriver();
+				}
+			},
+			() -> new ElytraDriver(ElytraDriver.Pilot.of(ElytraPilot.get())),
+			Navigation::releaseModPilot);
 
 	private Navigation() {
 	}
@@ -241,11 +259,28 @@ public final class Navigation {
 		return Component.translatable(boundKey, args);
 	}
 
+	/**
+	 * Il driver di una modalità, chiesto dal runner quando un driver parte: per {@code ELYTRA} quello del motore scelto
+	 * in quel momento (WP-83, {@link ElytraDriverChooser}).
+	 */
 	private static NavDriver driverFor(NavTask.Mode mode) {
 		return switch (mode) {
 			case LOOK -> LOOK;
-			case ELYTRA -> new ElytraDriver(ElytraDriver.Pilot.of(ElytraPilot.get()));
+			case ELYTRA -> ELYTRA_DRIVERS.create();
 		};
+	}
+
+	/**
+	 * Prima di volare con Baritone (WP-83): il pilota della mod si ferma (se vola ancora, per esempio dopo l'ultimo
+	 * goal di una coda) e il contesto del suo pathfinder si chiude, così {@code ElytraWorld} non impacchetta chunk per
+	 * niente. Tornando al motore della mod il pilota lo ricrea alla prima partenza ({@code ElytraWorld.acquire()}).
+	 */
+	private static void releaseModPilot() {
+		ElytraPilot pilot = ElytraPilot.get();
+		if (pilot.status() != ElytraPilot.Status.IDLE) {
+			pilot.stop();
+		}
+		ElytraWorld.destroy();
 	}
 
 	/**
@@ -260,6 +295,7 @@ public final class Navigation {
 		storeSession = null;
 		lastLevel = null;
 		ETA.reset();
+		ELYTRA_DRIVERS.resetSession();
 		TRAIL_FILLS.clear();
 		FOLLOWER.reset();
 		if (r != null) {

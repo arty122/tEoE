@@ -6,8 +6,6 @@ import com.teoe.map.core.DimKey;
 
 import org.jetbrains.annotations.Nullable;
 
-import java.util.EnumMap;
-import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
@@ -49,7 +47,6 @@ public final class NavRunner {
 	private final Function<NavTask.Mode, @Nullable NavDriver> driverFactory;
 	private final ToIntFunction<NavTask> reachRadius;
 	private final NavFeedback feedback;
-	private final Map<NavTask.Mode, NavDriver> drivers = new EnumMap<>(NavTask.Mode.class);
 	private final NavReadyGate gate;
 
 	private @Nullable DimKey lastDim;
@@ -58,6 +55,8 @@ public final class NavRunner {
 	/** {@code true} se nel tick precedente, nella stessa dimensione e level, la coda del giocatore non era vuota. */
 	private boolean hadTasks;
 	private @Nullable NavDriver active;
+	/** La modalità di {@link #active}. */
+	private NavTask.Mode activeMode = NavTask.Mode.LOOK;
 	private @Nullable UUID activeTask;
 	private @Nullable BlockXZ activeGoal;
 
@@ -68,7 +67,9 @@ public final class NavRunner {
 	}
 
 	/**
-	 * @param driverFactory il driver di una modalità, chiesto una volta; {@code null} se non è disponibile
+	 * @param driverFactory il driver di una modalità, chiesto quando un driver parte (non a ogni goal: il driver attivo
+	 *                      continua finché la modalità non cambia o il runner non lo ferma; WP-83); {@code null} se
+	 *                      non è disponibile
 	 * @param reachRadius   il raggio in blocchi entro cui il goal corrente dell'azione è raggiunto (letto a ogni tick):
 	 *                      quello della modalità, o il raggio ridotto del trail follower (WP-58)
 	 * @param gate          l'attesa a mondo pronto prima del driver (in gioco {@link NavReadyGate#WAIT_TICKS})
@@ -169,6 +170,7 @@ public final class NavRunner {
 		if (driver != active) {
 			stop();
 			active = driver;
+			activeMode = head.mode();
 		}
 		NavDriver.Status status;
 		try {
@@ -262,12 +264,16 @@ public final class NavRunner {
 		return d;
 	}
 
+	/**
+	 * Il driver della modalità: quello attivo se è della stessa modalità (goal dopo goal, azione dopo azione),
+	 * altrimenti uno nuovo dalla fabbrica (WP-83: così la scelta del motore dell'elytra vale dalla prossima partenza di
+	 * un driver, non a navigazione attiva).
+	 */
 	private @Nullable NavDriver driverFor(NavTask.Mode mode) {
-		NavDriver d = drivers.get(mode);
-		if (d == null && !drivers.containsKey(mode)) {
-			d = driverFactory.apply(mode);
-			drivers.put(mode, d);
+		NavDriver d = active;
+		if (d != null && mode == activeMode) {
+			return d;
 		}
-		return d;
+		return driverFactory.apply(mode);
 	}
 }
