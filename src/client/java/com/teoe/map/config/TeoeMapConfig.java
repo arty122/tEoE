@@ -10,6 +10,7 @@ import com.teoe.map.elytra.ElytraSettings;
 import com.teoe.map.elytra.FlightMode;
 import com.teoe.map.elytra.FlightSettings;
 import com.teoe.map.minimap.MinimapPosition;
+import com.teoe.map.nav.ElytraEngine;
 import com.teoe.map.nav.follow.FollowNavigatorType;
 import com.teoe.map.nav.follow.GoalSelector;
 import com.teoe.map.nav.plan.TrailGapFiller;
@@ -94,6 +95,8 @@ public final class TeoeMapConfig {
 	public static final int DEFAULT_NAV_TRAIL_FILL_RADIUS = TrailGapFiller.DEFAULT_RADIUS;
 	public static final int MIN_NAV_TRAIL_FILL_RADIUS = TrailGapFiller.MIN_RADIUS;
 	public static final int MAX_NAV_TRAIL_FILL_RADIUS = TrailGapFiller.MAX_RADIUS;
+	/** Il motore dell'elytra del Nether (WP-83): il pilota della mod. */
+	public static final ElytraEngine DEFAULT_NAV_ELYTRA_ENGINE = ElytraEngine.TEOE;
 	/** Il navigatore del trail follower (WP-47). */
 	public static final FollowNavigatorType DEFAULT_NAV_FOLLOW_NAVIGATOR = FollowNavigatorType.PREDICTIVE;
 	/** Dal WP-63 le due code insieme; una config che ha già un valore lo tiene ({@link #CONFIG_VERSION} non cambia). */
@@ -215,6 +218,12 @@ public final class TeoeMapConfig {
 	public double navFollowDirectionWeight = DEFAULT_NAV_FOLLOW_DIRECTION_WEIGHT;
 	/** Penalità dei candidati vicini ai NEW e all'altro tipo di old, 0..{@value #MAX_NAV_FOLLOW_AVOID_WEIGHT}. */
 	public double navFollowAvoidWeight = DEFAULT_NAV_FOLLOW_AVOID_WEIGHT;
+	/**
+	 * Chi vola le azioni del Nether (WP-83): il pilota della mod ({@code TEOE}) o, se è installato, Baritone
+	 * ({@code BARITONE}; senza Baritone vola la mod). Nome storico del campo tolto nel WP-35: una config di allora con
+	 * {@code "BARITONE"} lo riprende; un valore sconosciuto nel JSON torna al default. Letto quando un driver elytra parte.
+	 */
+	public ElytraEngine navElytraEngine = DEFAULT_NAV_ELYTRA_ENGINE;
 	/**
 	 * Il pathfinder elytra della mod (WP-32) prevede il terreno dei chunk del Nether non caricati col generatore di
 	 * prima della 1.16 e {@link #elytraNetherSeed}; {@code false}: le zone non caricate contano come aria.
@@ -500,6 +509,9 @@ public final class TeoeMapConfig {
 				MAX_ELYTRA_MINIMUM_DURABILITY);
 		elytraMinFireworksBeforeLanding = Math.clamp(elytraMinFireworksBeforeLanding, MIN_ELYTRA_MIN_FIREWORKS,
 				MAX_ELYTRA_MIN_FIREWORKS);
+		if (navElytraEngine == null) {
+			navElytraEngine = DEFAULT_NAV_ELYTRA_ENGINE;
+		}
 		if (elytraFlightMode == null) {
 			elytraFlightMode = FlightSettings.DEFAULT_FLIGHT_MODE;
 		}

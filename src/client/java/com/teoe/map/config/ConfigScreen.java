@@ -288,7 +288,9 @@ public final class ConfigScreen extends Screen {
 		int nameW = Math.max(10, controlX - GAP - nameX);
 
 		Component name = text(e.name());
-		@Nullable Tooltip tip = tooltip(e, name, nameW);
+		// WP-83: una voce che adesso non si può cambiare ha il controllo spento e il tooltip che dice perché
+		boolean available = e.isAvailable();
+		@Nullable Tooltip tip = tooltip(available ? e.tooltip() : e.unavailableTooltip(), name, nameW);
 		StringWidget label = new StringWidget(nameX, 0, nameW, WIDGET, name, font);
 		label.setMaxWidth(nameW);
 		if (tip != null) {
@@ -319,6 +321,7 @@ public final class ConfigScreen extends Screen {
 		if (tip != null && !(control instanceof CycleButton<?>)) {
 			control.setTooltip(tip);
 		}
+		control.active = available;
 		row.add(addRenderableWidget(control), 1);
 
 		Button reset = Button.builder(Component.literal("↺"), b -> {
@@ -332,10 +335,10 @@ public final class ConfigScreen extends Screen {
 		rows.add(row);
 	}
 
-	/** Il tooltip della voce: la sua descrizione e, se il nome non sta nella riga, il nome intero sopra. */
-	private @Nullable Tooltip tooltip(Entry<?> e, Component name, int nameW) {
+	/** Il tooltip della voce: la descrizione {@code label} e, se il nome non sta nella riga, il nome intero sopra. */
+	private @Nullable Tooltip tooltip(@Nullable Label label, Component name, int nameW) {
 		boolean clipped = font.width(name) > nameW;
-		Component desc = e.tooltip() == null ? null : text(e.tooltip());
+		Component desc = label == null ? null : text(label);
 		if (desc == null && !clipped) {
 			return null;
 		}

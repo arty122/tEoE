@@ -16,6 +16,7 @@ In [`docs/`](docs/):
 ./gradlew build                   # compila e testa tutte le versioni; jar in versions/<versione>/build/libs/
 ./gradlew test                    # esegue i test JUnit 5 (su tutte le versioni)
 ./gradlew :1.21.11:runClient      # avvia il client di sviluppo di una versione (anche :26.1.2, :26.2)
+./gradlew :1.21.11:runClient -PwithBaritone  # lo stesso, con Baritone (di Meteor) nel client di sviluppo
 ./gradlew "Reset active project"  # Stonecutter: torna alla versione di git (1.21.11), prima di ogni commit
 ```
 
@@ -29,7 +30,8 @@ sempre disponibile: scrive una fotografia del pilota elytra in `<cartella del gi
 
 Dipendenze a runtime, della stessa versione di Minecraft del jar: Fabric Loader (0.19.5 per la 1.21.11, 0.20.1 per
 le 26.x) e Fabric API; Mod Menu facoltativo (Cloth Config non serve più). Baritone non serve: la navigazione elytra nel
-Nether (pathfinder, pilota e decollo) è integrata nella mod.
+Nether (pathfinder, pilota e decollo) è integrata nella mod. Se Baritone è installato (anche quello dentro Meteor
+Client) si può scegliere di volare con lui (*Motore dell'elytra*, sotto).
 
 ## Configurazione
 
@@ -187,6 +189,19 @@ pausa lo sospende. Se la trail finisce si disconnette, come *Finisci qui*.
 
 ### Elytra
 
+- **Motore dell'elytra**: chi vola le azioni del Nether. *tEoE Map* (default) è il pilota della mod, con tutte le
+  opzioni qui sotto. *Baritone* fa volare il processo elytra di Baritone; si può scegliere solo se Baritone è nella
+  cartella `mods` (per esempio quello di Meteor Client), altrimenti la voce è spenta. Se Baritone si toglie dopo averlo
+  scelto, vola la mod. Il cambio vale dalla prossima partenza della navigazione: in volo si continua con il motore di
+  prima, per cambiarlo si mette in pausa e si riprende. Con Baritone la mod gli passa a ogni goal la **previsione del
+  terreno**, il **seme del Nether**, il **decollo automatico** (il salto da un bordo di Baritone), il **cambio
+  dell'elytra** con la **durabilità minima**, i **fuochi minimi prima di atterrare**, l'**atterraggio d'emergenza** e il
+  **risparmio dei fuochi**, e accetta i suoi termini dell'elytra; le altre impostazioni sono quelle di Baritone (si
+  cambiano con i suoi comandi, `#set …`). Con Baritone non valgono la modalità di volo (Baritone vola sempre come
+  *Legit*) e la sua velocità, la distanza dai chunk non caricati, *Togli e rimetti l'elytra ai setback*, le linee nel
+  mondo della mod e `/teoemap elytra dump`: restano salvate e tornano a valere col pilota della mod. Restano uguali
+  code, raggio di arrivo, pausa e ripresa (Baritone si ferma), *Finisci qui* e tempo stimato; dopo l'ultimo goal
+  Baritone atterra da solo.
 - **Modalità di volo**:
   - *Legit*: il volo di Baritone, che imita un giocatore con la planata e i fuochi d'artificio (adatto ai server con
     anticheat).

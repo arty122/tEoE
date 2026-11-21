@@ -5,6 +5,8 @@ import com.teoe.map.core.DimKey;
 import com.teoe.map.elytra.FlightMode;
 import com.teoe.map.elytra.FlightSettings;
 import com.teoe.map.minimap.MinimapPosition;
+import com.teoe.map.nav.ElytraEngine;
+import com.teoe.map.nav.baritone.BaritoneSupport;
 import com.teoe.map.nav.follow.FollowNavigatorType;
 import com.teoe.map.nav.follow.GoalSelector;
 
@@ -19,6 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -171,6 +174,8 @@ public final class ConfigEntries {
 		private final Function<TeoeMapConfig, T> getter;
 		private final BiConsumer<TeoeMapConfig, T> setter;
 		private final T defaultValue;
+		private @Nullable BooleanSupplier available;
+		private @Nullable Label unavailableTooltip;
 
 		Entry(String id, String field, Kind kind, Label name, @Nullable Label tooltip,
 				Function<TeoeMapConfig, T> getter, BiConsumer<TeoeMapConfig, T> setter, T defaultValue) {
@@ -216,6 +221,27 @@ public final class ConfigEntries {
 
 		public void set(TeoeMapConfig c, T value) {
 			setter.accept(c, Objects.requireNonNull(value));
+		}
+
+		/**
+		 * WP-83: la voce si può cambiare solo se {@code available} è vero (letto a ogni apertura della schermata);
+		 * altrimenti il controllo è spento, con {@code tooltip} al posto della descrizione. Il valore resta salvato.
+		 */
+		Entry<T> availableWhen(BooleanSupplier available, Label tooltip) {
+			this.available = Objects.requireNonNull(available);
+			this.unavailableTooltip = Objects.requireNonNull(tooltip);
+			return this;
+		}
+
+		/** {@code false} se la voce non si può cambiare adesso (il controllo è spento, WP-83). */
+		public boolean isAvailable() {
+			BooleanSupplier a = available;
+			return a == null || a.getAsBoolean();
+		}
+
+		/** Il tooltip della voce quando non si può cambiare ({@link #isAvailable()} falso); {@code null} se lo è sempre. */
+		public @Nullable Label unavailableTooltip() {
+			return unavailableTooltip;
 		}
 
 		/** Il valore di {@code c} è il default (come appare nella schermata). */
@@ -823,6 +849,11 @@ public final class ConfigEntries {
 		out.add(new Category("nav", key("nav"), nav));
 
 		out.add(new Category("elytra", key("elytra"), List.of(
+				// WP-83: in cima; senza Baritone il controllo è spento
+				enumField("elytra.engine", "navElytraEngine", c -> c.navElytraEngine,
+						(c, v) -> c.navElytraEngine = v, d.navElytraEngine,
+						ConfigEntries.<ElytraEngine>enumNames("elytra.engine"))
+						.availableWhen(BaritoneSupport::isAvailable, key("elytra.engine.unavailable")),
 				toggle("elytra.predict_terrain", "elytraPredictTerrain", true, c -> c.elytraPredictTerrain,
 						(c, v) -> c.elytraPredictTerrain = v, d.elytraPredictTerrain),
 				new LongEntry("elytra.nether_seed", "elytraNetherSeed", key("elytra.nether_seed"),

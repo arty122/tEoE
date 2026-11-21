@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.teoe.map.core.CellState;
@@ -12,6 +13,7 @@ import com.teoe.map.core.DimKey;
 import com.teoe.map.elytra.FlightMode;
 import com.teoe.map.elytra.FlightSettings;
 import com.teoe.map.minimap.MinimapPosition;
+import com.teoe.map.nav.ElytraEngine;
 import com.teoe.map.nav.follow.FollowNavigatorType;
 import com.teoe.map.nav.follow.GoalSelector;
 import com.teoe.map.nav.plan.TrailGapFiller;
@@ -834,29 +836,52 @@ class TeoeMapConfigTest {
 	}
 
 	/**
-	 * WP-35: una config del WP-33 con {@code navElytraEngine} (tolto, anche con {@code BARITONE}) si legge senza
-	 * {@code .corrupt}: altre opzioni conservate, file non riscritto, campo vecchio sparito al prossimo salvataggio.
+	 * WP-83: {@code navElytraEngine} di nuovo (tolto nel WP-35, stesso nome): default {@code TEOE}, round-trip, una config
+	 * del WP-33 con {@code "BARITONE"} lo riprende, valore sconosciuto o {@code null} → default, config senza il campo →
+	 * default; sempre senza {@code .corrupt}, altre opzioni conservate e file non riscritto alla lettura.
 	 * {@code navBaritoneReachRadius} mantiene il nome.
 	 */
 	@Test
-	void wp33ConfigWithElytraEngineLoadsWithoutCorrupt() throws Exception {
+	void elytraEngineHasDefaultRoundTripAndAcceptsTheWp33Value() throws Exception {
+		TeoeMapConfig d = TeoeMapConfig.loadOrCreate(file());
+		assertEquals(ElytraEngine.TEOE, d.navElytraEngine);
+
+		TeoeMapConfig c = new TeoeMapConfig();
+		c.navElytraEngine = ElytraEngine.BARITONE;
+		c.write(file());
+		assertEquals(ElytraEngine.BARITONE, TeoeMapConfig.load(file()).navElytraEngine);
+		assertEquals("BARITONE", JsonParser.parseString(Files.readString(file())).getAsJsonObject()
+				.get("navElytraEngine").getAsString());
+
 		TeoeMapConfig old = new TeoeMapConfig();
 		old.navBaritoneReachRadius = 120;
 		old.elytraAutoSwap = false;
 		JsonObject json = JsonParser.parseString(old.toJson()).getAsJsonObject();
-		assertFalse(json.has("navElytraEngine"));
 		assertTrue(json.has("navBaritoneReachRadius"), "nome storico del campo");
-		for (String engine : new String[] {"BARITONE", "TEOE", "PIPPO"}) {
-			json.addProperty("navElytraEngine", engine);
+		json.remove("navElytraEngine");
+		Files.writeString(file(), json.toString(), StandardCharsets.UTF_8);
+		TeoeMapConfig missing = TeoeMapConfig.loadOrCreate(file());
+		assertEquals(ElytraEngine.TEOE, missing.navElytraEngine, "config senza il campo");
+		assertEquals(120, missing.navBaritoneReachRadius);
+		assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")));
+
+		for (String engine : new String[] {"BARITONE", "TEOE", "PIPPO", null}) {
+			if (engine == null) {
+				json.add("navElytraEngine", JsonNull.INSTANCE);
+			} else {
+				json.addProperty("navElytraEngine", engine);
+			}
 			Files.writeString(file(), json.toString(), StandardCharsets.UTF_8);
 
-			TeoeMapConfig c = TeoeMapConfig.loadOrCreate(file());
-			assertEquals(120, c.navBaritoneReachRadius, engine);
-			assertFalse(c.elytraAutoSwap, engine);
+			TeoeMapConfig e = TeoeMapConfig.loadOrCreate(file());
+			ElytraEngine expected = "BARITONE".equals(engine) ? ElytraEngine.BARITONE : ElytraEngine.TEOE;
+			assertEquals(expected, e.navElytraEngine, engine);
+			assertEquals(120, e.navBaritoneReachRadius, engine);
+			assertFalse(e.elytraAutoSwap, engine);
 			assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")), engine);
 			assertEquals(json.toString(), Files.readString(file()), "il file non viene riscritto alla lettura");
-			assertFalse(JsonParser.parseString(c.toJson()).getAsJsonObject().has("navElytraEngine"),
-					"al prossimo salvataggio il campo sparisce");
+			assertEquals(expected.name(), JsonParser.parseString(e.toJson()).getAsJsonObject()
+					.get("navElytraEngine").getAsString(), "al salvataggio il valore normalizzato");
 		}
 	}
 
