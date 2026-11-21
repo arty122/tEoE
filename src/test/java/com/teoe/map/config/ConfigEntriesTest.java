@@ -66,6 +66,7 @@ class ConfigEntriesTest {
 		CATEGORY_OF.put("backgroundOpacity", "map");
 		CATEGORY_OF.put("showGrid", "map");
 		CATEGORY_OF.put("hideCoords", "map");
+		CATEGORY_OF.put("showPins", "map");
 		CATEGORY_OF.put("minimapEnabled", "minimap");
 		CATEGORY_OF.put("minimapPosition", "minimap");
 		CATEGORY_OF.put("minimapSize", "minimap");
@@ -149,7 +150,7 @@ class ConfigEntriesTest {
 	@Test
 	void sameEntriesInTheSameOrderAsTheOldScreen() {
 		assertEquals(List.of("overlay.nether_alpha", "overlay.inset"), ids(category("overlay")));
-		assertEquals(List.of("map.background", "map.grid", "map.hide_coords"), ids(category("map")));
+		assertEquals(List.of("map.background", "map.grid", "map.hide_coords", "map.show_pins"), ids(category("map")));
 		assertEquals(List.of("minimap.enabled", "minimap.position", "minimap.size"), ids(category("minimap")));
 		List<String> trail = new ArrayList<>();
 		for (CellState s : TeoeMapConfig.STATES) {

@@ -6,6 +6,7 @@ import com.teoe.map.core.DimKey;
 import com.teoe.map.core.DimTransform;
 import com.teoe.map.nav.NavLayer;
 import com.teoe.map.nav.TrailFillLayer;
+import com.teoe.map.pin.PinLayer;
 import com.teoe.map.render.ChunkLayer;
 import com.teoe.map.render.ChunkLayerStyle;
 import com.teoe.map.render.GridLayer;
@@ -44,8 +45,9 @@ public final class ViewManager {
 	private float overlayInset = DEFAULT_OVERLAY_INSET;
 
 	/**
-	 * La vista della dimensione {@code dim}: griglia, chunk di {@code dim}, checkpoint di {@code dim}, goal della
-	 * navigazione di {@code dim} (WP-16), giocatore; nel Nether anche le celle presunte delle trail (WP-27). Il percorso
+	 * La vista della dimensione {@code dim}: griglia, chunk di {@code dim}, pin di {@code dim} (WP-79), checkpoint di
+	 * {@code dim}, goal della navigazione di {@code dim} (WP-16), giocatore; nel Nether anche le celle presunte delle
+	 * trail (WP-27), sotto i pin. Il percorso
 	 * elytra non si disegna sulla mappa (WP-51), solo nel mondo.
 	 */
 	public MapView viewFor(DimKey dim) {
@@ -55,6 +57,7 @@ public final class ViewManager {
 				// celle presunte delle trail in coda (WP-27), sopra i chunk del Nether
 				layers.add(new TrailFillLayer(ChunkLayerStyle.DEFAULT.alpha(), 1));
 			}
+			layers.add(new PinLayer(Set.of(d)));
 			layers.add(new CheckpointLayer(Set.of(d)));
 			layers.addAll(List.of(new NavLayer(Set.of(d)), new PlayerLayer()));
 			return new MapView(TeoeMapClient.MOD_ID + ":" + d.id(), dimName(d), d, List.copyOf(layers));
@@ -62,7 +65,8 @@ public final class ViewManager {
 	}
 
 	/**
-	 * L'overlay OW+Nether (SPEC §7.3), con i checkpoint e i goal della navigazione di entrambe le dimensioni.
+	 * L'overlay OW+Nether (SPEC §7.3), con i pin (WP-79), i checkpoint e i goal della navigazione di entrambe le
+	 * dimensioni.
 	 */
 	public MapView overlay() {
 		if (overlay == null) {
@@ -71,6 +75,7 @@ public final class ViewManager {
 					new ChunkLayer(DimKey.NETHER, new ChunkLayerStyle(overlayNetherAlpha, 1f, DimTransform.SCALE)),
 					new TrailFillLayer(overlayNetherAlpha, DimTransform.SCALE),
 					new ChunkLayer(DimKey.OVERWORLD, new ChunkLayerStyle(1f, overlayInset, 1)),
+					new PinLayer(Set.of(DimKey.OVERWORLD, DimKey.NETHER)),
 					new CheckpointLayer(Set.of(DimKey.OVERWORLD, DimKey.NETHER)),
 					new NavLayer(Set.of(DimKey.OVERWORLD, DimKey.NETHER)),
 					new PlayerLayer()));

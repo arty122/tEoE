@@ -24,6 +24,9 @@ import com.teoe.map.elytra.ElytraPathPreview;
 import com.teoe.map.nav.Navigation;
 import com.teoe.map.nav.follow.TrailChunkLog;
 import com.teoe.map.nav.follow.TrailFollower;
+import com.teoe.map.pin.Pin;
+import com.teoe.map.pin.PinStore;
+import com.teoe.map.pin.Pins;
 import com.teoe.map.render.CacheStats;
 import com.teoe.map.render.TileTextureCache;
 import com.teoe.map.session.MapSession;
@@ -73,7 +76,10 @@ import java.util.concurrent.TimeUnit;
  *       sulla mappa ({@link ElytraPathPreview}, WP-32); {@code elytra clear} la cancella;</li>
  *   <li>{@code elytra dump [raggio]}: fotografia del pilota elytra ({@link ElytraDump}, WP-42) in
  *       {@code <gameDir>/teoe_map/diagnostics/elytra-<data>.json}, scritta sul thread di IO;</li>
- *   <li>{@code api …}: prova dell'API pubblica senza una mod esterna ({@link ApiDebugCommands}, WP-49).</li>
+ *   <li>{@code api …}: prova dell'API pubblica senza una mod esterna ({@link ApiDebugCommands}, WP-49);</li>
+ *   <li>{@code pins fill <numero> <raggio>}: pin sintetici ({@link SyntheticPins}, WP-79) nella dimensione corrente,
+ *       entro {@code raggio} blocchi per asse dal giocatore, per provare il disegno con molti pin;
+ *       {@code pins clear} toglie solo quelli sintetici.</li>
  * </ul>
  * Tutti i comandi partono dal main thread e non fanno IO lì.
  * <p>
@@ -87,6 +93,8 @@ public final class DebugCommands {
 	/** Seme fisso: due {@code fill} uguali scrivono le stesse celle. */
 	static final long SEED = 0x7E0E_3A9L;
 	static final int MAX_RADIUS = 500_000;
+	/** Pin sintetici al massimo per {@code pins fill}. */
+	static final int MAX_PINS = 200_000;
 	private static final long PROGRESS_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(10);
 
 	/** Scansione del disco per {@code stats}: fuori dal main thread e senza occupare il thread di IO della mappa. */
@@ -189,6 +197,14 @@ public final class DebugCommands {
 						})
 						.then(literal("confirm").executes(c -> wipe(c.getSource()))))
 				.then(ApiDebugCommands.node())
+				.then(literal("pins")
+						.then(literal("fill")
+								.then(argument("count", IntegerArgumentType.integer(1, MAX_PINS))
+										.then(argument("radius", IntegerArgumentType.integer(1, MAX_RADIUS))
+												.executes(c -> pinsFill(c.getSource(),
+														IntegerArgumentType.getInteger(c, "count"),
+														IntegerArgumentType.getInteger(c, "radius"))))))
+						.then(literal("clear").executes(c -> pinsClear(c.getSource()))))
 				.then(literal("debug").executes(c -> {
 					boolean on = DebugOverlay.toggle();
 					c.getSource().sendFeedback(Component.literal("Overlay di debug " + (on ? "attivo" : "spento")));
@@ -266,6 +282,41 @@ public final class DebugCommands {
 			TeoeMapClient.LOGGER.info(msg);
 			chat(Component.literal(msg).withStyle(r.cancelled() ? ChatFormatting.YELLOW : ChatFormatting.GREEN));
 		}));
+		return 1;
+	}
+
+	/** {@code pins fill}: pin sintetici intorno al giocatore, nella sua dimensione (WP-79). */
+	private static int pinsFill(FabricClientCommandSource src, int count, int radius) {
+		MapSession session = MapSession.current().orElse(null);
+		PinStore store = Pins.current();
+		if (session == null || session.activeDim() == null || store == null) {
+			src.sendError(Component.literal("Nessuna sessione della mappa attiva"));
+			return 0;
+		}
+		if (!store.isLoaded()) {
+			src.sendError(Component.literal("Pin non ancora caricati: riprova tra un attimo"));
+			return 0;
+		}
+		DimKey dim = session.activeDim();
+		List<Pin> pins = SyntheticPins.generate(dim, src.getPlayer().getBlockX(), src.getPlayer().getBlockZ(), radius,
+				count, SEED + store.all().size(), System.currentTimeMillis());
+		store.addAll(pins);
+		src.sendFeedback(Component.literal(String.format(Locale.ROOT,
+				"%,d pin sintetici in %s entro %,d blocchi; totale %,d. /teoemap pins clear per toglierli", count,
+				dim.id(), radius, store.all().size())));
+		return 1;
+	}
+
+	/** {@code pins clear}: toglie i pin sintetici (WP-79). */
+	private static int pinsClear(FabricClientCommandSource src) {
+		PinStore store = Pins.current();
+		if (store == null) {
+			src.sendError(Component.literal("Nessuna sessione della mappa attiva"));
+			return 0;
+		}
+		int removed = store.removeIf(p -> SyntheticPins.SOURCE.equals(p.source()));
+		src.sendFeedback(Component.literal(String.format(Locale.ROOT, "%,d pin sintetici tolti; restano %,d", removed,
+				store.all().size())));
 		return 1;
 	}
 

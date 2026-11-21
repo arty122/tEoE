@@ -750,7 +750,8 @@ public final class ConfigEntries {
 						(c, v) -> c.backgroundOpacity = v, d.backgroundOpacity, 0),
 				toggle("map.grid", "showGrid", false, c -> c.showGrid, (c, v) -> c.showGrid = v, d.showGrid),
 				toggle("map.hide_coords", "hideCoords", true, c -> c.hideCoords, (c, v) -> c.hideCoords = v,
-						d.hideCoords))));
+						d.hideCoords),
+				toggle("map.show_pins", "showPins", true, c -> c.showPins, (c, v) -> c.showPins = v, d.showPins))));
 
 		out.add(new Category("minimap", key("minimap"), List.of(
 				toggle("minimap.enabled", "minimapEnabled", true, c -> c.minimapEnabled,

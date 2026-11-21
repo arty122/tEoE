@@ -16,6 +16,7 @@ import com.teoe.map.minimap.Minimap;
 import com.teoe.map.nav.NavActions;
 import com.teoe.map.nav.NavQuickClick;
 import com.teoe.map.nav.Navigation;
+import com.teoe.map.pin.Pins;
 import com.teoe.map.session.SessionManager;
 import com.teoe.map.view.MapController;
 
@@ -36,6 +37,7 @@ public class TeoeMapClient implements ClientModInitializer {
 		Classifiers.initFromSystemProperty();
 		SessionManager.init();
 		Checkpoints.init(); // dopo SessionManager: al JOIN la sessione è già aperta
+		Pins.init(); // pin del giocatore (WP-79), come i checkpoint
 		Navigation.init(); // coda di navigazione (SPEC §15), come i checkpoint
 		ElytraWorld.init(); // contesto del pathfinder elytra del Nether (WP-32)
 		RotationControl.init(); // rotazioni del pilota elytra con free look (WP-33)

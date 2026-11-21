@@ -144,6 +144,11 @@ public final class TeoeMapConfig {
 	 * e chunk. Letto a ogni uso.
 	 */
 	public boolean hideCoords = false;
+	/**
+	 * <i>Mostra i pin</i> (WP-79): spento, i pin non si disegnano né si colpiscono (mappa e minimappa); i comandi per
+	 * aggiungerli restano. Letto a ogni uso.
+	 */
+	public boolean showPins = true;
 	/** Minimappa nell'HUD (WP-14). */
 	public boolean minimapEnabled = true;
 	/** Una delle 6 posizioni; un valore sconosciuto nel JSON torna al default. */
