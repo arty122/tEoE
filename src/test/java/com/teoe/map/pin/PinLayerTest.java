@@ -271,15 +271,57 @@ class PinLayerTest {
 		PinIndex index = PinIndex.of(List.of(icon));
 		PinDrawPlan plan = new PinDrawPlan(Set.of(DimKey.OVERWORLD));
 		Camera cam = camera(32, 0, 0); // punta in (101, 101)
-		assertEquals(95, PinDrawPlan.iconLeft(icon, 101));
-		assertEquals(95, PinDrawPlan.iconTop(icon, 101));
-		assertEquals(100, PinDrawPlan.iconLeft(at(DimKey.OVERWORLD, 0, 0), 101), "la bandierina no");
-		assertEquals(89, PinDrawPlan.iconTop(at(DimKey.OVERWORLD, 0, 0), 101));
+		assertEquals(95, PinDrawPlan.iconLeft(icon, 101, 12));
+		assertEquals(95, PinDrawPlan.iconTop(icon, 101, 12));
+		assertEquals(100, PinDrawPlan.iconLeft(at(DimKey.OVERWORLD, 0, 0), 101, 12), "la bandierina no");
+		assertEquals(89, PinDrawPlan.iconTop(at(DimKey.OVERWORLD, 0, 0), 101, 12));
 		assertSame(icon, plan.hitTest(index, OVERWORLD, cam, 101, 101), "il blocco sta al centro dell'icona");
 		assertSame(icon, plan.hitTest(index, OVERWORLD, cam, 94, 106));
 		assertSame(icon, plan.hitTest(index, OVERWORLD, cam, 107.5, 94));
 		assertNull(plan.hitTest(index, OVERWORLD, cam, 101, 90), "sopra l'icona, dove sarebbe la bandierina");
 		assertNull(plan.hitTest(index, OVERWORLD, cam, 93, 101));
 		assertNull(plan.hitTest(index, OVERWORLD, cam, 101, 108));
+	}
+
+	/** WP-85: 12 px dallo zoom di default in su, 1 px in meno per dimezzamento, mai sotto i 4 px. */
+	@Test
+	void iconsShrinkWhenZoomingOutDownToTheMinimum() {
+		assertEquals(12, PinDrawPlan.iconSize(32));
+		assertEquals(12, PinDrawPlan.iconSize(PinDrawPlan.FULL_SIZE_PPC));
+		assertEquals(11, PinDrawPlan.iconSize(2));
+		assertEquals(10, PinDrawPlan.iconSize(1));
+		assertEquals(8, PinDrawPlan.iconSize(0.25));
+		assertEquals(4, PinDrawPlan.iconSize(1 / 64.0));
+		assertEquals(4, PinDrawPlan.iconSize(1 / 4096.0));
+		assertEquals(4, PinDrawPlan.iconSize(0));
+		int previous = Integer.MAX_VALUE;
+		for (double ppc = 32; ppc > 1e-4; ppc *= 0.9) {
+			int size = PinDrawPlan.iconSize(ppc);
+			assertTrue(size <= previous && size >= PinDrawPlan.MIN_ICON_SIZE && size <= PinDrawPlan.ICON_SIZE, ppc + "");
+			previous = size;
+		}
+		// Bandierina di 4 px: la punta dell'asta sul bordo sinistro; icona della mod centrata.
+		Pin flag = at(DimKey.OVERWORLD, 0, 0);
+		Pin icon = new Pin(UUID.randomUUID(), DimKey.OVERWORLD, 0, 0, 0, "mymod", "mymod:x.png", null);
+		assertEquals(101, PinDrawPlan.iconLeft(flag, 101, 4));
+		assertEquals(97, PinDrawPlan.iconTop(flag, 101, 4));
+		assertEquals(99, PinDrawPlan.iconLeft(icon, 101, 4));
+		assertEquals(99, PinDrawPlan.iconTop(icon, 101, 4));
+	}
+
+	/** WP-85: lontano disegno e hit-test usano l'icona piccola. */
+	@Test
+	void farAwayTheHitAreaIsTheSmallIcon() {
+		Pin a = at(DimKey.OVERWORLD, 0, 0);
+		PinIndex index = PinIndex.of(List.of(a));
+		PinDrawPlan plan = new PinDrawPlan(Set.of(DimKey.OVERWORLD));
+		Camera cam = camera(1 / 64.0, 0, 0); // icona di 4 px, punta in (100, 100) circa
+		PinDrawPlan.Placed p = plan.visible(index, OVERWORLD, cam).getFirst();
+		assertEquals(4, p.size());
+		int left = PinDrawPlan.iconLeft(a, p.x(), 4);
+		int top = PinDrawPlan.iconTop(a, p.y(), 4);
+		assertSame(a, plan.hitTest(index, OVERWORLD, cam, left + 2, top + 2));
+		assertNull(plan.hitTest(index, OVERWORLD, cam, left + 2, top - 3), "dove la bandierina grande arriverebbe");
+		assertNull(plan.hitTest(index, OVERWORLD, cam, left + 7, top + 2));
 	}
 }

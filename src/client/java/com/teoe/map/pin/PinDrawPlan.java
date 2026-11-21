@@ -33,6 +33,10 @@ import java.util.Set;
  * <b>Per frame:</b> i pin tenuti stanno in un {@link PinIndex} loro, con celle di circa {@link #CELL_PX} px alla scala
  * del livello; si chiedono solo le celle intorno allo schermo (e intorno al cursore per l'hit-test), quindi il costo
  * dipende dai pin tenuti vicini allo schermo, non dal totale.
+ * <p>
+ * <b>Grandezza</b> (WP-85): l'icona è grande {@link #ICON_SIZE} px dallo zoom {@link #FULL_SIZE_PPC} in su e perde
+ * 1 px a ogni dimezzamento dello zoom, fino a {@link #MIN_ICON_SIZE} px ({@link #iconSize}); la distanza minima del
+ * diradamento non cambia, quindi da lontano le icone piccole non si sovrappongono.
  */
 final class PinDrawPlan {
 	/** Distanza minima tra due pin disegnati, in pixel della GUI. */
@@ -41,11 +45,16 @@ final class PinDrawPlan {
 	static final int MAX_LEVELS = 4;
 	static final int MIN_LEVEL = -16;
 	static final int MAX_LEVEL = 6;
-	/** Lato dell'icona sullo schermo, in pixel della GUI. */
+	/** Lato massimo dell'icona sullo schermo, in pixel della GUI: dallo zoom {@link #FULL_SIZE_PPC} in su. */
 	static final int ICON_SIZE = 12;
+	/** Lato minimo dell'icona sullo schermo, in pixel della GUI (WP-85): a zoom lontano non scende sotto. */
+	static final int MIN_ICON_SIZE = 4;
+	/** Pixel per chunk da cui l'icona è grande {@link #ICON_SIZE} (lo zoom di default della mappa, WP-85). */
+	static final double FULL_SIZE_PPC = 4;
 	/**
-	 * Dove sta la punta dell'asta nella bandierina: l'icona va da {@code x - ICON_TIP_X} a {@code x - ICON_TIP_X + 12}.
-	 * Le icone delle mod (WP-80) stanno invece centrate sul blocco ({@link #iconLeft}).
+	 * Dove sta la punta dell'asta nella bandierina grande {@link #ICON_SIZE}: l'icona va da {@code x - ICON_TIP_X} a
+	 * {@code x - ICON_TIP_X + 12}; più piccola, in proporzione ({@link #iconLeft}). Le icone delle mod (WP-80) stanno
+	 * invece centrate sul blocco.
 	 */
 	static final int ICON_TIP_X = 1;
 	/** {@code log2} del lato delle celle dell'indice dei pin tenuti, in pixel alla scala del livello. */
@@ -66,8 +75,8 @@ final class PinDrawPlan {
 	};
 	private int levelsBuilt;
 
-	/** Un pin sullo schermo: la punta dell'asta in {@code (x, y)}, pixel della GUI. */
-	record Placed(Pin pin, double x, double y, boolean otherDim) {
+	/** Un pin sullo schermo: la punta dell'asta in {@code (x, y)}, pixel della GUI; l'icona grande {@code size} px. */
+	record Placed(Pin pin, double x, double y, boolean otherDim, int size) {
 	}
 
 	/** I pin tenuti a un livello, con il loro indice. */
@@ -86,6 +95,22 @@ final class PinDrawPlan {
 	/** I livelli calcolati finora (per i test: un pan non ricalcola). */
 	int levelsBuilt() {
 		return levelsBuilt;
+	}
+
+	/**
+	 * Il lato dell'icona in pixel della GUI allo zoom {@code pixelsPerChunk} (WP-85): {@link #ICON_SIZE} da
+	 * {@link #FULL_SIZE_PPC} in su, poi 1 px in meno per ogni dimezzamento (arrotondato), mai meno di
+	 * {@link #MIN_ICON_SIZE}.
+	 */
+	static int iconSize(double pixelsPerChunk) {
+		if (pixelsPerChunk >= FULL_SIZE_PPC) {
+			return ICON_SIZE;
+		}
+		if (!(pixelsPerChunk > 0)) {
+			return MIN_ICON_SIZE;
+		}
+		double halvings = Math.log(FULL_SIZE_PPC / pixelsPerChunk) / Math.log(2);
+		return (int) Math.max(MIN_ICON_SIZE, Math.round(ICON_SIZE - halvings));
 	}
 
 	/** Il livello del diradamento per {@code pixelsPerChunk}: {@code floor(log2)}, entro {@link #MIN_LEVEL}..{@link #MAX_LEVEL}. */
@@ -224,15 +249,15 @@ final class PinDrawPlan {
 	}
 
 	/**
-	 * Il pin sotto il cursore {@code (x, y)}: tra i pin tenuti allo zoom della camera, quelli con l'icona (12 × 12 px,
-	 * con 1 px in più intorno, {@link #iconContains}) sotto il cursore; vince il più recente (disegnato sopra).
+	 * Il pin sotto il cursore {@code (x, y)}: tra i pin tenuti allo zoom della camera, quelli con l'icona (grande
+	 * {@link #iconSize}, con 1 px in più intorno, {@link #iconContains}) sotto il cursore; vince il più recente (disegnato sopra).
 	 * {@code null} se non c'è.
 	 */
 	@Nullable Pin hitTest(PinIndex index, MapView view, Camera cam, double x, double y) {
 		List<Placed> near = placedIn(index, view, cam, x - MARGIN, y - MARGIN, x + MARGIN, y + MARGIN);
 		for (int i = near.size() - 1; i >= 0; i--) {
 			Placed p = near.get(i);
-			if (iconContains(p.pin(), p.x(), p.y(), x, y)) {
+			if (iconContains(p.pin(), p.x(), p.y(), p.size(), x, y)) {
 				return p.pin();
 			}
 		}
@@ -240,27 +265,29 @@ final class PinDrawPlan {
 	}
 
 	/**
-	 * {@code true} se {@code (x, y)} sta sull'icona del pin {@code pin} con la punta in {@code (px, py)}, con 1 px di
-	 * tolleranza.
+	 * {@code true} se {@code (x, y)} sta sull'icona grande {@code size} px del pin {@code pin} con la punta in
+	 * {@code (px, py)}, con 1 px di tolleranza.
 	 */
-	static boolean iconContains(Pin pin, double px, double py, double x, double y) {
-		double left = iconLeft(pin, px);
-		double top = iconTop(pin, py);
-		return x >= left - 1 && x < left + ICON_SIZE + 1 && y >= top - 1 && y < top + ICON_SIZE + 1;
+	static boolean iconContains(Pin pin, double px, double py, int size, double x, double y) {
+		double left = iconLeft(pin, px, size);
+		double top = iconTop(pin, py, size);
+		return x >= left - 1 && x < left + size + 1 && y >= top - 1 && y < top + size + 1;
 	}
 
 	/**
-	 * Il bordo sinistro dell'icona del pin con la punta in {@code px}: la bandierina ha la punta dell'asta a
-	 * {@link #ICON_TIP_X} px dal bordo; un pin con un'icona della mod ({@link Pin#icon()}, WP-80) sta centrato sul blocco,
-	 * anche quando la sua texture manca e si disegna la bandierina (la forma dipende solo dal pin, non dal caricamento).
+	 * Il bordo sinistro dell'icona grande {@code size} px del pin con la punta in {@code px}: la bandierina ha la punta
+	 * dell'asta a {@link #ICON_TIP_X} px dal bordo (in proporzione se è più piccola); un pin con un'icona della mod
+	 * ({@link Pin#icon()}, WP-80) sta centrato sul blocco, anche quando la sua texture manca e si disegna la bandierina
+	 * (la forma dipende solo dal pin, non dal caricamento).
 	 */
-	static int iconLeft(Pin pin, double px) {
-		return (int) Math.round(px) - (pin.icon() == null ? ICON_TIP_X : ICON_SIZE / 2);
+	static int iconLeft(Pin pin, double px, int size) {
+		int offset = pin.icon() == null ? Math.round((float) size * ICON_TIP_X / ICON_SIZE) : size / 2;
+		return (int) Math.round(px) - offset;
 	}
 
-	/** Il bordo in alto dell'icona del pin con la punta in {@code py}: sopra il blocco la bandierina, centrata l'icona. */
-	static int iconTop(Pin pin, double py) {
-		return (int) Math.round(py) - (pin.icon() == null ? ICON_SIZE : ICON_SIZE / 2);
+	/** Il bordo in alto dell'icona grande {@code size} px: sopra il blocco la bandierina, centrata l'icona di una mod. */
+	static int iconTop(Pin pin, double py, int size) {
+		return (int) Math.round(py) - (pin.icon() == null ? size : size / 2);
 	}
 
 	/** I pin tenuti con la punta nel rettangolo dello schermo {@code [x0, x1] × [y0, y1]}, in ordine di disegno. */
@@ -294,13 +321,14 @@ final class PinDrawPlan {
 			Arrays.sort(all); // più dimensioni: ordine di disegno comune
 		}
 		List<Placed> out = new ArrayList<>(all.length);
+		int size = iconSize(cam.pixelsPerChunk());
 		for (int o : all) {
 			Pin p = kept.pin(o);
 			double s = scaleFor(space, p.dim());
 			double sx = cam.chunkToScreenX((p.blockX() + 0.5) / 16 * s);
 			double sy = cam.chunkToScreenZ((p.blockZ() + 0.5) / 16 * s);
 			if (sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) {
-				out.add(new Placed(p, sx, sy, !p.dim().equals(space)));
+				out.add(new Placed(p, sx, sy, !p.dim().equals(space), size));
 			}
 		}
 		return out;
