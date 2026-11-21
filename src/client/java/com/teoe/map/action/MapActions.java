@@ -4,6 +4,8 @@ import com.teoe.map.TeoeMapClient;
 import com.teoe.map.checkpoint.Checkpoint;
 import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.CoordText;
+import com.teoe.map.pin.Pin;
+import com.teoe.map.pin.PinLayer;
 import com.teoe.map.render.MapLayer;
 import com.teoe.map.select.AreaSelection;
 import com.teoe.map.session.MapSession;
@@ -27,7 +29,8 @@ import java.util.List;
  * Il {@link PointContext} si costruisce senza IO: chunk sotto il cursore dalla camera, blocco al suo centro, stato dai
  * soli tile dello store in RAM ({@link MapController#cachedStateAt}; dal WP-69 niente più lo snapshot letto dalla barra
  * informativa, quindi {@link com.teoe.map.core.CellState#EMPTY} per un tile solo su disco; nessuna azione della mod
- * legge {@link PointContext#state()}), checkpoint dai layer della vista che implementano {@link MarkerHitTester}.
+ * legge {@link PointContext#state()}), checkpoint dai layer della vista che implementano {@link MarkerHitTester} e
+ * pin dal {@link PinLayer} (WP-79), dall'alto: vince il primo layer che ha qualcosa sotto il cursore.
  */
 public final class MapActions {
 	private static final ActionRegistry REGISTRY = new ActionRegistry();
@@ -69,10 +72,19 @@ public final class MapActions {
 			return null;
 		}
 		Camera cam = controller.camera();
-		int cx = (int) Math.floor(cam.screenToChunkX(x));
-		int cz = (int) Math.floor(cam.screenToChunkZ(y));
+		double chunkX = cam.screenToChunkX(x);
+		double chunkZ = cam.screenToChunkZ(y);
+		int cx = (int) Math.floor(chunkX);
+		int cz = (int) Math.floor(chunkZ);
+		Marker marker = markerAt(view, cam, x, y);
 		return new PointContext(session.worldId(), view.spaceDim(), view.dataDims(), chunkCenter(cx), chunkCenter(cz),
-				controller.cachedStateAt(view.spaceDim(), cx, cz), markerAt(view, cam, x, y));
+				controller.cachedStateAt(view.spaceDim(), cx, cz), marker.checkpoint(), marker.pin(),
+				cursorBlock(chunkX), cursorBlock(chunkZ));
+	}
+
+	/** Il blocco sotto il cursore dalla sua posizione in chunk: {@code floor(chunk * 16)}, la formula della barra (WP-69). */
+	static int cursorBlock(double chunk) {
+		return (int) Math.floor(chunk * 16);
 	}
 
 	private static void onRightClick(double x, double y) {
@@ -141,21 +153,32 @@ public final class MapActions {
 		}
 	}
 
-	private static @Nullable Checkpoint markerAt(MapView view, Camera cam, double x, double y) {
+	/** Il marker sotto il cursore: un checkpoint (o goal) oppure un pin, al più uno dei due. */
+	private record Marker(@Nullable Checkpoint checkpoint, @Nullable Pin pin) {
+		static final Marker NONE = new Marker(null, null);
+	}
+
+	/** Il primo layer dall'alto che ha un marker sotto il cursore (goal, checkpoint, poi pin: l'ordine delle viste). */
+	private static Marker markerAt(MapView view, Camera cam, double x, double y) {
 		List<MapLayer> layers = view.layers();
 		for (int i = layers.size() - 1; i >= 0; i--) {
 			MapLayer layer = layers.get(i);
-			if (layer instanceof MarkerHitTester tester && layer.isEnabled()) {
-				try {
+			try {
+				if (layer instanceof MarkerHitTester tester && layer.isEnabled()) {
 					Checkpoint hit = tester.hitTest(view, cam, x, y);
 					if (hit != null) {
-						return hit;
+						return new Marker(hit, null);
 					}
-				} catch (RuntimeException e) {
-					TeoeMapClient.LOGGER.error("Hit-test del layer {} fallito", layer.id(), e);
+				} else if (layer instanceof PinLayer pins && layer.isEnabled()) {
+					Pin hit = pins.hitTest(view, cam, x, y);
+					if (hit != null) {
+						return new Marker(null, hit);
+					}
 				}
+			} catch (RuntimeException e) {
+				TeoeMapClient.LOGGER.error("Hit-test del layer {} fallito", layer.id(), e);
 			}
 		}
-		return null;
+		return Marker.NONE;
 	}
 }

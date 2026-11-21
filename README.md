@@ -47,7 +47,7 @@ In Opzioni → Controlli ci sono tre tasti: *Apri/chiudi la mappa* (`M`), *Vista
 pausa/riprendi* (`C`; è anche il tasto vanilla *Salva hotbar*, che agisce solo in creativa con un numero: Controlli lo
 segna in rosso, ma funzionano entrambi). La mappa si centra sul giocatore a ogni apertura e a ogni cambio di vista, e
 lo zoom di ogni vista resta. *Nascondi coordinate* e *Minimappa attiva* si cambiano dalla schermata delle opzioni; salta goal e annulla
-azione stanno nel menu del goal e sul click della rotellina.
+azione stanno nel menu del goal e sul click della rotellina, i pin si mettono con Ctrl + click della rotellina (sotto).
 
 ### Mappa
 
@@ -82,6 +82,17 @@ azione stanno nel menu del goal e sul click della rotellina.
   quando la mappa si è aperta); WASD e salto funzionano come sempre. Aprendo la mappa mentre sei accovacciato ti alzi;
   uno scatto già in corso finisce quando smetti di andare avanti (il doppio W continua a far scattare). Il pilota
   elytra, quando deve accovacciarsi per atterrare, lo fa anche a mappa aperta.
+- **Pin**: una bandierina che segna un punto al volo, senza nome né colore (per qualcosa da ricordare con un nome
+  c'è il checkpoint). **Ctrl + click della rotellina** (anche con Shift) mette un pin sul blocco sotto il cursore,
+  nella dimensione della vista (anche End e dimensioni custom); nell'overlay va nella dimensione in cui sei (dal Nether
+  con le coordinate ÷8; dall'End non si può). Il **click della rotellina** su un pin lo toglie subito, senza
+  conferma. Le stesse cose si fanno dal menu del tasto destro (*Aggiungi un pin*, *Rimuovi il pin*). Su un pin Ctrl +
+  rotellina non ne aggiunge un altro; se sopra il pin c'è un goal o un checkpoint, la rotellina agisce su quello (sono
+  disegnati sopra) e Ctrl + rotellina aggiunge comunque un pin. Passando sopra un pin il tooltip mostra le sue
+  coordinate. I pin si salvano per mondo (`teoe_map/<mondo>/pins.json`), si vedono in tutte le viste, nell'overlay
+  (quelli del Nether ×8, con un puntino viola alla base) e nella minimappa. Allontanando lo zoom i pin troppo vicini
+  si diradano (resta il più recente): non spariscono. *Mostra i pin* (categoria Mappa, acceso di default), spento, li
+  nasconde dalla mappa e dalla minimappa e non si possono togliere con la rotellina; aggiungerli funziona ancora.
 - **Colori**: ARGB (l'alpha è la trasparenza) per dimensione e stato; le dimensioni custom usano i colori
   dell'Overworld.
 - **Nascondi coordinate** (spenta di default): per giocare o registrare senza mostrare dove sei. Tutti i testi della
@@ -93,7 +104,7 @@ azione stanno nel menu del goal e sul click della rotellina.
   la schermata F3, l'HUD di altre mod, i messaggi già in chat né le coordinate scritte nei nomi dei checkpoint.
 
 **Messaggi:** la mod non usa toast. Errori e rifiuti arrivano in chat in rosso; conferme (coordinate copiate,
-checkpoint creato, azione accodata, goal saltato) e avanzamenti (screenshot, lettura delle trail) nell'action bar,
+checkpoint creato, pin aggiunto o rimosso, azione accodata, goal saltato) e avanzamenti (screenshot, lettura delle trail) nell'action bar,
 sopra la hotbar, visibile anche a mappa aperta. Quando *Finisci qui* (o la fine di una trail) disconnette, il
 messaggio va solo nel log del gioco.
 

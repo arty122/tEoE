@@ -9,6 +9,7 @@ import com.teoe.map.config.TeoeMapConfig;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.nav.NavLayer;
 import com.teoe.map.nav.TrailFillLayer;
+import com.teoe.map.pin.PinLayer;
 import com.teoe.map.render.ChunkLayer;
 import com.teoe.map.render.LayerRenderContext;
 import com.teoe.map.render.MapLayer;
@@ -52,7 +53,8 @@ import java.util.WeakHashMap;
  * <p>
  * <b>Layer:</b> quelli della vista con gli stessi stili; i {@link ChunkLayer} sono istanze proprie (lo stato del
  * fallback durante lo zoom resta separato da quello della mappa grande), i checkpoint e i goal della navigazione
- * senza tooltip ({@link CheckpointLayer#renderMarkers}, {@link NavLayer#renderMarkers}, WP-16), gli altri sono gli
+ * e i pin senza tooltip ({@link CheckpointLayer#renderMarkers}, {@link NavLayer#renderMarkers}, WP-16,
+ * {@link PinLayer#renderMarkers}, WP-79), gli altri sono gli
  * stessi oggetti. Stessa cache dei tile e stesso budget
  * della mappa ({@link MapController#cache()}). Il disegno è ritagliato al quadrato interno con lo scissor.
  * <p>
@@ -198,6 +200,8 @@ public final class Minimap {
 				out.add(new MarkersOnly(c));
 			} else if (l instanceof NavLayer n) {
 				out.add(new NavMarkersOnly(n));
+			} else if (l instanceof PinLayer p) {
+				out.add(new PinMarkersOnly(p));
 			} else if (l instanceof TrailFillLayer) {
 				continue; // le celle presunte delle trail (WP-27) solo sulla mappa grande
 			} else {
@@ -209,6 +213,24 @@ public final class Minimap {
 
 	/** I checkpoint senza tooltip né hit-test. */
 	private record MarkersOnly(CheckpointLayer layer) implements MapLayer {
+		@Override
+		public String id() {
+			return layer.id();
+		}
+
+		@Override
+		public void render(GuiCanvas g, LayerRenderContext ctx) {
+			layer.renderMarkers(g, ctx);
+		}
+
+		@Override
+		public boolean isEnabled() {
+			return layer.isEnabled();
+		}
+	}
+
+	/** I pin senza tooltip (WP-79). */
+	private record PinMarkersOnly(PinLayer layer) implements MapLayer {
 		@Override
 		public String id() {
 			return layer.id();

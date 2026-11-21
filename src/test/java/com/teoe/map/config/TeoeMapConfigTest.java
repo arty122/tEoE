@@ -454,6 +454,33 @@ class TeoeMapConfigTest {
 	}
 
 	/**
+	 * WP-79: <i>Mostra i pin</i> è acceso di default, fa il round-trip e una config precedente senza il campo lo prende
+	 * acceso senza {@code .corrupt} e senza riscrivere il file.
+	 */
+	@Test
+	void showPinsDefaultsToOnAndRoundTrips() throws Exception {
+		TeoeMapConfig d = TeoeMapConfig.loadOrCreate(file());
+		assertTrue(d.showPins);
+
+		TeoeMapConfig c = new TeoeMapConfig();
+		c.showPins = false;
+		c.write(file());
+		assertFalse(TeoeMapConfig.load(file()).showPins);
+		assertFalse(c.copy().showPins);
+
+		JsonObject json = JsonParser.parseString(new TeoeMapConfig().toJson()).getAsJsonObject();
+		assertTrue(json.has("showPins"));
+		json.remove("showPins");
+		json.addProperty("showGrid", false);
+		Files.writeString(file(), json.toString(), StandardCharsets.UTF_8);
+		TeoeMapConfig old = TeoeMapConfig.loadOrCreate(file());
+		assertTrue(old.showPins);
+		assertFalse(old.showGrid);
+		assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")));
+		assertEquals(json.toString(), Files.readString(file()), "il file non viene riscritto alla lettura");
+	}
+
+	/**
 	 * WP-60: un {@code centerOnOpen} di una config precedente, anche spento, si ignora senza {@code .corrupt} e sparisce
 	 * al salvataggio; il resto della config resta.
 	 */
