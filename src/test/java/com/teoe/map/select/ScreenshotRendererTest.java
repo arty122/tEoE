@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.teoe.map.checkpoint.Checkpoint;
 import com.teoe.map.core.CellState;
 import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.ChunkShape;
@@ -22,6 +23,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 import javax.imageio.ImageIO;
 
@@ -205,6 +208,37 @@ class ScreenshotRendererTest {
 		assertTrue(masked.getRGB(-plan.cellMinX(), -plan.cellMinZ()) >>> 24 != 0);
 	}
 
+	// ------------------------------------------------------------------ marker (WP-81)
+
+	@Test
+	void markersAreDrawnOverTheChunksOfTheStrip() throws IOException {
+		ChunkRect area = new ChunkRect(-301, -1, 9, 4);
+		List<ScreenshotRenderer.Layer> layers = List.of(new ScreenshotRenderer.Layer(DimKey.OVERWORLD,
+				ChunkLayerStyle.DEFAULT, ow));
+		ScreenshotPlan plan = ScreenshotPlan.of(area, 16384);
+		assertNotNull(plan);
+		// un checkpoint sul chunk (5, 3), OLD: rombo al pixel (306, 4)
+		Checkpoint cp = new Checkpoint(UUID.randomUUID(), "base", 0xFF2060FF, DimKey.OVERWORLD, 5 * 16 + 3, 3 * 16 + 9,
+				1);
+		ScreenshotMarkers markers = ScreenshotMarkers.of(plan, ChunkShape.rect(area),
+				ScreenshotMarkers.scaleShifts(layers), List.of(), List.of(cp), new MarkerSprites(null, Map.of()));
+		assertEquals(1, markers.size());
+		BufferedImage plain = render(plan, layers, null, ScreenshotMarkers.EMPTY);
+		BufferedImage marked = render(plan, layers, null, markers);
+		assertEquals(PALETTE.colorOf(DimKey.OVERWORLD, CellState.OLD), plain.getRGB(306, 4));
+		assertEquals(0xFF2060FF, marked.getRGB(306, 4), "il centro del rombo copre il chunk");
+		assertEquals(MarkerSprites.BORDER, marked.getRGB(306, 0), "bordo in alto");
+		assertEquals(PALETTE.colorOf(DimKey.OVERWORLD, CellState.NEW), marked.getRGB(301, 1), "lontano: i chunk");
+		// il rombo sporge sotto l'immagine (6 righe): tagliato, le altre righe sono quelle dello sprite
+		for (int z = 0; z < plan.height(); z++) {
+			for (int x = 0; x < plan.width(); x++) {
+				if (Math.abs(x - 306) > 5 || Math.abs(z - 4) > 5) {
+					assertEquals(plain.getRGB(x, z), marked.getRGB(x, z), x + "," + z);
+				}
+			}
+		}
+	}
+
 	private static BufferedImage render(ChunkRect area, int maxPx, List<ScreenshotRenderer.Layer> layers)
 			throws IOException {
 		return render(area, maxPx, layers, null);
@@ -214,7 +248,12 @@ class ScreenshotRendererTest {
 			ChunkShape.@Nullable Polygon mask) throws IOException {
 		ScreenshotPlan plan = ScreenshotPlan.of(area, maxPx);
 		assertNotNull(plan);
-		ScreenshotRenderer r = new ScreenshotRenderer(plan, layers, PALETTE, mask);
+		return render(plan, layers, mask, ScreenshotMarkers.EMPTY);
+	}
+
+	private static BufferedImage render(ScreenshotPlan plan, List<ScreenshotRenderer.Layer> layers,
+			ChunkShape.@Nullable Polygon mask, ScreenshotMarkers markers) throws IOException {
+		ScreenshotRenderer r = new ScreenshotRenderer(plan, layers, PALETTE, mask, markers);
 		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 		try (StreamingPngWriter w = new StreamingPngWriter(bytes, plan.width(), plan.height())) {
 			for (int i = 0; i < r.strips(); i++) {

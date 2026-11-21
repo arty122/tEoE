@@ -777,7 +777,11 @@ public final class ConfigEntries {
 				toggle("map.grid", "showGrid", false, c -> c.showGrid, (c, v) -> c.showGrid = v, d.showGrid),
 				toggle("map.hide_coords", "hideCoords", true, c -> c.hideCoords, (c, v) -> c.hideCoords = v,
 						d.hideCoords),
-				toggle("map.show_pins", "showPins", true, c -> c.showPins, (c, v) -> c.showPins = v, d.showPins))));
+				toggle("map.show_pins", "showPins", true, c -> c.showPins, (c, v) -> c.showPins = v, d.showPins),
+				toggle("map.screenshot_checkpoints", "screenshotCheckpoints", true, c -> c.screenshotCheckpoints,
+						(c, v) -> c.screenshotCheckpoints = v, d.screenshotCheckpoints),
+				toggle("map.screenshot_pins", "screenshotPins", true, c -> c.screenshotPins,
+						(c, v) -> c.screenshotPins = v, d.screenshotPins))));
 
 		out.add(new Category("minimap", key("minimap"), List.of(
 				toggle("minimap.enabled", "minimapEnabled", true, c -> c.minimapEnabled,

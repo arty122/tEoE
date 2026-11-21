@@ -42,8 +42,11 @@ public final class PinIcons {
 	static final int MIN_SIZE = 8;
 	/** Lato massimo di una texture d'icona, in pixel. */
 	static final int MAX_SIZE = 64;
-	/** Id d'icona diversi al massimo nella cache (texture registrate più tentativi falliti). */
-	static final int MAX_ICONS = 256;
+	/**
+	 * Id d'icona diversi al massimo nella cache (texture registrate più tentativi falliti); vale anche per le icone di
+	 * uno screenshot (WP-81, {@code select.MarkerSprites}).
+	 */
+	public static final int MAX_ICONS = 256;
 
 	/** Una texture da disegnare e il suo lato in pixel. */
 	public record Icon(Identifier texture, int size) {
@@ -78,7 +81,7 @@ public final class PinIcons {
 	}
 
 	/** {@code true} se una texture {@code w} × {@code h} va bene per un'icona: quadrata, da 8 a 64 px. */
-	static boolean isUsableSize(int w, int h) {
+	public static boolean isUsableSize(int w, int h) {
 		return w == h && w >= MIN_SIZE && w <= MAX_SIZE;
 	}
 
