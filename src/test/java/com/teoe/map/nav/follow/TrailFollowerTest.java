@@ -551,6 +551,9 @@ class TrailFollowerTest {
 			double far = flyOnAlternatingTrail(settings(type, GoalSelector.TrailType.BOTH));
 			assertEquals(0, messages.count("trail_ended"), type.toString());
 			assertTrue(far >= 900 * 16, type + ": fermo a " + far);
+			if (type == FollowNavigatorType.SKELETON) {
+				continue; // WP-89: Skeleton non riconosce la fine della trail, prosegue anche oltre l'OLD_GEN
+			}
 			setUp();
 			double alone = flyOnAlternatingTrail(settings(type, GoalSelector.TrailType.OLD));
 			assertTrue(alone < 900 * 16, type + " con OLD: arrivato a " + alone);
@@ -571,8 +574,11 @@ class TrailFollowerTest {
 			if (head == null) {
 				break;
 			}
-			if (s.trail() == GoalSelector.TrailType.BOTH) {
+			if (s.trail() == GoalSelector.TrailType.BOTH && s.navigator() != FollowNavigatorType.SKELETON) {
 				assertTrue(Math.abs(head.currentGoal().z() >> 4) <= 2, "goal fuori dalla trail: " + head.currentGoal());
+			} else if (s.trail() == GoalSelector.TrailType.BOTH) {
+				// WP-89: il goal di Skeleton è proiettato a ~550 blocchi, non su una cella: sulla trail resta il giocatore
+				assertTrue(Math.abs((int) Math.floor(f.z) >> 4) <= 2, "giocatore fuori dalla trail: z = " + f.z);
 			}
 			f.moveTowards(head.currentGoal(), 12);
 			f.feed();
@@ -883,5 +889,132 @@ class TrailFollowerTest {
 		assertEquals(ELYTRA_RADIUS, follower.reachRadius(next, ELYTRA_RADIUS), "di nuovo una previsione");
 		assertEquals(0, elytra.count("finish"));
 		assertTrue(queues.isRunning());
+	}
+
+	// ------------------------------------------------------------------ WP-89: Skeleton
+
+	/** Le opzioni con Skeleton e la vista {@code view} (chunk). */
+	static TrailFollower.Settings skeleton(int view) {
+		return new TrailFollower.Settings(FollowNavigatorType.SKELETON, GoalSelector.TrailType.OLD, 64, 300, 0.5, 1.0,
+				1.5, 0.5, ELYTRA_RADIUS, LOOK_RADIUS, view);
+	}
+
+	/**
+	 * Con Skeleton ogni goal lo sostituisce il follower prima del runner, sempre oltre la vista e il raggio: il runner
+	 * non chiude mai un goal, una partenza del pilota per goal.
+	 */
+	@Test
+	void skeletonGoalsAreReplacedByTheFollowerBeyondTheViewAndTheRadius() {
+		Flight f = warmedUp();
+		TrailFollower.Settings s = skeleton(10);
+		NavTask first = follower.start(queues, DimKey.NETHER, f.x, f.z, f.log, s).task();
+		assertNotNull(first);
+		assertEquals("Trail follower (Skeleton)", first.label());
+		assertEquals(NavQueues.ResumeResult.STARTED, queues.resume(DimKey.NETHER));
+		NavQueue q = queues.get(DimKey.NETHER);
+		double min = Math.max(ELYTRA_RADIUS, 16 * 10) + 80;
+		assertTrue(NavRunner.horizontalDistance(first.currentGoal(), f.x, f.z) >= min);
+		int replaced = 0;
+		for (int t = 0; t < 2500; t++) {
+			UUID before = q.head().id();
+			tick(DimKey.NETHER, f.x, f.z, f.log, s);
+			assertEquals(1, q.tasks().size(), "tick " + t);
+			NavTask head = q.head();
+			if (!head.id().equals(before)) {
+				replaced++;
+				double d = NavRunner.horizontalDistance(head.currentGoal(), f.x, f.z);
+				assertTrue(d >= min, "goal a " + d + " blocchi, tick " + t);
+			}
+			f.moveTowards(head.currentGoal(), 12);
+			f.feed();
+		}
+		assertTrue(replaced >= 20, "goal " + replaced);
+		assertEquals(replaced + 1, elytra.count("start"), "una partenza per goal");
+		assertEquals(0, elytra.count("finish") + elytra.count("cancel"));
+		assertEquals(0, messages.count("completed") + messages.count("queue_finished") + messages.count("stopped")
+				+ messages.count("trail_ended"), messages.list.toString());
+		assertTrue(f.x > 1000 * 16, "avanza lungo la trail, x = " + f.x);
+		assertTrue(Math.abs(f.z) < 16 * 12, "resta vicino alla trail, z = " + f.z);
+	}
+
+	/** La freccia del goal è la direzione con cui Skeleton ha proiettato il goal, non la stima della trail. */
+	@Test
+	void withSkeletonTheArrowIsTheNavigatorDirection() {
+		Flight f = warmedUp();
+		TrailFollower.Settings s = skeleton(10);
+		NavTask t = follower.start(queues, DimKey.NETHER, f.x, f.z, f.log, s).task();
+		TrailFollower.GoalDirection d = follower.goalDirection();
+		assertNotNull(d);
+		assertEquals(t.id(), d.task());
+		// Lo stesso navigatore con lo stesso contesto del follower al suo primo tick.
+		SkeletonNavigator twin = new SkeletonNavigator();
+		NavContext ctx = new NavContext();
+		ctx.log = f.log;
+		ctx.trailType = GoalSelector.TrailType.OLD;
+		ctx.playerX = f.x;
+		ctx.playerZ = f.z;
+		ctx.playerChunkX = (int) Math.floor(f.x) >> 4;
+		ctx.playerChunkZ = (int) Math.floor(f.z) >> 4;
+		ctx.directionWindow = 64;
+		ctx.reachRadius = ELYTRA_RADIUS;
+		ctx.viewRadius = 10;
+		GoalSelector.Goal g = twin.nextGoal(ctx);
+		assertEquals(TrailFollower.goalBlock(g), t.currentGoal());
+		assertArrayEquals(twin.goalDirection(), new double[]{d.dx(), d.dz()});
+
+		queues.resume(DimKey.NETHER);
+		NavQueue q = queues.get(DimKey.NETHER);
+		for (int i = 0; i < 600; i++) {
+			tick(DimKey.NETHER, f.x, f.z, f.log, s);
+			NavTask head = q.head();
+			TrailFollower.GoalDirection a = follower.goalDirection();
+			assertNotNull(a);
+			assertEquals(head.id(), a.task());
+			if (a != d) {
+				// una freccia nuova: punta al goal nuovo dal giocatore di quel tick
+				double gx = head.currentGoal().x() + 0.5 - f.x;
+				double gz = head.currentGoal().z() + 0.5 - f.z;
+				assertTrue((gx * a.dx() + gz * a.dz()) / Math.hypot(gx, gz) > Math.cos(Math.toRadians(3)), "tick " + i);
+				d = a;
+			}
+			f.moveTowards(head.currentGoal(), 12);
+			f.feed();
+		}
+	}
+
+	/** Dal menu il punto cliccato si raggiunge (raggio del runner) prima del primo goal di Skeleton. */
+	@Test
+	void withSkeletonTheClickedPointIsReachedFirst() {
+		Flight f = warmedUp();
+		TrailFollower.Settings s = skeleton(10);
+		BlockXZ clicked = new BlockXZ((int) f.x + 1000, 3);
+		NavTask first = follower.start(queues, DimKey.NETHER, f.x, f.z, f.log, s, clicked).task();
+		assertNull(follower.goalDirection());
+		queues.resume(DimKey.NETHER);
+		NavQueue q = queues.get(DimKey.NETHER);
+		boolean replaced = false;
+		for (int t = 0; t < 300 && !replaced; t++) {
+			double before = NavRunner.horizontalDistance(first.currentGoal(), f.x, f.z);
+			tick(DimKey.NETHER, f.x, f.z, f.log, s);
+			replaced = !q.head().id().equals(first.id());
+			assertTrue(replaced ? before < ELYTRA_RADIUS : before >= ELYTRA_RADIUS, "tick " + t + ": " + before);
+			if (replaced) {
+				assertTrue(NavRunner.horizontalDistance(q.head().currentGoal(), f.x, f.z)
+						>= Math.max(ELYTRA_RADIUS, 16 * 10) + 80, "poi un goal di Skeleton");
+			}
+			f.moveTowards(q.head().currentGoal(), 12);
+			f.feed();
+		}
+		assertTrue(replaced);
+		assertEquals(0, elytra.count("finish"));
+		assertNotNull(follower.goalDirection());
+	}
+
+	/** Le opzioni con il costruttore di prima del WP-89 hanno la vista non nota. */
+	@Test
+	void settingsWithoutTheViewHaveViewZero() {
+		assertEquals(0, settings(FollowNavigatorType.PREDICTIVE).viewRadius());
+		assertEquals(7, skeleton(7).viewRadius());
+		assertEquals(settings(FollowNavigatorType.SKELETON), skeleton(0));
 	}
 }

@@ -43,6 +43,11 @@ public final class NavContext {
 	public int maxGoalDistance = TrailFollower.MAX_GOAL_DISTANCE;
 	/** Il raggio di arrivo del runner per la modalità della coda, in blocchi (distanza orizzontale). */
 	public int reachRadius = 80;
+	/**
+	 * La vista del giocatore in chunk (WP-89): in gioco la render distance effettiva, {@code min(client, server)};
+	 * {@code 0} = non nota. La usa {@link SkeletonNavigator} per tenere i goal oltre la vista.
+	 */
+	public int viewRadius;
 	/** Goals the follower gave up on; strategies should avoid handing them back immediately. */
 	public LongSet excludedGoals = LongSets.EMPTY_SET;
 

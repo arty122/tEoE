@@ -66,6 +66,15 @@ public interface TrailNavigator {
 		return false;
 	}
 
+	/**
+	 * La direzione dell'ultimo goal restituito da {@link #nextGoal} (WP-89, per la freccia del goal): versore in
+	 * blocchi della dimensione; {@code null} (il default) se il navigatore non ne ha una sua e il follower usa la stima
+	 * della trail ({@link GoalSelector#computeDirection}). Skeleton dà la direzione con cui ha proiettato il goal.
+	 */
+	default double @Nullable [] goalDirection() {
+		return null;
+	}
+
 	/** Per-tick bookkeeping, called before {@link #isGoalReached} every tick the follower runs. */
 	default void onTick(NavContext ctx) {
 	}
