@@ -617,6 +617,58 @@ class TeoeMapConfigTest {
 	}
 
 	/**
+	 * WP-90: margine del goal e tolleranza della direzione di Skeleton: default di oggi (290 e 10), round-trip, valori
+	 * fuori intervallo riportati nei limiti, config precedente senza i campi → default senza {@code .corrupt}.
+	 */
+	@Test
+	void skeletonFieldsHaveDefaultsClampAndRoundTrip() throws Exception {
+		TeoeMapConfig d = TeoeMapConfig.loadOrCreate(file());
+		assertEquals(290, d.navFollowSkeletonGoalMargin);
+		assertEquals(10, d.navFollowSkeletonTurnTolerance);
+		assertEquals(290, TeoeMapConfig.DEFAULT_NAV_FOLLOW_SKELETON_GOAL_MARGIN);
+		assertEquals(10, TeoeMapConfig.DEFAULT_NAV_FOLLOW_SKELETON_TURN_TOLERANCE);
+		JsonObject json = JsonParser.parseString(Files.readString(file())).getAsJsonObject();
+		assertEquals(290, json.get("navFollowSkeletonGoalMargin").getAsInt());
+		assertEquals(10, json.get("navFollowSkeletonTurnTolerance").getAsInt());
+
+		TeoeMapConfig c = new TeoeMapConfig();
+		c.navFollowSkeletonGoalMargin = 1000;
+		c.navFollowSkeletonTurnTolerance = 5;
+		c.write(file());
+		TeoeMapConfig back = TeoeMapConfig.load(file());
+		assertEquals(c.toJson(), back.toJson());
+		assertEquals(1000, back.navFollowSkeletonGoalMargin);
+		assertEquals(5, back.navFollowSkeletonTurnTolerance);
+
+		Files.writeString(file(), """
+				{"navFollowSkeletonGoalMargin": 30, "navFollowSkeletonTurnTolerance": 90}
+				""", StandardCharsets.UTF_8);
+		TeoeMapConfig low = TeoeMapConfig.load(file());
+		assertEquals(50, low.navFollowSkeletonGoalMargin, "sotto il minimo (sopra i 30 del rinnovo)");
+		assertEquals(45, low.navFollowSkeletonTurnTolerance);
+		Files.writeString(file(), """
+				{"navFollowSkeletonGoalMargin": 5000, "navFollowSkeletonTurnTolerance": 1}
+				""", StandardCharsets.UTF_8);
+		TeoeMapConfig high = TeoeMapConfig.load(file());
+		assertEquals(1000, high.navFollowSkeletonGoalMargin);
+		assertEquals(5, high.navFollowSkeletonTurnTolerance);
+
+		JsonObject older = JsonParser.parseString(new TeoeMapConfig().toJson()).getAsJsonObject();
+		for (String f : List.of("navFollowSkeletonGoalMargin", "navFollowSkeletonTurnTolerance")) {
+			assertTrue(older.has(f), f);
+			older.remove(f);
+		}
+		older.addProperty("navFollowPredictDistance", 444);
+		Files.writeString(file(), older.toString(), StandardCharsets.UTF_8);
+		TeoeMapConfig old = TeoeMapConfig.loadOrCreate(file());
+		assertEquals(290, old.navFollowSkeletonGoalMargin);
+		assertEquals(10, old.navFollowSkeletonTurnTolerance);
+		assertEquals(444, old.navFollowPredictDistance);
+		assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")));
+		assertEquals(older.toString(), Files.readString(file()), "il file non viene riscritto alla lettura");
+	}
+
+	/**
 	 * WP-63: il nuovo default vale solo per chi non ha un valore salvato: un {@code OLD} o un {@code OLD_GEN} scritti da
 	 * una versione precedente restano (nessuna migrazione, {@code CONFIG_VERSION} è sempre 1).
 	 */

@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -156,6 +157,17 @@ public final class ConfigEntries {
 		public Group {
 			entries = List.copyOf(entries);
 		}
+
+		/** Le voci del gruppo visibili con i valori di {@code c} (WP-90, {@link Entry#isShown}), in ordine. */
+		public List<Entry<?>> shownEntries(TeoeMapConfig c) {
+			List<Entry<?>> out = new ArrayList<>();
+			for (Entry<?> e : entries) {
+				if (e.isShown(c)) {
+					out.add(e);
+				}
+			}
+			return out;
+		}
 	}
 
 	/**
@@ -176,6 +188,7 @@ public final class ConfigEntries {
 		private final T defaultValue;
 		private @Nullable BooleanSupplier available;
 		private @Nullable Label unavailableTooltip;
+		private @Nullable Predicate<TeoeMapConfig> shown;
 
 		Entry(String id, String field, Kind kind, Label name, @Nullable Label tooltip,
 				Function<TeoeMapConfig, T> getter, BiConsumer<TeoeMapConfig, T> setter, T defaultValue) {
@@ -242,6 +255,23 @@ public final class ConfigEntries {
 		/** Il tooltip della voce quando non si può cambiare ({@link #isAvailable()} falso); {@code null} se lo è sempre. */
 		public @Nullable Label unavailableTooltip() {
 			return unavailableTooltip;
+		}
+
+		/**
+		 * WP-90: la voce ha una riga solo se {@code shown} è vero sui valori della config mostrata (nella schermata la
+		 * {@link Draft#work() bozza}, non la config salvata), es. le opzioni di un navigatore del trail follower. A
+		 * differenza di {@link #availableWhen} la voce nascosta non c'è proprio; il suo valore resta e si salva come gli
+		 * altri. Senza condizione la voce si vede sempre.
+		 */
+		Entry<T> shownWhen(Predicate<TeoeMapConfig> shown) {
+			this.shown = Objects.requireNonNull(shown);
+			return this;
+		}
+
+		/** {@code true} se la voce si vede con i valori di {@code c} (sempre, senza condizione, WP-90). */
+		public boolean isShown(TeoeMapConfig c) {
+			Predicate<TeoeMapConfig> p = shown;
+			return p == null || p.test(c);
 		}
 
 		/** Il valore di {@code c} è il default (come appare nella schermata). */
@@ -602,6 +632,9 @@ public final class ConfigEntries {
 	 * La bozza della schermata: una copia della config su cui lavorano i controlli, più il testo dei campi non validi.
 	 * {@link #applyTo} copia i valori delle voci nella config vera (<i>Fatto</i>); se la bozza si butta (<i>Annulla</i>,
 	 * {@code ESC}) la config non cambia. Solo main thread.
+	 * <p>
+	 * WP-90: una voce che un cambio della bozza nasconde ({@link Entry#isShown}) tiene il suo valore, ma un suo testo non
+	 * valido si scarta (resta l'ultimo valore valido): così un campo che non si vede non blocca <i>Fatto</i>.
 	 */
 	public static final class Draft {
 		private final TeoeMapConfig work;
@@ -625,6 +658,7 @@ public final class ConfigEntries {
 		public <T> void set(Entry<T> e, T value) {
 			e.set(work, value);
 			invalid.remove(e);
+			dropHiddenInvalid();
 		}
 
 		/** Il testo del campo di {@code e}: quello scritto se non è valido, altrimenti il valore della bozza. */
@@ -642,6 +676,7 @@ public final class ConfigEntries {
 		public boolean setText(TextEntry e, String text) {
 			if (e.setText(work, text)) {
 				invalid.remove(e);
+				dropHiddenInvalid();
 				return true;
 			}
 			invalid.put(e, text);
@@ -652,6 +687,17 @@ public final class ConfigEntries {
 		public void setSlider(SliderEntry e, int v) {
 			e.setSliderValue(work, v);
 			invalid.remove(e);
+			dropHiddenInvalid();
+		}
+
+		/** {@code true} se {@code e} si vede con i valori della bozza (WP-90). */
+		public boolean isShown(Entry<?> e) {
+			return e.isShown(work);
+		}
+
+		/** WP-90: scarta il testo non valido delle voci che la bozza adesso nasconde (resta l'ultimo valore valido). */
+		private void dropHiddenInvalid() {
+			invalid.keySet().removeIf(k -> k instanceof Entry<?> e && !e.isShown(work));
 		}
 
 		/** {@code false} se il campo di {@code e} ha un testo non valido. */
@@ -668,6 +714,7 @@ public final class ConfigEntries {
 		public void reset(Entry<?> e) {
 			e.reset(work);
 			invalid.remove(e);
+			dropHiddenInvalid();
 		}
 
 		/** Nessun campo non valido: <i>Fatto</i> è attivo. */
@@ -824,30 +871,43 @@ public final class ConfigEntries {
 				TeoeMapConfig.MAX_NAV_TRAIL_FILL_RADIUS));
 		nav.add(toggle("nav.trail_skip_loaded", "navTrailSkipLoaded", true, c -> c.navTrailSkipLoaded,
 				(c, v) -> c.navTrailSkipLoaded = v, d.navTrailSkipLoaded));
-		// Trail follower (WP-47): tutte le sue opzioni in un gruppo chiuso.
+		// Trail follower (WP-47): tutte le sue opzioni in un gruppo chiuso. WP-90: le comuni sempre, le altre solo con il
+		// navigatore che le usa (sulla bozza: cambiando il navigatore le righe cambiano subito).
+		Predicate<TeoeMapConfig> predictive = navigator(FollowNavigatorType.PREDICTIVE);
+		Predicate<TeoeMapConfig> skeleton = navigator(FollowNavigatorType.SKELETON);
+		Predicate<TeoeMapConfig> weighted = navigator(FollowNavigatorType.FRONTIER, FollowNavigatorType.PREDICTIVE);
 		nav.add(new Group("nav.follow", key("nav.follow"), tip("nav.follow"), false, List.of(
 				enumField("nav.follow_navigator", "navFollowNavigator", c -> c.navFollowNavigator,
 						(c, v) -> c.navFollowNavigator = v, d.navFollowNavigator,
 						ConfigEntries.<FollowNavigatorType>enumNames("nav.follow_navigator")),
 				enumField("nav.follow_trail", "navFollowTrail", c -> c.navFollowTrail, (c, v) -> c.navFollowTrail = v,
 						d.navFollowTrail, ConfigEntries::trailName),
+				intField("nav.follow_skeleton_goal_margin", "navFollowSkeletonGoalMargin",
+						c -> c.navFollowSkeletonGoalMargin, (c, v) -> c.navFollowSkeletonGoalMargin = v,
+						d.navFollowSkeletonGoalMargin, TeoeMapConfig.MIN_NAV_FOLLOW_SKELETON_GOAL_MARGIN,
+						TeoeMapConfig.MAX_NAV_FOLLOW_SKELETON_GOAL_MARGIN).shownWhen(skeleton),
+				intField("nav.follow_skeleton_turn_tolerance", "navFollowSkeletonTurnTolerance",
+						c -> c.navFollowSkeletonTurnTolerance, (c, v) -> c.navFollowSkeletonTurnTolerance = v,
+						d.navFollowSkeletonTurnTolerance, TeoeMapConfig.MIN_NAV_FOLLOW_SKELETON_TURN_TOLERANCE,
+						TeoeMapConfig.MAX_NAV_FOLLOW_SKELETON_TURN_TOLERANCE).shownWhen(skeleton),
 				intField("nav.follow_predict_distance", "navFollowPredictDistance", c -> c.navFollowPredictDistance,
 						(c, v) -> c.navFollowPredictDistance = v, d.navFollowPredictDistance,
-						TeoeMapConfig.MIN_NAV_FOLLOW_PREDICT_DISTANCE, TeoeMapConfig.MAX_NAV_FOLLOW_PREDICT_DISTANCE),
+						TeoeMapConfig.MIN_NAV_FOLLOW_PREDICT_DISTANCE, TeoeMapConfig.MAX_NAV_FOLLOW_PREDICT_DISTANCE)
+						.shownWhen(predictive),
 				doubleField("nav.follow_hop_weight", "navFollowHopWeight", c -> c.navFollowHopWeight,
-						(c, v) -> c.navFollowHopWeight = v, d.navFollowHopWeight, 1),
+						(c, v) -> c.navFollowHopWeight = v, d.navFollowHopWeight, 1).shownWhen(predictive),
 				intField("nav.follow_direction_window", "navFollowDirectionWindow", c -> c.navFollowDirectionWindow,
 						(c, v) -> c.navFollowDirectionWindow = v, d.navFollowDirectionWindow,
 						TeoeMapConfig.MIN_NAV_FOLLOW_DIRECTION_WINDOW, TeoeMapConfig.MAX_NAV_FOLLOW_DIRECTION_WINDOW),
 				doubleField("nav.follow_recency_weight", "navFollowRecencyWeight", c -> c.navFollowRecencyWeight,
 						(c, v) -> c.navFollowRecencyWeight = v, d.navFollowRecencyWeight,
-						TeoeMapConfig.MAX_NAV_FOLLOW_WEIGHT),
+						TeoeMapConfig.MAX_NAV_FOLLOW_WEIGHT).shownWhen(weighted),
 				doubleField("nav.follow_direction_weight", "navFollowDirectionWeight", c -> c.navFollowDirectionWeight,
 						(c, v) -> c.navFollowDirectionWeight = v, d.navFollowDirectionWeight,
-						TeoeMapConfig.MAX_NAV_FOLLOW_WEIGHT),
+						TeoeMapConfig.MAX_NAV_FOLLOW_WEIGHT).shownWhen(weighted),
 				doubleField("nav.follow_avoid_weight", "navFollowAvoidWeight", c -> c.navFollowAvoidWeight,
 						(c, v) -> c.navFollowAvoidWeight = v, d.navFollowAvoidWeight,
-						TeoeMapConfig.MAX_NAV_FOLLOW_AVOID_WEIGHT),
+						TeoeMapConfig.MAX_NAV_FOLLOW_AVOID_WEIGHT).shownWhen(weighted),
 				intField("nav.follow_log_size", "navFollowLogSize", c -> c.navFollowLogSize,
 						(c, v) -> c.navFollowLogSize = v, d.navFollowLogSize, TeoeMapConfig.MIN_NAV_FOLLOW_LOG_SIZE,
 						TeoeMapConfig.MAX_NAV_FOLLOW_LOG_SIZE))));
@@ -897,6 +957,12 @@ public final class ConfigEntries {
 				toggle("elytra.render_raytraces", "elytraRenderRaytraces", true, c -> c.elytraRenderRaytraces,
 						(c, v) -> c.elytraRenderRaytraces = v, d.elytraRenderRaytraces))));
 		return List.copyOf(out);
+	}
+
+	/** La condizione "il navigatore del trail follower è uno di {@code types}" (WP-90). */
+	private static Predicate<TeoeMapConfig> navigator(FollowNavigatorType... types) {
+		List<FollowNavigatorType> list = List.of(types);
+		return c -> list.contains(c.navFollowNavigator);
 	}
 
 	/** Aggiunge o toglie {@code s} dagli stati delle trail (l'ordine e il caso "nessuno" li sistema {@code sanitize}). */

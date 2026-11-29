@@ -1,5 +1,6 @@
 package com.teoe.map.nav.follow;
 
+import com.teoe.map.config.TeoeMapConfig;
 import com.teoe.map.core.BlockXZ;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.nav.NavActions;
@@ -68,13 +69,28 @@ public final class TrailFollower {
 	 * @param lookReachRadius   {@code navLookReachRadius}: raggio del runner in Overworld
 	 * @param viewRadius        la vista del giocatore in chunk ({@link NavContext#viewRadius}, WP-89), {@code 0} = non
 	 *                          nota
+	 * @param skeletonGoalMargin    {@code navFollowSkeletonGoalMargin}: margine del goal di Skeleton in blocchi
+	 *                              ({@link NavContext#skeletonGoalMargin}, WP-90)
+	 * @param skeletonTurnTolerance {@code navFollowSkeletonTurnTolerance}: tolleranza del re-steering di Skeleton in
+	 *                              gradi ({@link NavContext#skeletonTurnTolerance}, WP-90)
 	 */
 	public record Settings(FollowNavigatorType navigator, GoalSelector.TrailType trail, int directionWindow,
 			double predictDistance, double hopWeight, double recencyWeight, double directionWeight, double avoidWeight,
-			int elytraReachRadius, int lookReachRadius, int viewRadius) {
+			int elytraReachRadius, int lookReachRadius, int viewRadius, int skeletonGoalMargin,
+			int skeletonTurnTolerance) {
 		public Settings {
 			Objects.requireNonNull(navigator, "navigator");
 			Objects.requireNonNull(trail, "trail");
+		}
+
+		/** Le opzioni con i default di Skeleton (margine e tolleranza), come prima del WP-90. */
+		public Settings(FollowNavigatorType navigator, GoalSelector.TrailType trail, int directionWindow,
+				double predictDistance, double hopWeight, double recencyWeight, double directionWeight,
+				double avoidWeight, int elytraReachRadius, int lookReachRadius, int viewRadius) {
+			this(navigator, trail, directionWindow, predictDistance, hopWeight, recencyWeight, directionWeight,
+					avoidWeight, elytraReachRadius, lookReachRadius, viewRadius,
+					TeoeMapConfig.DEFAULT_NAV_FOLLOW_SKELETON_GOAL_MARGIN,
+					TeoeMapConfig.DEFAULT_NAV_FOLLOW_SKELETON_TURN_TOLERANCE);
 		}
 
 		/** Le opzioni senza la vista ({@code viewRadius} 0, non nota), come prima del WP-89. */
@@ -552,6 +568,11 @@ public final class TrailFollower {
 				List.of(goalBlock(goal)));
 	}
 
+	/** Il contesto dei navigatori, aggiornato a ogni tick; solo per i test (da trattare in sola lettura). */
+	NavContext context() {
+		return ctx;
+	}
+
 	/** Refresh the navigator's view of the world. Cheap enough to run every tick. */
 	private void updateContext(TrailChunkLog log, NavTask.Mode mode, double x, double z, Settings s) {
 		ctx.log = log;
@@ -570,6 +591,8 @@ public final class TrailFollower {
 		int radius = s.reachRadius(mode);
 		ctx.reachRadius = currentReduced ? reducedRadius(radius) : radius;
 		ctx.viewRadius = s.viewRadius();
+		ctx.skeletonGoalMargin = s.skeletonGoalMargin();
+		ctx.skeletonTurnTolerance = s.skeletonTurnTolerance();
 		ctx.excludedGoals = abandoned;
 		NavContext.Prediction p = ctx.prediction;
 		p.projectionDistance = s.predictDistance();
