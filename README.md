@@ -203,7 +203,7 @@ pausa lo sospende. Se la trail finisce si disconnette, come *Finisci qui* (non c
   - *Skeleton*: guarda la forma della trail attorno a te (una finestra di 81 × 81 chunk): sceglie tra le uscite della
     trail verso i chunk mai visti quella che continua meglio il tuo volo degli ultimi ~2.500 blocchi, preferendo il
     centro della trail e le uscite appena arrivate, e mette il goal **sempre oltre la tua render distance** e oltre il
-    raggio di arrivo, in quella direzione. Due volte al secondo ricontrolla: se la direzione cambia di più di 10° o il
+    raggio di arrivo (circa 300 blocchi più in là: ~550 blocchi con un raggio di 250), in quella direzione. Due volte al secondo ricontrolla: se la direzione cambia di più di 10° o il
     goal si avvicina, ne mette uno nuovo (circa uno al secondo). Se sei fermo per 15 s prova per 12 s una direzione
     ruotata di 40° o 80°. **Non riconosce la fine della trail**: senza trail attorno prosegue dritto e non disconnette,
     quindi va fermato a mano. Nessuna opzione sua: usa solo *Trail*, il raggio di arrivo e la render distance.

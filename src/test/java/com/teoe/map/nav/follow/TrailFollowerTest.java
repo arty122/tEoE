@@ -574,8 +574,11 @@ class TrailFollowerTest {
 			if (head == null) {
 				break;
 			}
-			if (s.trail() == GoalSelector.TrailType.BOTH) {
+			if (s.trail() == GoalSelector.TrailType.BOTH && s.navigator() != FollowNavigatorType.SKELETON) {
 				assertTrue(Math.abs(head.currentGoal().z() >> 4) <= 2, "goal fuori dalla trail: " + head.currentGoal());
+			} else if (s.trail() == GoalSelector.TrailType.BOTH) {
+				// WP-89: il goal di Skeleton è proiettato a ~550 blocchi, non su una cella: sulla trail resta il giocatore
+				assertTrue(Math.abs((int) Math.floor(f.z) >> 4) <= 2, "giocatore fuori dalla trail: z = " + f.z);
 			}
 			f.moveTowards(head.currentGoal(), 12);
 			f.feed();
