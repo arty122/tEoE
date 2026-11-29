@@ -404,4 +404,112 @@ class SkeletonNavigatorTest {
 		assertFalse(f.nav.reducedReach());
 		assertTrue(f.nav.debugCandidates().isEmpty());
 	}
+
+	// ---- Opzioni dalla config (WP-90) ----
+
+	/** Impronta dei goal emessi: tick e chunk, in ordine. */
+	private static long fingerprint(Flight f) {
+		long h = 17;
+		for (Issued g : f.issued) {
+			h = h * 31 + g.tick();
+			h = h * 31 + g.goal().chunkX();
+			h = h * 31 + g.goal().chunkZ();
+		}
+		return h;
+	}
+
+	/**
+	 * Con i default del contesto (margine 290, tolleranza 10) i goal sono quelli del WP-89: le impronte sono state
+	 * calcolate con il {@code SkeletonNavigator} del commit {@code 6e12da8}, con le costanti {@code GOAL_MARGIN} e
+	 * {@code TURN_TOL}.
+	 */
+	@Test
+	void withTheDefaultsTheGoalsAreThoseOfWp89() {
+		assertEquals(290, new NavContext().skeletonGoalMargin);
+		assertEquals(10, new NavContext().skeletonTurnTolerance);
+		Flight a = straight(3, 6, 250);
+		a.fly(3000);
+		assertEquals(36, a.issued.size());
+		assertEquals(new GoalSelector.Goal(35, 0, 0, 0), a.issued.getFirst().goal());
+		assertEquals(-6528654380955098507L, fingerprint(a));
+		Flight b = new Flight(TrailScenes.bend(5, 60, CellState.OLD), 6, 250).warmup(-300, 0);
+		b.fly(3000);
+		assertEquals(91, b.issued.size());
+		assertEquals(549140492565695094L, fingerprint(b));
+		Flight c = new Flight(TrailScenes.cross(5, 60, CellState.OLD), 8, 80).warmup(-300, 0);
+		c.fly(3000);
+		assertEquals(36, c.issued.size());
+		assertEquals(6494376575343922611L, fingerprint(c));
+	}
+
+	/**
+	 * Il goal sta a {@code max(raggio, 16 · vista) + margine + 13} blocchi dal giocatore, a meno dello scarto del centro
+	 * del chunk (al più 8 blocchi per asse): con il margine del contesto 50, 290 e 1000.
+	 */
+	@Test
+	void theMarginOfTheContextMovesTheGoals() {
+		for (int margin : new int[]{50, 290, 1000}) {
+			for (int reach : new int[]{80, 250}) {
+				Flight f = straight(3, 6, reach);
+				f.ctx.skeletonGoalMargin = margin;
+				f.fly(3000);
+				double expected = Math.max(reach, 16.0 * 6) + margin + SkeletonNavigator.QUANTIZE_SLACK;
+				assertTrue(f.issued.size() > 3, "margine " + margin + ": goal " + f.issued.size());
+				for (Issued g : f.issued) {
+					assertEquals(expected, g.distance(), 8 * Math.sqrt(2) + 0.5,
+							"margine " + margin + " raggio " + reach + " tick " + g.tick());
+				}
+			}
+		}
+	}
+
+	/** Un margine cambiato a volo in corso vale dal goal successivo, con lo stesso navigatore. */
+	@Test
+	void aMarginChangedDuringTheFlightAppliesFromTheNextGoal() {
+		Flight f = straight(3, 6, 250);
+		f.fly(600);
+		SkeletonNavigator same = f.nav;
+		int before = f.issued.size();
+		f.ctx.skeletonGoalMargin = 1000;
+		f.fly(1500);
+		assertTrue(f.nav == same);
+		assertTrue(f.issued.size() > before, "goal nuovi dopo il cambio");
+		for (Issued g : f.issued.subList(0, before)) {
+			assertEquals(250 + 290 + 13, g.distance(), 12, "prima, tick " + g.tick());
+		}
+		for (Issued g : f.issued.subList(before, f.issued.size())) {
+			assertEquals(250 + 1000 + 13, g.distance(), 12, "dopo, tick " + g.tick());
+		}
+	}
+
+	/**
+	 * Un goal di Skeleton che finisce con il giocatore ancora lontano (oltre la distanza di rinnovo) finisce per il
+	 * re-steering. Su una curva: con la tolleranza 180 (mai) nessuno, con 5 più che con 10 e con 45 (tra 10 e 45 l'ordine
+	 * non è garantito: i voli si separano dopo il primo goal diverso).
+	 */
+	@Test
+	void theToleranceOfTheContextDecidesTheReSteering() {
+		int[] tolerances = {5, 10, 45, 180};
+		int[] resteers = new int[tolerances.length];
+		for (int i = 0; i < tolerances.length; i++) {
+			Flight f = new Flight(TrailScenes.bend(5, 60, CellState.OLD), 6, 250).warmup(-300, 0);
+			f.ctx.skeletonTurnTolerance = tolerances[i];
+			f.fly(4000);
+			double refresh = 250 + 30 + SkeletonNavigator.QUANTIZE_SLACK;
+			for (int k = 1; k < f.issued.size(); k++) {
+				Issued prev = f.issued.get(k - 1);
+				Issued next = f.issued.get(k);
+				double d = Math.hypot(prev.goal().chunkX() * 16 + 8.5 - next.px(),
+						prev.goal().chunkZ() * 16 + 8.5 - next.pz());
+				if (d >= refresh) {
+					resteers[i]++;
+				}
+			}
+		}
+		String what = "re-steering con 5, 10, 45, 180 gradi: " + java.util.Arrays.toString(resteers);
+		assertEquals(0, resteers[3], what);
+		assertTrue(resteers[0] > resteers[1], what);
+		assertTrue(resteers[0] > resteers[2], what);
+		assertTrue(resteers[1] > 0 && resteers[2] > 0, what);
+	}
 }

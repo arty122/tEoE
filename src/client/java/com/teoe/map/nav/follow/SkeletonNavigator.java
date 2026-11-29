@@ -15,8 +15,11 @@ import java.util.Locale;
  * navigatore sperimentale del simulatore ({@code sim/exp/skeleton/SkeletonNavigator.java}) con
  * {@code centerGain=1.5;staleBlocks=60}: solo i rami attivi con questi parametri, con le stesse operazioni nello stesso
  * ordine (a parità di ingressi stessi goal, bit per bit; lo verificano gli episodi del simulatore). Dopo la verifica il
- * margine del goal è passato da 80 a 290 blocchi ({@link #GOAL_MARGIN}): con quello del simulatore
- * ({@code goalMargin=80}) i goal sono quelli del simulatore.
+ * margine del goal è passato da 80 a 290 blocchi: con quello del simulatore ({@code goalMargin=80}) i goal sono quelli
+ * del simulatore. Dal WP-90 margine ({@code goalMargin}) e tolleranza del re-steering ({@code turnTol}) sono opzioni
+ * della config ({@code navFollowSkeletonGoalMargin}, default 290, e {@code navFollowSkeletonTurnTolerance}, default
+ * 10) e si leggono dal contesto a ogni uso ({@link NavContext#skeletonGoalMargin},
+ * {@link NavContext#skeletonTurnTolerance}): un cambio vale dal calcolo successivo, senza ricreare il navigatore.
  *
  * <p>A ogni analisi (ogni {@link #PERIOD} tick in {@link #isGoalReached}, e a ogni {@link #nextGoal}):
  * <ol>
@@ -35,9 +38,9 @@ import java.util.Locale;
  * <li>direzione voluta: moda dell'istogramma angolare delle uscite ({@link #histogram}), poi la centratura laterale
  * ({@link #CENTER_GAIN}) sul baricentro della componente dentro la vista.</li>
  * </ol>
- * Il goal sta a {@code minGoal(GOAL_MARGIN)} blocchi dal giocatore lungo la direzione voluta (senza, lungo il verso di
+ * Il goal sta a {@code minGoal(margine)} blocchi dal giocatore lungo la direzione voluta (senza, lungo il verso di
  * lungo periodo): sempre oltre la vista e il raggio del runner. Si rinnova quando la direzione voluta si scosta di più
- * di {@link #TURN_TOL} gradi da quella del goal (re-steering) o quando il giocatore gli arriva a meno di
+ * della tolleranza da quella del goal (re-steering) o quando il giocatore gli arriva a meno di
  * {@code minGoal(REFRESH)}: mai entro il raggio del runner. {@link #nextGoal} non restituisce mai {@code null}: con
  * Skeleton non c'è la fine della trail.
  *
@@ -55,13 +58,6 @@ public final class SkeletonNavigator implements TrailNavigator {
 	private static final int WIN = 40;
 	/** Tick tra due analisi in {@link #isGoalReached} ({@code period}). */
 	private static final int PERIOD = 10;
-	/** Gradi oltre cui la direzione voluta rinnova il goal ({@code turnTol}). */
-	private static final double TURN_TOL = 10;
-	/**
-	 * Blocchi oltre la distanza minima del goal emesso ({@code goalMargin}): 290 su richiesta dell'operatore dopo le prove
-	 * in gioco (goal più lontano, ~550 blocchi con il raggio 250), al posto degli 80 del simulatore, senza nuove misure.
-	 */
-	private static final double GOAL_MARGIN = 290;
 	/** Blocchi oltre la distanza minima sotto cui il goal si rinnova ({@code refresh}). */
 	private static final double REFRESH = 30;
 	/** Buona continuazione rispetto al verso di lungo periodo ({@code kappa}). */
@@ -421,7 +417,7 @@ public final class SkeletonNavigator implements TrailNavigator {
 			return false;
 		}
 		double cos = (gx * wantUx + gz * wantUz) / gd;
-		return cos < Math.cos(Math.toRadians(TURN_TOL));
+		return cos < Math.cos(Math.toRadians(ctx.skeletonTurnTolerance));
 	}
 
 	/** {@code true} se il goal non è stato emesso dal navigatore (punto cliccato, goal adottato, dopo un reset). */
@@ -448,7 +444,7 @@ public final class SkeletonNavigator implements TrailNavigator {
 			ux = headX;
 			uz = headZ;
 		}
-		double d = minGoalBlocks(ctx, viewRadius, GOAL_MARGIN);
+		double d = minGoalBlocks(ctx, viewRadius, ctx.skeletonGoalMargin);
 		// Il goal a d blocchi dal giocatore lungo (ux, uz), mai più vicino della distanza minima senza margine.
 		double n = Math.hypot(ux, uz);
 		d = Math.max(d, minGoalBlocks(ctx, viewRadius, 0));

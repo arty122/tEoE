@@ -30,6 +30,7 @@ import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -60,6 +61,12 @@ import java.util.Map;
  * <p>
  * Grafica: fondo della lista e accento dal tema della mappa ({@link MapTheme}), widget di Minecraft. Lo scorrimento è
  * a righe intere: una riga che non sta tutta nella lista non si mostra. Solo render thread.
+ * <p>
+ * WP-90: una voce con una condizione di visibilità ({@link Entry#isShown}) ha una riga solo se la condizione è vera
+ * sulla bozza; un gruppo senza voci visibili non ha riga. Quando un cambio della bozza cambia le voci visibili della
+ * scheda, le righe si ricostruiscono all'inizio del frame dopo (non dentro il click: il contenitore di Minecraft mette
+ * il fuoco sul widget cliccato dopo la sua azione), con i gruppi aperti e lo scorrimento di prima e il fuoco sul
+ * controllo nuovo della stessa voce.
  */
 public final class ConfigScreen extends Screen {
 	/** Larghezza massima della lista. */
@@ -93,6 +100,10 @@ public final class ConfigScreen extends Screen {
 	private int listBottom;
 	private int contentHeight;
 	private Button doneButton;
+	/** Le voci visibili della scheda all'ultima costruzione delle righe (WP-90). */
+	private List<Entry<?>> visibleEntries = List.of();
+	/** Un cambio della bozza ha cambiato le voci visibili: righe da ricostruire al prossimo frame (WP-90). */
+	private boolean rebuildPending;
 
 	/** Una riga della lista: i suoi widget con la distanza dall'alto della riga. */
 	private static final class Row {
@@ -101,6 +112,7 @@ public final class ConfigScreen extends Screen {
 		final List<AbstractWidget> widgets = new ArrayList<>();
 		final List<Integer> offsets = new ArrayList<>();
 		@Nullable Entry<?> entry;
+		@Nullable AbstractWidget control;
 		@Nullable Button reset;
 		@Nullable EditBox field;
 		@Nullable ColorEntry color;
@@ -172,6 +184,8 @@ public final class ConfigScreen extends Screen {
 		listBottom = Math.max(listTop, height - FOOTER - 2);
 
 		Category cat = ConfigEntries.categories().get(tab);
+		visibleEntries = visibleEntries(cat);
+		rebuildPending = false;
 		int cy = 2;
 		for (Node n : cat.nodes()) {
 			cy = addNode(n, cy, 0);
@@ -248,6 +262,10 @@ public final class ConfigScreen extends Screen {
 				yield y + row.height;
 			}
 			case Group g -> {
+				List<Entry<?>> shown = g.shownEntries(draft.work());
+				if (shown.isEmpty()) {
+					yield y; // WP-90: un gruppo senza voci visibili non c'è
+				}
 				boolean open = expanded.getOrDefault(g, g.expanded());
 				Row row = new Row(y, ROW);
 				Component title = Component.literal(open ? "▾ " : "▸ ").append(text(g.title()));
@@ -260,13 +278,16 @@ public final class ConfigScreen extends Screen {
 				rows.add(row);
 				int next = y + ROW;
 				if (open) {
-					for (Entry<?> e : g.entries()) {
+					for (Entry<?> e : shown) {
 						next = addNode(e, next, indent + INDENT);
 					}
 				}
 				yield next;
 			}
 			case Entry<?> e -> {
+				if (!draft.isShown(e)) {
+					yield y; // WP-90: voce nascosta, nessuna riga
+				}
 				addEntry(e, y, indent);
 				yield y + ROW;
 			}
@@ -322,7 +343,7 @@ public final class ConfigScreen extends Screen {
 			control.setTooltip(tip);
 		}
 		control.active = available;
-		row.add(addRenderableWidget(control), 1);
+		row.control = row.add(addRenderableWidget(control), 1);
 
 		Button reset = Button.builder(Component.literal("↺"), b -> {
 					draft.reset(e);
@@ -378,12 +399,62 @@ public final class ConfigScreen extends Screen {
 		return box;
 	}
 
-	/** Un valore della riga è cambiato: ripristino e <i>Fatto</i>. */
+	/**
+	 * Un valore della riga è cambiato: ripristino e <i>Fatto</i>; se cambiano le voci visibili della scheda (WP-90) le
+	 * righe si ricostruiscono al prossimo frame ({@link #applyPendingRebuild}).
+	 */
 	private void changed(Row row) {
 		if (row.reset != null && row.entry != null) {
 			row.reset.active = !draft.isDefault(row.entry);
 		}
+		if (!visibleEntries(ConfigEntries.categories().get(tab)).equals(visibleEntries)) {
+			rebuildPending = true;
+		}
 		updateDone();
+	}
+
+	/** Le voci della categoria visibili con la bozza, anche quelle dei gruppi chiusi, in ordine (WP-90). */
+	private List<Entry<?>> visibleEntries(Category cat) {
+		List<Entry<?>> out = new ArrayList<>();
+		for (Entry<?> e : cat.entries()) {
+			if (draft.isShown(e)) {
+				out.add(e);
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * WP-90: ricostruisce le righe se le voci visibili sono cambiate, prima di disegnare (dal fondo o dai widget, chi
+	 * viene prima nel frame). Gruppi aperti e scorrimento
+	 * restano (lo scorrimento riportato nel nuovo massimo); il fuoco, se era sul controllo o sul ripristino di una voce,
+	 * passa al widget nuovo della stessa voce.
+	 */
+	private void applyPendingRebuild() {
+		if (!rebuildPending) {
+			return;
+		}
+		GuiEventListener focused = getFocused();
+		@Nullable Entry<?> focusEntry = null;
+		boolean focusReset = false;
+		for (Row row : rows) {
+			if (row.entry != null && focused != null && (row.control == focused || row.reset == focused)) {
+				focusEntry = row.entry;
+				focusReset = row.reset == focused;
+			}
+		}
+		rebuildWidgets();
+		if (focusEntry == null) {
+			return;
+		}
+		for (Row row : rows) {
+			if (row.entry == focusEntry) {
+				AbstractWidget w = focusReset ? row.reset : row.control;
+				if (w != null && row.shown) {
+					setFocused(w);
+				}
+			}
+		}
 	}
 
 	private void updateDone() {
@@ -454,24 +525,28 @@ public final class ConfigScreen extends Screen {
 	//? if >=26.1 {
 	/*@Override
 	public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+		applyPendingRebuild();
 		super.extractBackground(graphics, mouseX, mouseY, delta);
 		drawBackground(new GuiCanvas(graphics));
 	}
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+		applyPendingRebuild();
 		super.extractRenderState(graphics, mouseX, mouseY, delta);
 		draw(new GuiCanvas(graphics));
 	}
 	*///?} else {
 	@Override
 	public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
+		applyPendingRebuild();
 		super.renderBackground(graphics, mouseX, mouseY, delta);
 		drawBackground(new GuiCanvas(graphics));
 	}
 
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
+		applyPendingRebuild();
 		super.render(graphics, mouseX, mouseY, delta);
 		draw(new GuiCanvas(graphics));
 	}

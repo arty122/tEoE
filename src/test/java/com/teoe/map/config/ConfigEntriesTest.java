@@ -31,6 +31,7 @@ import com.teoe.map.core.DimKey;
 import com.teoe.map.elytra.FlightMode;
 import com.teoe.map.minimap.MinimapPosition;
 import com.teoe.map.nav.ElytraEngine;
+import com.teoe.map.nav.follow.FollowNavigatorType;
 import com.teoe.map.nav.follow.GoalSelector;
 
 import org.junit.jupiter.api.Test;
@@ -77,7 +78,8 @@ class ConfigEntriesTest {
 				"navSpiralTurns", "navTrailStates", "navTrailEdgeExclusion", "navTrailFill", "navTrailFillRadius",
 				"navTrailSkipLoaded", "navFollowNavigator", "navFollowTrail", "navFollowLogSize",
 				"navFollowPredictDistance", "navFollowHopWeight", "navFollowDirectionWindow", "navFollowRecencyWeight",
-				"navFollowDirectionWeight", "navFollowAvoidWeight")) {
+				"navFollowDirectionWeight", "navFollowAvoidWeight", "navFollowSkeletonGoalMargin",
+				"navFollowSkeletonTurnTolerance")) {
 			CATEGORY_OF.put(f, "nav");
 		}
 		for (String f : List.of("navElytraEngine", "elytraPredictTerrain", "elytraNetherSeed", "elytraAutoSwap", "elytraSetbackRecovery",
@@ -164,7 +166,8 @@ class ConfigEntriesTest {
 				"nav.spiral_gap", "nav.spiral_turns"));
 		nav.addAll(trail);
 		nav.addAll(List.of("nav.trail_edge_exclusion", "nav.trail_fill", "nav.trail_fill_radius",
-				"nav.trail_skip_loaded", "nav.follow_navigator", "nav.follow_trail", "nav.follow_predict_distance",
+				"nav.trail_skip_loaded", "nav.follow_navigator", "nav.follow_trail",
+				"nav.follow_skeleton_goal_margin", "nav.follow_skeleton_turn_tolerance", "nav.follow_predict_distance",
 				"nav.follow_hop_weight", "nav.follow_direction_window", "nav.follow_recency_weight",
 				"nav.follow_direction_weight", "nav.follow_avoid_weight", "nav.follow_log_size"));
 		assertEquals(nav, ids(category("nav")));
@@ -204,7 +207,7 @@ class ConfigEntriesTest {
 		assertTrue(groups.get("nav.trail_states").expanded());
 		assertFalse(groups.get("nav.follow").expanded(), "il trail follower è chiuso di default");
 		assertEquals(new Key(ConfigEntries.KEY + "nav.follow.tooltip"), groups.get("nav.follow").tooltip());
-		assertEquals(9, groups.get("nav.follow").entries().size());
+		assertEquals(11, groups.get("nav.follow").entries().size());
 	}
 
 	@Test
@@ -283,7 +286,7 @@ class ConfigEntriesTest {
 				assertNull(i.parse(Integer.toString(i.max() + 1)), i.id());
 			}
 		}
-		assertEquals(15, checked);
+		assertEquals(17, checked);
 	}
 
 	@Test
@@ -630,6 +633,128 @@ class ConfigEntriesTest {
 		none.applyTo(target);
 		target.sanitize();
 		assertEquals(TeoeMapConfig.DEFAULT_NAV_TRAIL_STATES, target.navTrailStates);
+	}
+
+	// ------------------------------------------------------------------ voci visibili per navigatore (WP-90)
+
+	/** Le voci del gruppo del trail follower visibili sulla bozza, per id. */
+	private static List<String> shownFollow(Draft draft) {
+		List<String> out = new ArrayList<>();
+		for (Entry<?> e : followGroup().shownEntries(draft.work())) {
+			assertTrue(draft.isShown(e), e.id());
+			out.add(e.id());
+		}
+		return out;
+	}
+
+	private static Group followGroup() {
+		for (Node n : category("nav").nodes()) {
+			if (n instanceof Group g && g.id().equals("nav.follow")) {
+				return g;
+			}
+		}
+		throw new AssertionError("gruppo nav.follow mancante");
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void followEntriesDependOnTheNavigatorOfTheDraft() {
+		TeoeMapConfig saved = new TeoeMapConfig();
+		saved.navFollowNavigator = FollowNavigatorType.PREDICTIVE;
+		Draft draft = new Draft(saved);
+		EnumEntry<FollowNavigatorType> nav = (EnumEntry<FollowNavigatorType>) entry("nav.follow_navigator");
+		assertEquals(List.of("nav.follow_navigator", "nav.follow_trail", "nav.follow_predict_distance",
+				"nav.follow_hop_weight", "nav.follow_direction_window", "nav.follow_recency_weight",
+				"nav.follow_direction_weight", "nav.follow_avoid_weight", "nav.follow_log_size"), shownFollow(draft));
+		draft.set(nav, FollowNavigatorType.FRONTIER);
+		assertEquals(List.of("nav.follow_navigator", "nav.follow_trail", "nav.follow_direction_window",
+				"nav.follow_recency_weight", "nav.follow_direction_weight", "nav.follow_avoid_weight",
+				"nav.follow_log_size"), shownFollow(draft));
+		draft.set(nav, FollowNavigatorType.SKELETON);
+		assertEquals(List.of("nav.follow_navigator", "nav.follow_trail", "nav.follow_skeleton_goal_margin",
+				"nav.follow_skeleton_turn_tolerance", "nav.follow_direction_window", "nav.follow_log_size"),
+				shownFollow(draft));
+		// la visibilità è quella della bozza, non della config salvata
+		assertEquals(FollowNavigatorType.PREDICTIVE, saved.navFollowNavigator);
+		assertFalse(entry("nav.follow_predict_distance").isShown(draft.work()));
+		assertTrue(entry("nav.follow_predict_distance").isShown(saved));
+		// fuori dal trail follower tutto si vede sempre, con qualsiasi navigatore
+		for (FollowNavigatorType t : FollowNavigatorType.values()) {
+			draft.set(nav, t);
+			for (Entry<?> e : ConfigEntries.all()) {
+				if (!e.id().startsWith("nav.follow_")) {
+					assertTrue(draft.isShown(e), t + " " + e.id());
+				}
+			}
+		}
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void aHiddenEntryKeepsItsValueAndIsSaved() {
+		TeoeMapConfig target = new TeoeMapConfig();
+		target.navFollowNavigator = FollowNavigatorType.PREDICTIVE;
+		Draft draft = new Draft(target);
+		EnumEntry<FollowNavigatorType> nav = (EnumEntry<FollowNavigatorType>) entry("nav.follow_navigator");
+		IntEntry predict = (IntEntry) entry("nav.follow_predict_distance");
+		assertTrue(draft.setText(predict, "750"));
+		draft.set(nav, FollowNavigatorType.SKELETON);
+		assertFalse(draft.isShown(predict));
+		assertEquals(750, draft.get(predict), "nascosta non si azzera");
+		IntEntry margin = (IntEntry) entry("nav.follow_skeleton_goal_margin");
+		assertTrue(draft.setText(margin, "600"));
+		draft.applyTo(target);
+		target.sanitize();
+		assertEquals(750, target.navFollowPredictDistance, "la voce nascosta si salva");
+		assertEquals(600, target.navFollowSkeletonGoalMargin);
+		assertEquals(FollowNavigatorType.SKELETON, target.navFollowNavigator);
+		// riaperta con Predictive: lo stesso valore
+		target.navFollowNavigator = FollowNavigatorType.PREDICTIVE;
+		Draft again = new Draft(target);
+		assertTrue(again.isShown(predict));
+		assertEquals("750", again.text(predict));
+		assertFalse(again.isShown(margin));
+		assertEquals(600, again.get(margin));
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void invalidTextOfAnEntryThatGetsHiddenIsDropped() {
+		Draft draft = new Draft(new TeoeMapConfig());
+		EnumEntry<FollowNavigatorType> nav = (EnumEntry<FollowNavigatorType>) entry("nav.follow_navigator");
+		draft.set(nav, FollowNavigatorType.PREDICTIVE);
+		IntEntry predict = (IntEntry) entry("nav.follow_predict_distance");
+		assertTrue(draft.setText(predict, "500"));
+		assertFalse(draft.setText(predict, "5")); // fuori intervallo
+		IntEntry window = (IntEntry) entry("nav.follow_direction_window");
+		assertFalse(draft.setText(window, "abc")); // voce comune: resta visibile
+		assertFalse(draft.canApply());
+		draft.set(nav, FollowNavigatorType.SKELETON);
+		assertTrue(draft.isValid(predict), "il testo non valido di una voce nascosta si scarta");
+		assertEquals("500", draft.text(predict), "resta l'ultimo valore valido");
+		assertFalse(draft.isValid(window), "una voce visibile tiene il suo testo non valido");
+		assertFalse(draft.canApply());
+		assertTrue(draft.setText(window, "300"));
+		assertTrue(draft.canApply());
+		// tornando a Predictive il campo mostra l'ultimo valore valido
+		draft.set(nav, FollowNavigatorType.PREDICTIVE);
+		assertEquals("500", draft.text(predict));
+	}
+
+	@Test
+	void skeletonOptionsAreIntegerFieldsWithTheRangeInTheTooltip() {
+		IntEntry margin = (IntEntry) entry("nav.follow_skeleton_goal_margin");
+		assertEquals(Kind.INT, margin.kind());
+		assertEquals(TeoeMapConfig.MIN_NAV_FOLLOW_SKELETON_GOAL_MARGIN, margin.min());
+		assertEquals(TeoeMapConfig.MAX_NAV_FOLLOW_SKELETON_GOAL_MARGIN, margin.max());
+		assertEquals(290, margin.defaultValue());
+		assertEquals(new Key(ConfigEntries.KEY + "nav.follow_skeleton_goal_margin.tooltip", 50, 1000), margin.tooltip());
+		IntEntry tol = (IntEntry) entry("nav.follow_skeleton_turn_tolerance");
+		assertEquals(Kind.INT, tol.kind());
+		assertEquals(5, tol.min());
+		assertEquals(45, tol.max());
+		assertEquals(10, tol.defaultValue());
+		assertEquals(new Key(ConfigEntries.KEY + "nav.follow_skeleton_turn_tolerance.tooltip", 5, 45), tol.tooltip());
 	}
 
 	// ------------------------------------------------------------------ traduzioni

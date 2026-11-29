@@ -390,7 +390,8 @@ public final class Navigation {
 		TeoeMapConfig c = TeoeMapConfig.get();
 		return new TrailFollower.Settings(c.navFollowNavigator, c.navFollowTrail, c.navFollowDirectionWindow,
 				c.navFollowPredictDistance, c.navFollowHopWeight, c.navFollowRecencyWeight, c.navFollowDirectionWeight,
-				c.navFollowAvoidWeight, c.navBaritoneReachRadius, c.navLookReachRadius, Client.viewDistanceChunks());
+				c.navFollowAvoidWeight, c.navBaritoneReachRadius, c.navLookReachRadius, Client.viewDistanceChunks(),
+				c.navFollowSkeletonGoalMargin, c.navFollowSkeletonTurnTolerance);
 	}
 
 	/** Il registro caricato della dimensione {@code dim}; {@code null} senza sessione o se non è ancora caricato. */

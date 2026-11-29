@@ -1,5 +1,7 @@
 package com.teoe.map.nav.follow;
 
+import com.teoe.map.config.TeoeMapConfig;
+
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.LongSets;
 
@@ -48,6 +50,16 @@ public final class NavContext {
 	 * {@code 0} = non nota. La usa {@link SkeletonNavigator} per tenere i goal oltre la vista.
 	 */
 	public int viewRadius;
+	/**
+	 * Skeleton (WP-90, {@code navFollowSkeletonGoalMargin}): blocchi oltre la distanza minima (vista e raggio d'arrivo)
+	 * a cui {@link SkeletonNavigator} mette il goal. Lo legge a ogni goal: un cambio vale dal goal successivo.
+	 */
+	public int skeletonGoalMargin = TeoeMapConfig.DEFAULT_NAV_FOLLOW_SKELETON_GOAL_MARGIN;
+	/**
+	 * Skeleton (WP-90, {@code navFollowSkeletonTurnTolerance}): gradi di scarto della direzione voluta da quella del goal
+	 * oltre cui {@link SkeletonNavigator} rinnova il goal nei tick di analisi.
+	 */
+	public int skeletonTurnTolerance = TeoeMapConfig.DEFAULT_NAV_FOLLOW_SKELETON_TURN_TOLERANCE;
 	/** Goals the follower gave up on; strategies should avoid handing them back immediately. */
 	public LongSet excludedGoals = LongSets.EMPTY_SET;
 

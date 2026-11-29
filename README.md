@@ -187,7 +187,11 @@ stimata quando il goal è stato calcolato (con *Skeleton* la direzione in cui vo
 giocatore al goal). Quando una previsione di
 *Predictive* non trova trail nuova, il goal torna sull'ultimo chunk noto della trail e il bot ci si avvicina a metà
 del raggio di arrivo prima di ripartire. Le opzioni stanno nella tendina *Trail follower* della categoria
-Navigazione. Il follower resta sempre l'ultima azione: accodarne un'altra dopo, *Salta* o *Annulla* lo fermano; la
+Navigazione: si vedono quelle comuni (*Navigatore*, *Trail*, *Finestra della direzione*, *Dimensione del registro*) e
+solo quelle del navigatore scelto (Frontier: i *pesi*; Predictive: anche *previsione* e *peso del salto*; Skeleton:
+*distanza del goal* e *tolleranza della direzione*); cambiando il navigatore le voci cambiano subito. Le opzioni che
+non si vedono tengono il loro valore (un testo non valido scritto lì si scarta e resta l'ultimo valore valido). Il
+follower resta sempre l'ultima azione: accodarne un'altra dopo, *Salta* o *Annulla* lo fermano; la
 pausa lo sospende. Se la trail finisce si disconnette, come *Finisci qui* (non con *Skeleton*, vedi sotto).
 
 - **Navigatore**:
@@ -203,10 +207,18 @@ pausa lo sospende. Se la trail finisce si disconnette, come *Finisci qui* (non c
   - *Skeleton*: guarda la forma della trail attorno a te (una finestra di 81 × 81 chunk): sceglie tra le uscite della
     trail verso i chunk mai visti quella che continua meglio il tuo volo degli ultimi ~2.500 blocchi, preferendo il
     centro della trail e le uscite appena arrivate, e mette il goal **sempre oltre la tua render distance** e oltre il
-    raggio di arrivo (circa 300 blocchi più in là: ~550 blocchi con un raggio di 250), in quella direzione. Due volte al secondo ricontrolla: se la direzione cambia di più di 10° o il
-    goal si avvicina, ne mette uno nuovo (circa uno al secondo). Se sei fermo per 15 s prova per 12 s una direzione
+    raggio di arrivo (*distanza del goal* blocchi più in là, default 290: ~550 blocchi con un raggio di 250), in quella
+    direzione. Due volte al secondo ricontrolla: se la direzione cambia di più della *tolleranza della direzione*
+    (default 10°) o il goal si avvicina, ne mette uno nuovo (circa uno al secondo). Se sei fermo per 15 s prova per 12 s una direzione
     ruotata di 40° o 80°. **Non riconosce la fine della trail**: senza trail attorno prosegue dritto e non disconnette,
-    quindi va fermato a mano. Nessuna opzione sua: usa solo *Trail*, il raggio di arrivo e la render distance.
+    quindi va fermato a mano. Non usa i pesi né la previsione; usa *Trail*, la *finestra della direzione* (solo per
+    partire), il raggio di arrivo, la render distance e le sue due opzioni:
+    - *Distanza del goal* (50–1000 blocchi, default 290): quanto oltre la render distance e il raggio di arrivo va il
+      goal. Più lontano = meno goal nuovi e volo più dritto; più vicino = segue prima le curve, ma resta sempre fuori
+      dalla render distance. Un cambio vale dal goal successivo, senza riavviare il follower.
+    - *Tolleranza della direzione* (5–45 gradi, default 10): di quanto deve cambiare la direzione voluta perché il goal
+      si rinnovi. Più alta = meno goal nuovi sulle trail dritte; più bassa = goal più frequenti, che seguono meglio le
+      curve.
 - **Trail**: *Vecchi + Vecchi (pre-1.12)* (il default in una config nuova: i due tipi sono la stessa trail e si evitano
   solo i chunk nuovi), oppure *Vecchi* (con i *caricati da poco*) o *Vecchi (pre-1.12)* da soli, e l'altro tipo si evita
   come i chunk nuovi.

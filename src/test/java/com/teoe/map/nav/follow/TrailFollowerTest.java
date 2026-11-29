@@ -1017,4 +1017,59 @@ class TrailFollowerTest {
 		assertEquals(7, skeleton(7).viewRadius());
 		assertEquals(settings(FollowNavigatorType.SKELETON), skeleton(0));
 	}
+
+	// ------------------------------------------------------------------ WP-90: opzioni di Skeleton
+
+	/** Le opzioni con Skeleton, la vista 10 e margine e tolleranza dati. */
+	static TrailFollower.Settings skeleton(int margin, int tolerance) {
+		return new TrailFollower.Settings(FollowNavigatorType.SKELETON, GoalSelector.TrailType.OLD, 64, 300, 0.5, 1.0,
+				1.5, 0.5, ELYTRA_RADIUS, LOOK_RADIUS, 10, margin, tolerance);
+	}
+
+	/** I costruttori di prima (10 e 11 argomenti) danno i default di Skeleton: margine 290, tolleranza 10. */
+	@Test
+	void oldSettingsConstructorsGiveTheSkeletonDefaults() {
+		for (TrailFollower.Settings s : List.of(settings(FollowNavigatorType.PREDICTIVE), skeleton(7))) {
+			assertEquals(290, s.skeletonGoalMargin());
+			assertEquals(10, s.skeletonTurnTolerance());
+		}
+		assertEquals(skeleton(10), skeleton(290, 10));
+	}
+
+	/**
+	 * Margine e tolleranza vanno dalle opzioni al contesto dei navigatori a ogni tick: il primo goal di Skeleton sta a
+	 * {@code max(raggio, 16 · vista) + margine + 13} blocchi; un cambio vale dal goal successivo, senza ricreare il
+	 * navigatore.
+	 */
+	@Test
+	void skeletonOptionsReachTheNavigatorContext() {
+		Flight f = warmedUp();
+		TrailFollower.Settings far = skeleton(1000, 30);
+		NavTask first = follower.start(queues, DimKey.NETHER, f.x, f.z, f.log, far).task();
+		assertNotNull(first);
+		assertEquals(1000, follower.context().skeletonGoalMargin);
+		assertEquals(30, follower.context().skeletonTurnTolerance);
+		assertEquals(Math.max(ELYTRA_RADIUS, 16 * 10) + 1000 + 13,
+				NavRunner.horizontalDistance(first.currentGoal(), f.x, f.z), 12);
+
+		queues.resume(DimKey.NETHER);
+		NavQueue q = queues.get(DimKey.NETHER);
+		TrailFollower.Settings near = skeleton(50, 5);
+		tick(DimKey.NETHER, f.x, f.z, f.log, near);
+		assertEquals(50, follower.context().skeletonGoalMargin);
+		assertEquals(5, follower.context().skeletonTurnTolerance);
+		boolean replaced = false;
+		for (int t = 0; t < 3000 && !replaced; t++) {
+			UUID before = q.head().id();
+			tick(DimKey.NETHER, f.x, f.z, f.log, near);
+			if (!q.head().id().equals(before)) {
+				replaced = true;
+				assertEquals(Math.max(ELYTRA_RADIUS, 16 * 10) + 50 + 13,
+						NavRunner.horizontalDistance(q.head().currentGoal(), f.x, f.z), 12, "il goal dopo il cambio");
+			}
+			f.moveTowards(q.head().currentGoal(), 12);
+			f.feed();
+		}
+		assertTrue(replaced);
+	}
 }

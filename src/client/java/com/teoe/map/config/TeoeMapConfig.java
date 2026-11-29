@@ -120,6 +120,18 @@ public final class TeoeMapConfig {
 	public static final double MAX_NAV_FOLLOW_WEIGHT = 5.0;
 	/** Il massimo della penalità vicino ai NEW. */
 	public static final double MAX_NAV_FOLLOW_AVOID_WEIGHT = 2.0;
+	/**
+	 * Skeleton (WP-90): blocchi oltre la distanza minima del goal (la vista e il raggio d'arrivo). Il default è il
+	 * margine del WP-89 (~550 blocchi con il raggio 250); il minimo sta sopra i 30 blocchi sotto cui Skeleton rinnova
+	 * il goal, altrimenti un goal appena emesso sarebbe già vicino.
+	 */
+	public static final int DEFAULT_NAV_FOLLOW_SKELETON_GOAL_MARGIN = 290;
+	public static final int MIN_NAV_FOLLOW_SKELETON_GOAL_MARGIN = 50;
+	public static final int MAX_NAV_FOLLOW_SKELETON_GOAL_MARGIN = 1000;
+	/** Skeleton (WP-90): gradi di scarto della direzione voluta oltre cui il goal si rinnova (re-steering). */
+	public static final int DEFAULT_NAV_FOLLOW_SKELETON_TURN_TOLERANCE = 10;
+	public static final int MIN_NAV_FOLLOW_SKELETON_TURN_TOLERANCE = 5;
+	public static final int MAX_NAV_FOLLOW_SKELETON_TURN_TOLERANCE = 45;
 
 	public static final int MIN_ELYTRA_MINIMUM_DURABILITY = 1;
 	public static final int MAX_ELYTRA_MINIMUM_DURABILITY = 100;
@@ -227,6 +239,16 @@ public final class TeoeMapConfig {
 	public double navFollowDirectionWeight = DEFAULT_NAV_FOLLOW_DIRECTION_WEIGHT;
 	/** Penalità dei candidati vicini ai NEW e all'altro tipo di old, 0..{@value #MAX_NAV_FOLLOW_AVOID_WEIGHT}. */
 	public double navFollowAvoidWeight = DEFAULT_NAV_FOLLOW_AVOID_WEIGHT;
+	/**
+	 * Skeleton (WP-90): blocchi oltre la render distance e il raggio d'arrivo a cui va il goal,
+	 * {@value #MIN_NAV_FOLLOW_SKELETON_GOAL_MARGIN}..{@value #MAX_NAV_FOLLOW_SKELETON_GOAL_MARGIN}.
+	 */
+	public int navFollowSkeletonGoalMargin = DEFAULT_NAV_FOLLOW_SKELETON_GOAL_MARGIN;
+	/**
+	 * Skeleton (WP-90): gradi di cambio della direzione voluta oltre cui il goal si rinnova,
+	 * {@value #MIN_NAV_FOLLOW_SKELETON_TURN_TOLERANCE}..{@value #MAX_NAV_FOLLOW_SKELETON_TURN_TOLERANCE}.
+	 */
+	public int navFollowSkeletonTurnTolerance = DEFAULT_NAV_FOLLOW_SKELETON_TURN_TOLERANCE;
 	/**
 	 * Chi vola le azioni del Nether (WP-83): il pilota della mod ({@code TEOE}) o, se è installato, Baritone
 	 * ({@code BARITONE}; senza Baritone vola la mod). Nome storico del campo tolto nel WP-35: una config di allora con
@@ -514,6 +536,10 @@ public final class TeoeMapConfig {
 				DEFAULT_NAV_FOLLOW_DIRECTION_WEIGHT);
 		navFollowAvoidWeight = clamp(navFollowAvoidWeight, 0, MAX_NAV_FOLLOW_AVOID_WEIGHT,
 				DEFAULT_NAV_FOLLOW_AVOID_WEIGHT);
+		navFollowSkeletonGoalMargin = Math.clamp(navFollowSkeletonGoalMargin, MIN_NAV_FOLLOW_SKELETON_GOAL_MARGIN,
+				MAX_NAV_FOLLOW_SKELETON_GOAL_MARGIN);
+		navFollowSkeletonTurnTolerance = Math.clamp(navFollowSkeletonTurnTolerance,
+				MIN_NAV_FOLLOW_SKELETON_TURN_TOLERANCE, MAX_NAV_FOLLOW_SKELETON_TURN_TOLERANCE);
 		elytraMinimumDurability = Math.clamp(elytraMinimumDurability, MIN_ELYTRA_MINIMUM_DURABILITY,
 				MAX_ELYTRA_MINIMUM_DURABILITY);
 		elytraMinFireworksBeforeLanding = Math.clamp(elytraMinFireworksBeforeLanding, MIN_ELYTRA_MIN_FIREWORKS,
