@@ -66,13 +66,23 @@ public final class TrailFollower {
 	 * @param hopWeight         {@code navFollowHopWeight}: peso del salto tra candidati nella media di Predictive
 	 * @param elytraReachRadius {@code navBaritoneReachRadius}: raggio del runner nel Nether
 	 * @param lookReachRadius   {@code navLookReachRadius}: raggio del runner in Overworld
+	 * @param viewRadius        la vista del giocatore in chunk ({@link NavContext#viewRadius}, WP-89), {@code 0} = non
+	 *                          nota
 	 */
 	public record Settings(FollowNavigatorType navigator, GoalSelector.TrailType trail, int directionWindow,
 			double predictDistance, double hopWeight, double recencyWeight, double directionWeight, double avoidWeight,
-			int elytraReachRadius, int lookReachRadius) {
+			int elytraReachRadius, int lookReachRadius, int viewRadius) {
 		public Settings {
 			Objects.requireNonNull(navigator, "navigator");
 			Objects.requireNonNull(trail, "trail");
+		}
+
+		/** Le opzioni senza la vista ({@code viewRadius} 0, non nota), come prima del WP-89. */
+		public Settings(FollowNavigatorType navigator, GoalSelector.TrailType trail, int directionWindow,
+				double predictDistance, double hopWeight, double recencyWeight, double directionWeight,
+				double avoidWeight, int elytraReachRadius, int lookReachRadius) {
+			this(navigator, trail, directionWindow, predictDistance, hopWeight, recencyWeight, directionWeight,
+					avoidWeight, elytraReachRadius, lookReachRadius, 0);
 		}
 
 		/** Il raggio di arrivo del runner per la modalità {@code mode}. */
@@ -159,7 +169,8 @@ public final class TrailFollower {
 
 	/**
 	 * La direzione stimata della trail al calcolo del goal corrente dell'azione {@code task} (WP-58, per la freccia di
-	 * {@code NavLayer}): versore in blocchi della dimensione, fisso fino al goal successivo.
+	 * {@code NavLayer}), o quella del navigatore se ne ha una (WP-89, Skeleton): versore in blocchi della dimensione,
+	 * fisso fino al goal successivo.
 	 */
 	public record GoalDirection(UUID task, double dx, double dz) {
 	}
@@ -396,13 +407,17 @@ public final class TrailFollower {
 	}
 
 	/**
-	 * Dopo un goal calcolato dal navigatore per {@code task} (WP-58): il raggio ridotto e la direzione della trail del
-	 * registro di questo momento ({@code computeDirection}, già memorizzata nel registro dal calcolo del goal), fissa
-	 * fino al goal successivo.
+	 * Dopo un goal calcolato dal navigatore per {@code task} (WP-58): il raggio ridotto e la direzione, fissa fino al
+	 * goal successivo: quella del navigatore ({@link TrailNavigator#goalDirection}, WP-89) o, se non ne ha una, quella
+	 * della trail del registro di questo momento ({@code computeDirection}, già memorizzata nel registro dal calcolo
+	 * del goal).
 	 */
 	private void computed(NavTask task) {
 		currentReduced = navigator.reducedReach();
-		double[] dir = GoalSelector.computeDirection(ctx.log, ctx.trailType, ctx.directionWindow);
+		double[] dir = navigator.goalDirection();
+		if (dir == null) {
+			dir = GoalSelector.computeDirection(ctx.log, ctx.trailType, ctx.directionWindow);
+		}
 		currentDirection = dir == null ? null : new GoalDirection(task.id(), dir[0], dir[1]);
 	}
 
@@ -460,8 +475,8 @@ public final class TrailFollower {
 	}
 
 	/**
-	 * La direzione della trail stimata al calcolo del goal corrente dell'azione seguita (WP-58), per la freccia sulla
-	 * mappa; {@code null} senza azione seguita o per un goal non calcolato dal navigatore (punto cliccato, azione
+	 * La direzione della trail stimata al calcolo del goal corrente dell'azione seguita (WP-58), o quella del
+	 * navigatore (WP-89), per la freccia sulla mappa; {@code null} senza azione seguita o per un goal non calcolato dal navigatore (punto cliccato, azione
 	 * adottata) o senza una stima. Main thread (nel client anche il render thread).
 	 */
 	public @Nullable GoalDirection goalDirection() {
@@ -554,6 +569,7 @@ public final class TrailFollower {
 		ctx.maxGoalDistance = MAX_GOAL_DISTANCE;
 		int radius = s.reachRadius(mode);
 		ctx.reachRadius = currentReduced ? reducedRadius(radius) : radius;
+		ctx.viewRadius = s.viewRadius();
 		ctx.excludedGoals = abandoned;
 		NavContext.Prediction p = ctx.prediction;
 		p.projectionDistance = s.predictDistance();

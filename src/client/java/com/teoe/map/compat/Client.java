@@ -54,6 +54,14 @@ public final class Client {
 		return Minecraft.getInstance().gameRenderer.getMainCamera();
 	}
 
+	/**
+	 * La render distance effettiva in chunk: quella del client, limitata dalla view distance del server se la manda
+	 * (WP-89, la vista del trail follower).
+	 */
+	public static int viewDistanceChunks() {
+		return Minecraft.getInstance().options.getEffectiveRenderDistance();
+	}
+
 	/** Un messaggio del client in chat (non mandato al server). */
 	public static void chat(Component message) {
 		//? if >=26.2 {

@@ -162,6 +162,36 @@ final class TrailScenes {
 		return new Walk(out, positions, at);
 	}
 
+	// ---- Mondi per un volo libero (WP-89): lo stato di ogni chunk, trail o NEW attorno ----
+
+	/** Una striscia senza fine all'angolo {@code degrees} (come {@link #straight}) per l'origine, larga {@code width}. */
+	static BiFunction<Integer, Integer, CellState> stripe(double degrees, int width, CellState trail) {
+		double rad = Math.toRadians(degrees);
+		double ux = Math.cos(rad);
+		double uz = -Math.sin(rad);
+		double half = width / 2.0;
+		return (x, z) -> Math.abs(-uz * x + ux * z) <= half ? trail : CellState.NEW;
+	}
+
+	/** Una trail lungo +X sull'asse z = 0 fino a {@code cornerX}, poi lungo +Z (curva a 90°), larga {@code width}. */
+	static BiFunction<Integer, Integer, CellState> bend(int width, int cornerX, CellState trail) {
+		double half = width / 2.0;
+		return (x, z) -> x <= cornerX + half && Math.abs(z) <= half
+				|| Math.abs(x - cornerX) <= half && z >= -half ? trail : CellState.NEW;
+	}
+
+	/** Due trail larghe {@code width} che si incrociano a 90°: la principale sull'asse z = 0, l'altra in x = {@code crossX}. */
+	static BiFunction<Integer, Integer, CellState> cross(int width, int crossX, CellState trail) {
+		double half = width / 2.0;
+		return (x, z) -> Math.abs(z) <= half || Math.abs(x - crossX) <= half ? trail : CellState.NEW;
+	}
+
+	/** Una trail lungo +X sull'asse z = 0, larga {@code width}, che finisce in {@code endX}. */
+	static BiFunction<Integer, Integer, CellState> ending(int width, int endX, CellState trail) {
+		double half = width / 2.0;
+		return (x, z) -> x <= endX && Math.abs(z) <= half ? trail : CellState.NEW;
+	}
+
 	/** Gli arrivi nel registro, nell'ordine. */
 	static TrailChunkLog log(int capacity, List<Arrival> arrivals) {
 		TrailChunkLog log = new TrailChunkLog(capacity);

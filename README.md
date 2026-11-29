@@ -183,11 +183,12 @@ fermarsi in mezzo. Un solo follower per coda. Il primo goal è il punto cliccato
 centro del suo chunk): quando lo raggiungi il follower calcola il goal successivo, e lì devono esserci almeno tanti
 chunk della trail quanti la *finestra della direzione*. Poi accoda un goal alla volta e, quando il goal è finito,
 mette il successivo al suo posto senza fermarsi. Sulla mappa la freccia del goal punta nella direzione della trail
-stimata quando il goal è stato calcolato (per il punto cliccato, dal giocatore al goal). Quando una previsione di
+stimata quando il goal è stato calcolato (con *Skeleton* la direzione in cui vola il bot; per il punto cliccato, dal
+giocatore al goal). Quando una previsione di
 *Predictive* non trova trail nuova, il goal torna sull'ultimo chunk noto della trail e il bot ci si avvicina a metà
 del raggio di arrivo prima di ripartire. Le opzioni stanno nella tendina *Trail follower* della categoria
 Navigazione. Il follower resta sempre l'ultima azione: accodarne un'altra dopo, *Salta* o *Annulla* lo fermano; la
-pausa lo sospende. Se la trail finisce si disconnette, come *Finisci qui*.
+pausa lo sospende. Se la trail finisce si disconnette, come *Finisci qui* (non con *Skeleton*, vedi sotto).
 
 - **Navigatore**:
   - *Frontier*: fra i chunk della trail ai bordi di ciò che hai visto (la "frontiera") vola al migliore, cioè quello
@@ -199,6 +200,13 @@ pausa lo sospende. Se la trail finisce si disconnette, come *Finisci qui*.
     della trail, 1 = solo il salto, che segue subito le curve ma è più nervoso). Se le due direzioni sono opposte il
     goal è il chunk della frontiera. Quando hai coperto il 60% della distanza calcola il goal successivo; se nel frattempo la trail non
     ha mostrato chunk nuovi torna sul chunk della frontiera.
+  - *Skeleton*: guarda la forma della trail attorno a te (una finestra di 81 × 81 chunk): sceglie tra le uscite della
+    trail verso i chunk mai visti quella che continua meglio il tuo volo degli ultimi ~2.500 blocchi, preferendo il
+    centro della trail e le uscite appena arrivate, e mette il goal **sempre oltre la tua render distance** e oltre il
+    raggio di arrivo, in quella direzione. Due volte al secondo ricontrolla: se la direzione cambia di più di 10° o il
+    goal si avvicina, ne mette uno nuovo (circa uno al secondo). Se sei fermo per 15 s prova per 12 s una direzione
+    ruotata di 40° o 80°. **Non riconosce la fine della trail**: senza trail attorno prosegue dritto e non disconnette,
+    quindi va fermato a mano. Nessuna opzione sua: usa solo *Trail*, il raggio di arrivo e la render distance.
 - **Trail**: *Vecchi + Vecchi (pre-1.12)* (il default in una config nuova: i due tipi sono la stessa trail e si evitano
   solo i chunk nuovi), oppure *Vecchi* (con i *caricati da poco*) o *Vecchi (pre-1.12)* da soli, e l'altro tipo si evita
   come i chunk nuovi.
