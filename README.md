@@ -176,10 +176,11 @@ follower è un minimo (`≥ 1 h 05 min`).
 
 ### Trail follower
 
-*Segui la trail* (menu delle viste Overworld, Nether e overlay; non c'è un tasto) segue da solo una trail di chunk
-vecchi: nel Nether con il pilota elytra, in Overworld girando la visuale ("guarda lì", voli tu). Si accoda **in fondo**
-alla coda della tua dimensione, anche se ci sono già altre azioni: il bot le esegue e poi segue la trail senza
-fermarsi in mezzo. Un solo follower per coda. Il primo goal è il punto cliccato (portato nella tua dimensione, al
+*Segui la trail* (menu delle viste Overworld, Nether, End e overlay; non c'è un tasto) segue da solo una trail di
+chunk vecchi: nel Nether con il pilota elytra, in Overworld e nell'End girando la visuale ("guarda lì", voli tu).
+Si clicca nella vista della dimensione in cui sei: nell'End la vista End, in Overworld e nel Nether le viste
+Overworld, Nether o l'overlay (altrimenti un messaggio in chat). Si accoda **in fondo** alla coda della tua
+dimensione, anche se ci sono già altre azioni: il bot le esegue e poi segue la trail senza fermarsi in mezzo. Un solo follower per coda. Il primo goal è il punto cliccato (portato nella tua dimensione, al
 centro del suo chunk): quando lo raggiungi il follower calcola il goal successivo, e lì devono esserci almeno tanti
 chunk della trail quanti la *finestra della direzione*. Poi accoda un goal alla volta e, quando il goal è finito,
 mette il successivo al suo posto senza fermarsi. Sulla mappa la freccia del goal punta nella direzione della trail

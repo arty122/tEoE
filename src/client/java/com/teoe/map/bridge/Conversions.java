@@ -177,6 +177,8 @@ public final class Conversions {
 			case QUEUE_NOT_EMPTY -> FollowResult.QUEUE_NOT_EMPTY;
 			// WP-58: solo dal menu (con il punto); dall'API la coda è già vuota. Nessuna costante nuova nell'API.
 			case ALREADY_FOLLOWING -> FollowResult.QUEUE_NOT_EMPTY;
+			// WP-92: solo dal menu (il punto cliccato in una vista di un'altra dimensione); dall'API non capita.
+			case WRONG_VIEW -> FollowResult.WRONG_DIM;
 			case NOT_LOADED -> FollowResult.NOT_LOADED;
 			case WARMUP -> FollowResult.WARMUP;
 			case NO_TRAIL -> FollowResult.NO_TRAIL;

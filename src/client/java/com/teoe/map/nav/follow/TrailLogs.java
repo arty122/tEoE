@@ -16,9 +16,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
 /**
- * I registri cronologici dei chunk di una sessione (WP-47): uno per Overworld e uno per il Nether ({@link #tracks}),
- * con il loro file {@code <dimFolder>/trail-log.bin} ({@link TrailLogFile}). Li possiede la {@code MapSession}, che li
- * alimenta a ogni classificazione iniziale, li salva agli stessi momenti del flush dei tile e li carica al JOIN.
+ * I registri cronologici dei chunk di una sessione (WP-47): uno per Overworld, Nether ed End ({@link #tracks}; l'End
+ * dal WP-92), con il loro file {@code <dimFolder>/trail-log.bin} ({@link TrailLogFile}, stesso formato per tutte e
+ * tre). Li possiede la {@code MapSession}, che li alimenta a ogni classificazione iniziale, li salva agli stessi momenti
+ * del flush dei tile e li carica al JOIN.
  * <p>
  * <b>Thread:</b> {@link #add}, {@link #log}, {@link #isLoaded}, {@link #load} e {@link #wipe} dal main thread; il
  * caricamento legge sul thread di IO e applica il risultato con {@code mainThread}. {@link #flush} prende la
@@ -26,6 +27,9 @@ import java.util.concurrent.Executor;
  * IO, solo per i registri cambiati dall'ultima scrittura.
  */
 public final class TrailLogs {
+	/** Le dimensioni con un registro, nell'ordine di caricamento e scrittura (WP-92: anche l'End). */
+	private static final List<DimKey> DIMS = List.of(DimKey.OVERWORLD, DimKey.NETHER, DimKey.END);
+
 	private final Path root;
 	private final IoExecutor io;
 	private final Executor mainThread;
@@ -41,14 +45,14 @@ public final class TrailLogs {
 		this.root = root;
 		this.io = io;
 		this.mainThread = mainThread;
-		for (DimKey dim : List.of(DimKey.OVERWORLD, DimKey.NETHER)) {
+		for (DimKey dim : DIMS) {
 			logs.put(dim, new Entry(new TrailChunkLog(capacity)));
 		}
 	}
 
-	/** {@code true} per le dimensioni con un registro: Overworld e Nether (End e dimensioni custom no). */
+	/** {@code true} per le dimensioni con un registro: Overworld, Nether ed End (WP-92); le dimensioni custom no. */
 	public static boolean tracks(@Nullable DimKey dim) {
-		return DimKey.OVERWORLD.equals(dim) || DimKey.NETHER.equals(dim);
+		return dim != null && DIMS.contains(dim);
 	}
 
 	/** Il file del registro di {@code dim}. */

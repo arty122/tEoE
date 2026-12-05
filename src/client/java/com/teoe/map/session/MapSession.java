@@ -38,10 +38,10 @@ import java.util.concurrent.Executor;
  * chunk diventa {@code SOFT_OLD} quando riceve almeno {@link SoftOldWindow#MIN_SIGNALS} segnali entro 3 s
  * ({@link SoftOldWindow#WINDOW_NANOS}, WP-29). Dal WP-45 il segnale è sempre attivo e la soglia è una costante.
  * <p>
- * <b>Registro cronologico dei chunk</b> (WP-47, {@link TrailLogs}): ogni classificazione iniziale in Overworld e nel
- * Nether entra nel registro della sua dimensione con lo stato del classificatore, anche quando il tile ha già la cella
- * (nei tile vince la prima classificazione, ma l'arrivo c'è). Il registro si salva con i tile (flush periodico, cambio
- * di dimensione, chiusura) e si carica al JOIN ({@link #startTrailLogs()}).
+ * <b>Registro cronologico dei chunk</b> (WP-47, {@link TrailLogs}): ogni classificazione iniziale in Overworld, nel
+ * Nether e (WP-92) nell'End entra nel registro della sua dimensione con lo stato del classificatore, anche quando il
+ * tile ha già la cella (nei tile vince la prima classificazione, ma l'arrivo c'è). Il registro si salva con i tile
+ * (flush periodico, cambio di dimensione, chiusura) e si carica al JOIN ({@link #startTrailLogs()}).
  * <p>
  * <b>Eventi dell'API pubblica</b> (WP-49, {@link ChunkEvents}): ogni classificazione iniziale (dopo
  * {@code reportInitial} e il registro, con l'esito del classificatore e se ha scritto la cella) e ogni upgrade tardivo
@@ -87,7 +87,7 @@ public final class MapSession {
 		return storage;
 	}
 
-	/** I registri cronologici dei chunk di Overworld e Nether (WP-47). Main thread. */
+	/** I registri cronologici dei chunk di Overworld, Nether ed End (WP-47, End dal WP-92). Main thread. */
 	public TrailLogs trailLogs() {
 		return trailLogs;
 	}

@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Il file del registro ({@link TrailLogFile}) e i registri della sessione ({@link TrailLogs}), WP-47 e WP-63. */
+/** Il file del registro ({@link TrailLogFile}) e i registri della sessione ({@link TrailLogs}), WP-47, WP-63 e WP-92. */
 class TrailLogFileTest {
 	@TempDir
 	Path tmp;
@@ -195,19 +195,65 @@ class TrailLogFileTest {
 		}
 	}
 
+	/** WP-92: Overworld, Nether ed End hanno un registro; le dimensioni custom no. */
 	@Test
-	void onlyOverworldAndNetherHaveALog() {
+	void overworldNetherAndEndHaveALog() {
 		TrailLogs logs = new TrailLogs(tmp, io, 16, Runnable::run);
 		logs.add(DimKey.OVERWORLD, 1, 1, CellState.OLD);
 		logs.add(DimKey.NETHER, 1, 1, CellState.NEW);
-		logs.add(DimKey.END, 1, 1, CellState.OLD);
+		logs.add(DimKey.END, 1, 1, CellState.OLD_GEN);
 		logs.add(new DimKey("custom:dim"), 1, 1, CellState.OLD);
 		assertEquals(CellState.OLD, logs.log(DimKey.OVERWORLD).typeAt(1, 1));
 		assertEquals(CellState.NEW, logs.log(DimKey.NETHER).typeAt(1, 1));
-		assertNull(logs.log(DimKey.END));
+		assertEquals(CellState.OLD_GEN, logs.log(DimKey.END).typeAt(1, 1));
+		assertEquals(16, logs.log(DimKey.END).capacity(), "stessa capacità per stato degli altri");
 		assertNull(logs.log(new DimKey("custom:dim")));
-		assertFalse(TrailLogs.tracks(DimKey.END));
+		assertTrue(TrailLogs.tracks(DimKey.OVERWORLD));
+		assertTrue(TrailLogs.tracks(DimKey.NETHER));
+		assertTrue(TrailLogs.tracks(DimKey.END));
+		assertFalse(TrailLogs.tracks(new DimKey("custom:dim")));
+		assertFalse(TrailLogs.tracks(null));
 		assertFalse(logs.isLoaded(DimKey.END));
+		assertFalse(logs.isLoaded(new DimKey("custom:dim")));
+		assertEquals(tmp.resolve(DimKey.END.folderName()).resolve(TrailLogFile.FILE_NAME), logs.file(DimKey.END));
+	}
+
+	/**
+	 * WP-92: il registro dell'End si salva in {@code <cartella dell'End>/trail-log.bin}, con lo stesso formato degli
+	 * altri, e si rilegge con lo stesso contenuto; un mondo senza il file dell'End ha il registro vuoto, senza
+	 * {@code .corrupt}.
+	 */
+	@Test
+	void theEndLogIsSavedAndReloadedWithTheSameContent() throws Exception {
+		Path end = tmp.resolve(DimKey.END.folderName()).resolve(TrailLogFile.FILE_NAME);
+		TrailLogs logs = new TrailLogs(tmp, io, 8, Runnable::run);
+		logs.load().join();
+		assertTrue(logs.isLoaded(DimKey.END), "file mancante: caricato e vuoto");
+		assertEquals(0, logs.log(DimKey.END).size());
+		assertFalse(Files.exists(end.resolveSibling(TrailLogFile.FILE_NAME + ".corrupt")));
+		logs.flush().join();
+		assertFalse(Files.exists(end), "vuoto e invariato: non si scrive");
+
+		logs.add(DimKey.END, 100, -200, CellState.OLD);
+		logs.add(DimKey.END, -5, 7, CellState.NEW);
+		logs.add(DimKey.END, 101, -200, CellState.OLD_GEN);
+		logs.add(DimKey.END, 102, -200, CellState.OLD);
+		logs.add(DimKey.OVERWORLD, 100, -200, CellState.NEW); // stesse coordinate, altra dimensione
+		logs.flush().join();
+		assertTrue(Files.exists(end));
+		TrailChunkLog.Snapshot written = logs.log(DimKey.END).snapshot();
+		assertSameQueues(written, TrailLogFile.read(end));
+		assertArrayEquals(TrailLogFile.encode(written), Files.readAllBytes(end), "stesso formato degli altri");
+
+		TrailLogs again = new TrailLogs(tmp, io, 8, Runnable::run);
+		again.load().join();
+		TrailChunkLog back = again.log(DimKey.END);
+		assertSameQueues(written, back.snapshot());
+		assertEquals(CellState.OLD, back.typeAt(100, -200));
+		assertEquals(CellState.NEW, back.typeAt(-5, 7));
+		assertEquals(CellState.OLD_GEN, back.typeAt(101, -200));
+		assertEquals(CellState.NEW, again.log(DimKey.OVERWORLD).typeAt(100, -200));
+		assertNull(again.log(DimKey.NETHER).typeAt(100, -200));
 	}
 
 	@Test

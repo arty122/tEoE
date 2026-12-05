@@ -234,6 +234,29 @@ class NavigationApiTest {
 		assertEquals(3, host.followCalls);
 	}
 
+	/**
+	 * WP-92: dal menu il follower va anche nell'End, dall'API no (l'API pubblica non cambia): con il giocatore nell'End
+	 * {@code WRONG_DIM} come prima, senza chiedere al follower di partire; senza sessione resta {@code NO_SESSION}.
+	 */
+	@Test
+	void followTrailInTheEndIsStillWrongDim() {
+		NavTask t = NavTask.create(NavTask.Kind.TRAIL_FOLLOW, DimKey.END, NavTask.Mode.LOOK, "follow",
+				List.of(new BlockXZ(8, 8)));
+		host.followResult = new TrailFollower.Start(t, queue(DimKey.END), 1, null, 0, 0);
+		host.playerDim = DimKey.END;
+		assertEquals(FollowResult.WRONG_DIM, nav.followTrail());
+		assertEquals(0, host.followCalls, "il follower non parte");
+		assertTrue(queue(DimKey.END).isEmpty());
+		// Overworld e Nether come prima.
+		host.playerDim = DimKey.NETHER;
+		assertEquals(FollowResult.STARTED, nav.followTrail());
+		assertEquals(1, host.followCalls);
+		host.playerDim = DimKey.END;
+		host.close();
+		host.followResult = null; // in gioco Navigation.tryStartFollow senza sessione
+		assertEquals(FollowResult.NO_SESSION, nav.followTrail());
+	}
+
 	@Test
 	void netherTrailScanCompletesWithTheTaskOrFailsAtSessionEnd() {
 		CompletableFuture<UUID> ok = nav.scanNetherTrails(new ChunkArea(0, 0, 9, 9));

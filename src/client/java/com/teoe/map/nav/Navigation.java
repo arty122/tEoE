@@ -423,6 +423,7 @@ public final class Navigation {
 		if (r.error() != null) {
 			Component msg = switch (r.error()) {
 				case WRONG_DIM -> Component.translatable("teoe_map.nav.follow.wrong_dim");
+				case WRONG_VIEW -> Component.translatable("teoe_map.nav.follow.wrong_view");
 				case QUEUE_NOT_EMPTY -> Component.translatable("teoe_map.nav.follow.queue_not_empty",
 						queueName(Objects.requireNonNull(dim)));
 				case ALREADY_FOLLOWING -> Component.translatable("teoe_map.nav.follow.already_following",
@@ -451,8 +452,11 @@ public final class Navigation {
 
 	/**
 	 * <i>Segui la trail</i> senza messaggi (WP-49: lo usa anche l'API pubblica): nella coda della dimensione del
-	 * giocatore ({@link TrailFollower#start}); il punto, in qualsiasi vista, si converte nella dimensione del giocatore.
-	 * Main thread.
+	 * giocatore ({@link TrailFollower#start}); il punto si converte nella dimensione del giocatore. WP-92: prima della
+	 * conversione il controllo della vista ({@link NavActions#followPoint}): vista End solo con il giocatore nell'End,
+	 * viste Overworld, Nether e overlay solo con il giocatore in Overworld o nel Nether, altrimenti
+	 * {@link TrailFollower.StartError#WRONG_VIEW}. L'End senza punto (API) lo rifiuta {@code NavigationApiImpl}. Main
+	 * thread.
 	 *
 	 * @param point il punto cliccato (voce del menu, in fondo alla coda); {@code null} = il primo goal lo calcola il
 	 *              navigatore, solo con la coda vuota (API pubblica)
@@ -465,8 +469,14 @@ public final class Navigation {
 		if (queues == null || player == null) {
 			return null;
 		}
-		// La voce c'è solo nelle viste di Overworld e Nether e nell'overlay: il punto si converte sempre.
-		BlockXZ clicked = point != null && TrailLogs.tracks(dim) ? point.in(Objects.requireNonNull(dim)) : null;
+		BlockXZ clicked = null;
+		if (point != null && TrailLogs.tracks(dim)) {
+			// WP-92: dall'End verso Overworld e Nether (e viceversa) il punto non ha senso: rifiuto prima di convertirlo.
+			clicked = NavActions.followPoint(point, Objects.requireNonNull(dim));
+			if (clicked == null) {
+				return TrailFollower.Start.error(TrailFollower.StartError.WRONG_VIEW);
+			}
+		}
 		return FOLLOWER.start(queues, dim, player.getX(), player.getZ(), loadedLog(dim), followSettings(), clicked);
 	}
 

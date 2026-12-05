@@ -54,16 +54,18 @@ class ConversionsTest {
 			assertEquals(r.name(), Conversions.toApi(r).name());
 		}
 		for (TrailFollower.StartError e : TrailFollower.StartError.values()) {
-			if (e != TrailFollower.StartError.ALREADY_FOLLOWING) {
+			if (e != TrailFollower.StartError.ALREADY_FOLLOWING && e != TrailFollower.StartError.WRONG_VIEW) {
 				assertEquals(e.name(), Conversions.toApi(e).name());
 			}
 		}
 		// WP-58: solo dal menu; l'API non ha una costante nuova.
 		assertEquals(FollowResult.QUEUE_NOT_EMPTY, Conversions.toApi(TrailFollower.StartError.ALREADY_FOLLOWING));
+		// WP-92: anche WRONG_VIEW solo dal menu; dall'API vale WRONG_DIM.
+		assertEquals(FollowResult.WRONG_DIM, Conversions.toApi(TrailFollower.StartError.WRONG_VIEW));
 		assertEquals(NavAction.Kind.values().length, NavTask.Kind.values().length);
 		assertEquals(ResumeResult.values().length, NavQueues.ResumeResult.values().length + 1, "+ NO_SESSION");
-		assertEquals(FollowResult.values().length, TrailFollower.StartError.values().length - 1 + 2,
-				"- ALREADY_FOLLOWING, + STARTED, NO_SESSION");
+		assertEquals(FollowResult.values().length, TrailFollower.StartError.values().length - 2 + 2,
+				"- ALREADY_FOLLOWING, WRONG_VIEW, + STARTED, NO_SESSION");
 	}
 
 	@Test

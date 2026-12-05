@@ -440,7 +440,7 @@ public final class DebugCommands {
 				+ c.navFollowTrail + ", finestra " + c.navFollowDirectionWindow + " chunk"));
 		TrailChunkLog log = session.trailLogs().log(dim);
 		if (log == null) {
-			src.sendFeedback(Component.literal("Registro di " + dim.id() + ": nessuno (solo Overworld e Nether)"));
+			src.sendFeedback(Component.literal("Registro di " + dim.id() + ": nessuno (solo Overworld, Nether ed End)"));
 		} else {
 			src.sendFeedback(Component.literal(String.format(Locale.ROOT,
 					"Registro di %s (%s, %d per stato): NEW %d, OLD %d, OLD_GEN %d; aggiunte NEW %d, OLD %d, OLD_GEN %d",
