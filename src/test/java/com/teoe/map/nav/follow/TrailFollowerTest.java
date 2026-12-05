@@ -233,7 +233,8 @@ class TrailFollowerTest {
 	void startRefusals() {
 		Flight f = warmedUp();
 		TrailFollower.Settings s = settings(FollowNavigatorType.PREDICTIVE);
-		assertEquals(TrailFollower.StartError.WRONG_DIM, follower.start(queues, DimKey.END, 0, 0, f.log, s).error());
+		// WP-92: l'End ha un registro (qui non ancora caricato); le dimensioni custom no.
+		assertEquals(TrailFollower.StartError.NOT_LOADED, follower.start(queues, DimKey.END, 0, 0, null, s).error());
 		assertEquals(TrailFollower.StartError.WRONG_DIM,
 				follower.start(queues, new DimKey("x:y"), 0, 0, f.log, s).error());
 		assertEquals(TrailFollower.StartError.WRONG_DIM, follower.start(queues, null, 0, 0, f.log, s).error());
@@ -290,6 +291,13 @@ class TrailFollowerTest {
 		TrailFollower ow = new TrailFollower(messages, n -> n);
 		TrailFollower.Start o = ow.start(queues, DimKey.OVERWORLD, f.x, f.z, f.log, settings(FollowNavigatorType.FRONTIER));
 		assertEquals(NavTask.Mode.LOOK, o.task().mode());
+		// WP-92: nell'End "guarda lì", nella coda dell'End.
+		TrailFollower end = new TrailFollower(messages, n -> n);
+		TrailFollower.Start e = end.start(queues, DimKey.END, f.x, f.z, f.log, settings(FollowNavigatorType.FRONTIER));
+		assertNull(e.error());
+		assertEquals(NavTask.Mode.LOOK, e.task().mode());
+		assertEquals(DimKey.END, e.task().dim());
+		assertSame(queues.get(DimKey.END), e.queue());
 	}
 
 	/**
@@ -311,7 +319,7 @@ class TrailFollowerTest {
 		assertEquals(TrailFollower.StartError.NOT_LOADED,
 				follower.start(queues, DimKey.OVERWORLD, f.x, f.z, null, s, new BlockXZ(0, 0)).error());
 		assertEquals(TrailFollower.StartError.WRONG_DIM,
-				follower.start(queues, DimKey.END, f.x, f.z, f.log, s, new BlockXZ(0, 0)).error());
+				follower.start(queues, new DimKey("x:y"), f.x, f.z, f.log, s, new BlockXZ(0, 0)).error());
 
 		// Sulla trail: punto cliccato davanti, arrivo, goal calcolato.
 		setUp();
@@ -340,7 +348,7 @@ class TrailFollowerTest {
 	@Test
 	void goalsAreReplacedBeforeTheRunnerWithoutEmptyingTheQueue() {
 		for (FollowNavigatorType type : FollowNavigatorType.values()) {
-			for (DimKey dim : List.of(DimKey.NETHER, DimKey.OVERWORLD)) {
+			for (DimKey dim : List.of(DimKey.NETHER, DimKey.OVERWORLD, DimKey.END)) { // End dal WP-92
 				setUp();
 				Flight f = warmedUp();
 				TrailFollower.Settings s = settings(type);
@@ -679,6 +687,132 @@ class TrailFollowerTest {
 		assertEquals(0, messages.count("stopped"));
 		tick(DimKey.NETHER, g.x(), g.z(), f.log, settings(FollowNavigatorType.PREDICTIVE));
 		assertNotEquals(head.id(), q.head().id(), "al ritorno continua");
+	}
+
+	// ------------------------------------------------------------------ WP-92: l'End
+
+	/**
+	 * Nell'End il punto cliccato è il primo goal (centro del chunk) nella coda dell'End in {@code LOOK}; al suo arrivo,
+	 * nel raggio di "guarda lì", il navigatore calcola il successivo prima del runner; nessun watchdog.
+	 */
+	@Test
+	void inTheEndTheClickedPointIsTheFirstGoalInLookAndTheTrailFollows() {
+		for (FollowNavigatorType type : FollowNavigatorType.values()) {
+			setUp();
+			Flight f = warmedUp();
+			TrailFollower.Settings s = settings(type);
+			BlockXZ clicked = new BlockXZ((int) f.x + 1000, 3);
+			TrailFollower.Start r = follower.start(queues, DimKey.END, f.x, f.z, f.log, s, clicked);
+			assertNull(r.error(), type.toString());
+			NavTask first = r.task();
+			assertEquals(new BlockXZ(clicked.x() >> 4 << 4 | 8, 8), first.currentGoal(), "centro del chunk");
+			assertEquals(NavTask.Kind.TRAIL_FOLLOW, first.kind());
+			assertEquals(NavTask.Mode.LOOK, first.mode());
+			assertEquals(DimKey.END, first.dim());
+			NavQueue q = queues.get(DimKey.END);
+			assertEquals(List.of(first), uncolored(q.tasks()));
+			assertTrue(queues.get(DimKey.OVERWORLD).isEmpty());
+			assertTrue(queues.get(DimKey.NETHER).isEmpty());
+			assertEquals(NavQueues.ResumeResult.STARTED, queues.resume(DimKey.END));
+
+			List<UUID> seen = new ArrayList<>(List.of(first.id()));
+			for (int t = 0; t < 1500; t++) {
+				NavTask head = q.head();
+				double before = NavRunner.horizontalDistance(head.currentGoal(), f.x, f.z);
+				tick(DimKey.END, f.x, f.z, f.log, s);
+				NavTask now = q.head();
+				assertNotNull(now, type + " tick " + t);
+				assertEquals(1, q.tasks().size());
+				assertEquals(NavTask.Kind.TRAIL_FOLLOW, now.kind());
+				assertEquals(NavTask.Mode.LOOK, now.mode());
+				if (!now.id().equals(head.id())) {
+					if (head.id().equals(first.id())) {
+						assertTrue(before < LOOK_RADIUS, "il punto cliccato si chiude nel raggio di LOOK: " + before);
+					}
+					seen.add(now.id());
+				}
+				f.moveTowards(now.currentGoal(), 12);
+				f.feed();
+			}
+			assertTrue(seen.size() >= 8, type + ": goal " + seen.size());
+			assertTrue(queues.isRunning());
+			assertEquals(0, look.count("finish"), type.toString());
+			assertEquals(0, look.count("cancel"), type.toString());
+			assertTrue(elytra.calls.isEmpty(), "nell'End niente elytra");
+			assertEquals(0, follower.status().noProgress(), "nessun watchdog in LOOK");
+			assertTrue(f.x > clicked.x(), type + ": il giocatore avanza lungo la trail, x = " + f.x);
+		}
+	}
+
+	/**
+	 * Nell'End: ripresa dopo un riavvio (il goal salvato resta e il successivo arriva al suo arrivo), attesa finché il
+	 * giocatore è in un'altra dimensione, <i>sempre l'ultima</i> con un'azione accodata dopo, come in Overworld.
+	 */
+	@Test
+	void inTheEndTheFollowerResumesWaitsInOtherDimensionsAndStaysLast() {
+		Flight f = warmedUp();
+		TrailFollower.Settings s = settings(FollowNavigatorType.PREDICTIVE);
+		NavQueue q = started(f, DimKey.END);
+		NavTask saved = q.head();
+		assertEquals(NavTask.Mode.LOOK, saved.mode());
+
+		// "Riavvio": code e registro ricaricati, follower e runner nuovi.
+		NavQueues reloaded = new NavQueues();
+		reloaded.get(DimKey.END).enqueue(saved);
+		reloaded.resume(DimKey.END);
+		queues = reloaded;
+		runner = new NavRunner(queues, mode -> mode == NavTask.Mode.LOOK ? look : elytra,
+				this::reachRadius, messages, gate);
+		follower = new TrailFollower(messages, n -> n);
+		tick(DimKey.END, f.x, f.z, null, s);
+		assertEquals(saved.id(), reloaded.get(DimKey.END).head().id(), "registro non caricato: il goal resta");
+		assertNull(follower.trackedTask());
+
+		// Giocatore in Overworld: l'azione dell'End resta ferma.
+		BlockXZ g = saved.currentGoal();
+		for (int t = 0; t < 5; t++) {
+			tick(DimKey.OVERWORLD, g.x(), g.z(), f.log, s);
+		}
+		assertEquals(List.of(saved), reloaded.get(DimKey.END).tasks());
+		assertNull(follower.trackedTask());
+
+		// Di nuovo nell'End, fuori dal raggio: adottata; vola verso il goal salvato (arrivano i chunk) e al suo arrivo,
+		// nel raggio di LOOK, il goal successivo.
+		Flight resumed = new Flight();
+		resumed.x = f.x;
+		resumed.feed();
+		assertTrue(NavRunner.horizontalDistance(g, resumed.x, resumed.z) >= LOOK_RADIUS);
+		NavTask next = saved;
+		for (int t = 0; t < 400 && next.id().equals(saved.id()); t++) {
+			double before = NavRunner.horizontalDistance(g, resumed.x, resumed.z);
+			tick(DimKey.END, resumed.x, resumed.z, resumed.log, s);
+			next = reloaded.get(DimKey.END).head();
+			assertNotNull(next, "tick " + t + " " + messages.list);
+			if (next.id().equals(saved.id())) {
+				assertEquals(saved.id(), follower.trackedTask(), "azione adottata");
+				assertTrue(before >= LOOK_RADIUS, "goal salvato tenuto fuori dal raggio");
+			} else {
+				assertTrue(before < LOOK_RADIUS, "sostituito solo all'arrivo: " + before);
+			}
+			resumed.moveTowards(g, 12);
+			resumed.feed();
+		}
+		assertNotEquals(saved.id(), next.id(), "al ritorno continua");
+		assertEquals(NavTask.Kind.TRAIL_FOLLOW, next.kind());
+		assertEquals(NavTask.Mode.LOOK, next.mode());
+		assertEquals(DimKey.END, next.dim());
+		assertTrue(reloaded.isRunning());
+		assertEquals(0, look.count("finish"));
+		assertEquals(0, messages.count("stopped"));
+
+		// Sempre l'ultima: un'azione accodata dopo nella coda dell'End lo toglie.
+		NavTask after = NavTask.create(NavTask.Kind.GOTO, DimKey.END, NavTask.Mode.LOOK, "guarda",
+				List.of(new BlockXZ(0, 0)));
+		reloaded.get(DimKey.END).enqueue(after);
+		tick(DimKey.OVERWORLD, 0, 0, f.log, s);
+		assertEquals(List.of(after), uncolored(reloaded.get(DimKey.END).tasks()));
+		assertEquals(1, messages.count("stopped OTHER_ACTION"));
+		assertNull(follower.trackedTask());
 	}
 
 	// ------------------------------------------------------------------ WP-58: in fondo alla coda

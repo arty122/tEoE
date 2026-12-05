@@ -77,6 +77,26 @@ class MapStorageWipeTest {
 		reopened.closeAsync().join();
 	}
 
+	/** WP-92: anche l'End ha {@code trail-log.bin} nella sua cartella; il wipe dell'End lo cancella e basta. */
+	@Test
+	void wipeOfTheEndDeletesItsTrailLog() throws Exception {
+		MapStorage storage = new MapStorage(root, io, StorageOptions.DEFAULT);
+		storage.dimension(DimKey.END).reportInitial(3, 3, CellState.OLD);
+		storage.dimension(DimKey.OVERWORLD).reportInitial(3, 3, CellState.OLD);
+		storage.flushAll().join();
+		Path endLog = root.resolve(DimKey.END.folderName()).resolve("trail-log.bin");
+		Path owLog = root.resolve(DimKey.OVERWORLD.folderName()).resolve("trail-log.bin");
+		AtomicFiles.write(endLog, new byte[]{1});
+		AtomicFiles.write(owLog, new byte[]{2});
+
+		storage.wipe(DimKey.END).join();
+
+		assertFalse(Files.exists(root.resolve(DimKey.END.folderName())));
+		assertFalse(Files.exists(endLog));
+		assertTrue(Files.exists(owLog), "il registro dell'Overworld resta");
+		storage.closeAsync().join();
+	}
+
 	@Test
 	void wipeOfAnUnopenedOrMissingDimensionIsHarmless() {
 		MapStorage storage = new MapStorage(root, io, StorageOptions.DEFAULT);

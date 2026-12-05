@@ -130,6 +130,25 @@ public final class NavActions {
 	}
 
 	/**
+	 * Il punto cliccato per <i>Segui la trail</i> nella dimensione del giocatore (WP-92), o {@code null} se la vista non è
+	 * quella della dimensione del giocatore. Dalla vista End il punto vale solo con il giocatore nell'End (coordinate
+	 * dell'End); dalle viste Overworld e Nether e dall'overlay solo con il giocatore in Overworld o nel Nether (convertito
+	 * con {@link PointContext#in}: ÷8 o ×8). Vista End con il giocatore in Overworld o nel Nether, viste Overworld, Nether e
+	 * overlay con il giocatore nell'End, viste custom e giocatore in una dimensione custom → {@code null}: tra l'End e le
+	 * altre dimensioni non c'è una conversione. Java puro.
+	 */
+	public static @Nullable BlockXZ followPoint(PointContext ctx, DimKey playerDim) {
+		boolean endView = !isOverlay(ctx) && DimKey.END.equals(ctx.viewDim());
+		if (DimKey.END.equals(playerDim)) {
+			return endView ? ctx.in(DimKey.END) : null;
+		}
+		boolean owOrNetherView = isOverlay(ctx) || DimKey.OVERWORLD.equals(ctx.viewDim())
+				|| DimKey.NETHER.equals(ctx.viewDim());
+		boolean owOrNetherPlayer = DimKey.OVERWORLD.equals(playerDim) || DimKey.NETHER.equals(playerDim);
+		return owOrNetherView && owOrNetherPlayer ? ctx.in(playerDim) : null;
+	}
+
+	/**
 	 * Un'azione accodata, per la conferma.
 	 *
 	 * @param queue    la coda
@@ -486,8 +505,8 @@ public final class NavActions {
 	 * anche non vuota; parte quando arriva in testa) con il primo goal nel punto cliccato, convertito nella dimensione
 	 * del giocatore ({@link Navigation#startFollow(PointContext)}); il goal successivo lo calcola il navigatore
 	 * all'arrivo. È l'unico modo per il giocatore (il tasto è tolto nel WP-58). Disponibile con una sessione nelle viste
-	 * di Overworld e Nether
-	 * e nell'overlay (i rifiuti, come il giocatore nell'End, arrivano all'esecuzione).
+	 * di Overworld, Nether ed End (WP-92) e nell'overlay; non nelle viste custom. I rifiuti (vista di un'altra dimensione,
+	 * {@link #followPoint}; giocatore in una dimensione custom) arrivano all'esecuzione.
 	 */
 	static final class FollowAction implements MapAction<PointContext> {
 		@Override
@@ -518,7 +537,7 @@ public final class NavActions {
 		/** La regola di {@link #isAvailable(PointContext)}, senza Minecraft (per i test). */
 		static boolean isAvailable(PointContext ctx, boolean session) {
 			return session && (isOverlay(ctx) || DimKey.OVERWORLD.equals(ctx.viewDim())
-					|| DimKey.NETHER.equals(ctx.viewDim()));
+					|| DimKey.NETHER.equals(ctx.viewDim()) || DimKey.END.equals(ctx.viewDim()));
 		}
 	}
 

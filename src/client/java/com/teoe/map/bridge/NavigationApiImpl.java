@@ -145,6 +145,11 @@ final class NavigationApiImpl implements NavigationApi {
 	@Override
 	public FollowResult followTrail() {
 		runtime.requireMainThread();
+		// WP-92: il follower va anche nell'End (dal menu), l'API pubblica no: WRONG_DIM come prima, senza avviarlo.
+		// Con una sessione, come il rifiuto del follower: senza store il risultato resta NO_SESSION.
+		if (runtime.host.navigation() != null && DimKey.END.equals(runtime.host.playerDim())) {
+			return FollowResult.WRONG_DIM;
+		}
 		TrailFollower.Start r = runtime.host.startFollow();
 		if (r == null) {
 			return FollowResult.NO_SESSION;

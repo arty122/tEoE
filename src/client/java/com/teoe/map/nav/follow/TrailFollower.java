@@ -22,7 +22,8 @@ import java.util.function.Function;
  * dimensione del giocatore, una alla volta, con il navigatore scelto ({@link FollowNavigatorType}) sul registro
  * cronologico della dimensione ({@link TrailChunkLog}). Porta la parte del prototipo dell'operatore
  * ({@code TrailFollower.java}) che decide i goal e il watchdog ({@code handleProgress}); il movimento è quello della
- * coda: {@code NavRunner} invariato, con l'{@code ElytraDriver} nel Nether e il "guarda lì" in Overworld.
+ * coda: {@code NavRunner} invariato, con l'{@code ElytraDriver} nel Nether e il "guarda lì" in Overworld e, dal WP-92,
+ * nell'End.
  * <p>
  * <b>Avvio</b> ({@link #start}): dal menu con il punto cliccato, in fondo alla coda della dimensione (WP-58: anche non
  * vuota, ma senza un altro {@code TRAIL_FOLLOW}); dall'API senza punto solo con la coda vuota, il registro caricato e
@@ -66,7 +67,7 @@ public final class TrailFollower {
 	 *
 	 * @param hopWeight         {@code navFollowHopWeight}: peso del salto tra candidati nella media di Predictive
 	 * @param elytraReachRadius {@code navBaritoneReachRadius}: raggio del runner nel Nether
-	 * @param lookReachRadius   {@code navLookReachRadius}: raggio del runner in Overworld
+	 * @param lookReachRadius   {@code navLookReachRadius}: raggio del runner in Overworld e nell'End
 	 * @param viewRadius        la vista del giocatore in chunk ({@link NavContext#viewRadius}, WP-89), {@code 0} = non
 	 *                          nota
 	 * @param skeletonGoalMargin    {@code navFollowSkeletonGoalMargin}: margine del goal di Skeleton in blocchi
@@ -138,8 +139,17 @@ public final class TrailFollower {
 
 	/** I rifiuti di {@link #start}. */
 	public enum StartError {
-		/** Giocatore fuori da Overworld e Nether. */
+		/**
+		 * Giocatore fuori da Overworld, Nether ed End (dimensione custom o nessun level). L'API pubblica lo dà anche con
+		 * il giocatore nell'End (WP-92: il controllo sta in {@code NavigationApiImpl}, non qui).
+		 */
 		WRONG_DIM,
+		/**
+		 * Dal menu (WP-92): il punto cliccato non è nella vista della dimensione del giocatore (vista End con il giocatore
+		 * in Overworld o nel Nether, o viste Overworld, Nether e overlay con il giocatore nell'End). Lo dà
+		 * {@code Navigation.tryStartFollow} prima di {@link #start}, con la regola di {@code NavActions.followPoint}.
+		 */
+		WRONG_VIEW,
 		/** Senza punto (API): la coda della dimensione del giocatore non è vuota. */
 		QUEUE_NOT_EMPTY,
 		/** Con il punto (menu, WP-58): nella coda della dimensione del giocatore c'è già un'azione del follower. */
@@ -164,7 +174,8 @@ public final class TrailFollower {
 	 */
 	public record Start(@Nullable NavTask task, @Nullable NavQueue queue, int position, @Nullable StartError error,
 			int needed, int have) {
-		static Start error(StartError e) {
+		/** Un rifiuto, senza azione. */
+		public static Start error(StartError e) {
 			return new Start(null, null, 0, e, 0, 0);
 		}
 	}

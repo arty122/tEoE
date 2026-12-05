@@ -168,14 +168,18 @@ class NavActionsTest {
 		assertEquals(25, registry.pointActions().getLast().order());
 	}
 
-	/** <i>Segui la trail</i> (WP-47): viste di Overworld e Nether e overlay, con una sessione; mai End né custom. */
+	/**
+	 * <i>Segui la trail</i> (WP-47): viste di Overworld, Nether, End (WP-92) e overlay, con una sessione; mai le viste
+	 * custom.
+	 */
 	@Test
 	void followTheTrailAvailability() {
 		assertTrue(NavActions.FollowAction.isAvailable(OW, true));
 		assertTrue(NavActions.FollowAction.isAvailable(NETHER, true));
 		assertTrue(NavActions.FollowAction.isAvailable(OVERLAY_POINT, true));
-		assertFalse(NavActions.FollowAction.isAvailable(END, true));
+		assertTrue(NavActions.FollowAction.isAvailable(END, true), "WP-92");
 		assertFalse(NavActions.FollowAction.isAvailable(CUSTOM, true));
 		assertFalse(NavActions.FollowAction.isAvailable(OW, false), "senza sessione");
+		assertFalse(NavActions.FollowAction.isAvailable(END, false), "senza sessione");
 	}
 }
