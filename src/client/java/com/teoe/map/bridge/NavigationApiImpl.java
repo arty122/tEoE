@@ -118,19 +118,26 @@ final class NavigationApiImpl implements NavigationApi {
 		}
 		checkRange("gap", gapChunks, MIN_GAP_CHUNKS, MAX_GAP_CHUNKS);
 		ChunkRect rect = Conversions.toInternal(area);
+		// WP-91: coda null, la regola di prima (giocatore o centro dell'area) e non l'ultimo goal della coda come il
+		// menu: l'API pubblica non cambia (decisione dell'operatore).
 		return enqueue(dim, d -> NavActions.areaScanTask(d, rect, gapChunks,
-				NavActions.areaScanStart(rect, d, runtime.host.playerDim(), runtime.host.playerPos())));
+				NavActions.areaScanStart(rect, d, null, runtime.host.playerDim(), runtime.host.playerPos())));
 	}
 
 	@Override
 	public CompletableFuture<UUID> scanNetherTrails(ChunkArea netherArea) {
 		Objects.requireNonNull(netherArea, "netherArea");
 		runtime.requireMainThread();
+		ChunkRect netherRect = Conversions.toInternal(netherArea);
+		// WP-91: coda null, la regola di prima (giocatore, ×8 dal Nether, o centro dell'area) e non l'ultimo goal della
+		// coda Overworld come il menu: l'API pubblica non cambia (decisione dell'operatore).
+		BlockXZ start = NavActions.trailScanStart(netherRect, null, runtime.host.playerDim(),
+				runtime.host.playerPos());
 		CompletableFuture<UUID> result = new CompletableFuture<>();
 		runtime.trackScan(result);
 		boolean started;
 		try {
-			started = runtime.host.scanNetherTrails(Conversions.toInternal(netherArea), result);
+			started = runtime.host.scanNetherTrails(netherRect, start, result);
 		} catch (RuntimeException e) { // area troppo grande
 			result.cancel(false);
 			throw e;

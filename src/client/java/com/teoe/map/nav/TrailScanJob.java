@@ -117,8 +117,10 @@ final class TrailScanJob {
 	 * @param gapChunks  la distanza tra le righe in chunk dell'Overworld ({@code navRowGap})
 	 * @param states     gli stati delle trail ({@code navTrailStates})
 	 * @param edgeChunks l'esclusione del bordo in chunk del Nether ({@code navTrailEdgeExclusion}, 0 = nessuna)
-	 * @param start      la partenza del planner in blocchi dell'Overworld
-	 * @param fill       il riempimento dei buchi ({@code navTrailFill})
+	 * @param start      la partenza del planner in blocchi dell'Overworld ({@link NavActions#trailScanStart}, letta al
+	 *                   click: dal menu l'ultimo goal della coda Overworld, WP-91); resta questa anche se la coda
+	 *                   cambia mentre il piano si calcola (limite accettato)
+	 * @param fill      il riempimento dei buchi ({@code navTrailFill})
 	 * @param fillRadius il raggio della chiusura del riempimento ({@code navTrailFillRadius}, WP-57)
 	 */
 	static void start(DimensionStore nether, IoExecutor io, ChunkRect netherRect, int gapChunks,

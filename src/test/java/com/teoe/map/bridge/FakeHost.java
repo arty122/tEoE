@@ -46,6 +46,8 @@ final class FakeHost implements ApiRuntime.Host {
 	TrailFollower.@Nullable Start followResult;
 	int followCalls;
 	final List<ChunkRect> trailScans = new ArrayList<>();
+	/** La partenza del planner di ogni scansione delle trail (WP-91), in blocchi dell'Overworld. */
+	final List<BlockXZ> trailStarts = new ArrayList<>();
 	final List<CompletableFuture<UUID>> trailResults = new ArrayList<>();
 	long now = 1_760_000_000_000L;
 
@@ -137,11 +139,12 @@ final class FakeHost implements ApiRuntime.Host {
 	}
 
 	@Override
-	public boolean scanNetherTrails(ChunkRect netherRect, CompletableFuture<UUID> result) {
+	public boolean scanNetherTrails(ChunkRect netherRect, BlockXZ start, CompletableFuture<UUID> result) {
 		if (!sessionOpen) {
 			return false;
 		}
 		trailScans.add(netherRect);
+		trailStarts.add(start);
 		trailResults.add(result);
 		return true;
 	}

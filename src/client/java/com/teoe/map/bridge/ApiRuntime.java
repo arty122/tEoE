@@ -65,8 +65,11 @@ final class ApiRuntime {
 		/** {@code Navigation.tryStartFollow(null)}: {@code null} senza sessione o giocatore. Main thread. */
 		TrailFollower.@Nullable Start startFollow();
 
-		/** {@code NavActions.scanNetherTrails}: {@code false} senza sessione. Main thread. */
-		boolean scanNetherTrails(ChunkRect netherRect, CompletableFuture<UUID> result);
+		/**
+		 * {@code NavActions.scanNetherTrails} con il planner che parte da {@code start} (blocchi dell'Overworld):
+		 * {@code false} senza sessione. Main thread.
+		 */
+		boolean scanNetherTrails(ChunkRect netherRect, BlockXZ start, CompletableFuture<UUID> result);
 
 		/** Millisecondi epoch, per {@code createdAt}. */
 		long currentTimeMillis();
