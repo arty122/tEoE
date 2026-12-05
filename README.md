@@ -131,7 +131,9 @@ messaggio va solo nel log del gioco.
 - **Raggio di arrivo con l'elytra** e **raggio di arrivo dei goal in OW e nell'End**: un goal è raggiunto quando la
   distanza orizzontale scende sotto il raggio (in blocchi).
 - **Distanza tra le righe**: distanza tra le righe delle scansioni di un'area; conviene circa 2 × la render distance
-  del server. *Carica in OW le trail del Nether* stima la direzione delle trail della selezione e traccia una linea
+  del server. *Carica l'area* nella vista Nether accoda nella coda del Nether le stesse righe dell'Overworld, volate
+  con il pilota elytra: con un raggio di arrivo grande il bot cambia riga prima del bordo, quindi i bordi dell'area
+  restano in parte non caricati. *Carica in OW le trail del Nether* stima la direzione delle trail della selezione e traccia una linea
   perpendicolare alla trail ogni questa distanza: ogni tratto di trail che una linea attraversa dà due goal agli estremi
   (una cella sola: un goal), presi dal più vicino. La direzione è una sola per selezione: dopo una curva stretta un
   tratto può correre parallelo alle linee e cadere tra due di esse. Senza una stima le linee sono orizzontali.

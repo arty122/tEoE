@@ -140,6 +140,19 @@ class NavPolygonTest {
 				NavActions.areaScanTask(DimKey.OVERWORLD, ChunkShape.rect(rect), 4, new BlockXZ(0, 0)).waypoints());
 	}
 
+	/** WP-93: nella vista Nether la "U" ha gli stessi goal dell'Overworld, tutti dentro, con l'elytra. */
+	@Test
+	void theNetherAreaScanOfAPolygonIsTheOverworldOne() {
+		ChunkShape.Polygon u = poly(0, 0, 10, 0, 10, 14, 30, 14, 30, 0, 40, 0, 40, 20, 0, 20);
+		NavTask nether = NavActions.areaScanTask(DimKey.NETHER, u, 4, new BlockXZ(0, 0));
+		assertEquals(NavTask.Mode.ELYTRA, nether.mode());
+		assertEquals(NavActions.areaScanTask(DimKey.OVERWORLD, u, 4, new BlockXZ(0, 0)).waypoints(),
+				nether.waypoints());
+		for (BlockXZ w : nether.waypoints()) {
+			assertTrue(u.contains(Math.floorDiv(w.x(), 16), Math.floorDiv(w.z(), 16)), w.toString());
+		}
+	}
+
 	// ------------------------------------------------------------------ trail con la maschera
 
 	private static TrailGridReader read(DimensionStore store, ChunkRect rect, TrailGridReader.Mask mask, int level,
