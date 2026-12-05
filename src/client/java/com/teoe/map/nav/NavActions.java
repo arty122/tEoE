@@ -590,9 +590,10 @@ public final class NavActions {
 
 	/**
 	 * <i>Carica l'area</i> (SPEC §15.4, WP-18), azione d'area: percorre a righe l'area selezionata
-	 * ({@link RowSweepPlanner}, righe distanti {@code navRowGap} chunk) con "guarda lì". Disponibile con una sessione
-	 * se lo spazio della vista è l'Overworld (vista Overworld o overlay) o l'End, qualunque sia la dimensione del
-	 * giocatore; il task {@code AREA_SCAN} va nella coda di quella dimensione e non la fa partire. La serpentina parte
+	 * ({@link RowSweepPlanner}, righe distanti {@code navRowGap} chunk) con "guarda lì", e dal WP-93 nella vista Nether
+	 * con l'elytra, con lo stesso piano (niente correzioni per il raggio d'arrivo grande del Nether: decisione
+	 * dell'operatore). Disponibile con una sessione se lo spazio della vista è l'Overworld (vista Overworld o overlay), il
+	 * Nether o l'End, qualunque sia la dimensione del giocatore; il task {@code AREA_SCAN} va nella coda di quella dimensione e non la fa partire. La serpentina parte
 	 * dall'angolo più vicino all'ultimo goal della coda (WP-91, {@link NavActions#areaScanStart}, letto al click: lì
 	 * sarà il giocatore quando la scansione arriva in testa) o, con la coda vuota, al giocatore, con la posizione
 	 * convertita nella dimensione della coda ({@link #start}).
@@ -642,20 +643,21 @@ public final class NavActions {
 		}
 
 		/**
-		 * La coda della scansione: quella dello spazio della vista se è l'Overworld (vista Overworld o overlay) o l'End,
-		 * altrimenti {@code null} (vista Nether o di una dimensione custom: la voce non compare). Java puro.
+		 * La coda della scansione: quella dello spazio della vista se è l'Overworld (vista Overworld o overlay), il
+		 * Nether (WP-93: vista Nether, con l'elytra) o l'End, altrimenti {@code null} (vista di una dimensione custom: la
+		 * voce non compare). Java puro.
 		 */
 		static @Nullable DimKey queueDim(MapView view) {
 			DimKey dim = view.spaceDim();
-			return dim.equals(DimKey.OVERWORLD) || dim.equals(DimKey.END) ? dim : null;
+			return dim.equals(DimKey.OVERWORLD) || dim.equals(DimKey.NETHER) || dim.equals(DimKey.END) ? dim : null;
 		}
 
 		/**
 		 * Da dove parte la serpentina con la coda vuota (la regola di prima del WP-91, ripiego di
 		 * {@link NavActions#planStart}), in blocchi di {@code dim}: la posizione del giocatore se è nella stessa
-		 * dimensione; dal Nether verso l'Overworld la posizione ×8; in ogni altro caso (giocatore nell'End per una coda
-		 * Overworld, fuori dall'End per la coda dell'End, dimensione custom, nessun giocatore) il centro dell'area.
-		 * Java puro.
+		 * dimensione; dal Nether verso l'Overworld la posizione ×8, dall'Overworld verso il Nether ÷8 (WP-93); in ogni
+		 * altro caso (giocatore nell'End per una coda Overworld o Nether, fuori dall'End per la coda dell'End, dimensione
+		 * custom, nessun giocatore) il centro dell'area. Java puro.
 		 */
 		static BlockXZ start(ChunkRect rect, DimKey dim, @Nullable DimKey playerDim, @Nullable BlockXZ playerPos) {
 			if (playerPos != null && dim.equals(playerDim)) {
@@ -664,6 +666,9 @@ public final class NavActions {
 			if (playerPos != null && DimKey.NETHER.equals(playerDim) && dim.equals(DimKey.OVERWORLD)) {
 				return DimTransform.netherToOverworldBlock(playerPos.x(), playerPos.z());
 			}
+			if (playerPos != null && DimKey.OVERWORLD.equals(playerDim) && dim.equals(DimKey.NETHER)) {
+				return DimTransform.overworldToNetherBlock(playerPos.x(), playerPos.z());
+			}
 			return new BlockXZ(RowSweepPlanner.center((int) (((long) rect.minX() + rect.maxX()) >> 1)),
 					RowSweepPlanner.center((int) (((long) rect.minZ() + rect.maxZ()) >> 1)));
 		}
@@ -671,7 +676,7 @@ public final class NavActions {
 		/**
 		 * Accoda nella coda di {@code dim} di {@code queues} la scansione a righe di {@code rect} (chunk di {@code dim})
 		 * con righe distanti {@code gapChunks}, partendo dall'angolo più vicino a {@code start}, in modalità
-		 * {@link NavActions#modeFor} ("guarda lì"). Etichetta "Area 120×80 chunk (5 righe, ~9.6 km)". La coda non
+		 * {@link NavActions#modeFor} ("guarda lì"; nel Nether l'elytra, WP-93, con lo stesso piano). Etichetta "Area 120×80 chunk (5 righe, ~9.6 km)". La coda non
 		 * cambia stato.
 		 */
 		static Queued enqueue(NavQueues queues, DimKey dim, ChunkRect rect, int gapChunks, BlockXZ start) {

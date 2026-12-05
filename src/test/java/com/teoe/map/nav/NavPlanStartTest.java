@@ -146,6 +146,18 @@ class NavPlanStartTest {
 		assertTrue(before.currentGoal().z() < task.currentGoal().z());
 	}
 
+	/** WP-93: nella coda del Nether la partenza è l'ultimo goal, senza ÷8; coda vuota → giocatore in OW ÷8. */
+	@Test
+	void theNetherAreaStartsFromTheLastGoalOfTheNetherQueue() {
+		BlockXZ last = new BlockXZ(700, -300);
+		NavQueue nether = queue(DimKey.NETHER, task(NavTask.Kind.GOTO, DimKey.NETHER, last.x(), last.z()),
+				task(NavTask.Kind.TRAIL_FOLLOW, DimKey.NETHER, 9000, 9000));
+		BlockXZ player = new BlockXZ(800, 800);
+		assertEquals(last, NavActions.areaScanStart(RECT, DimKey.NETHER, nether, DimKey.OVERWORLD, player));
+		assertEquals(new BlockXZ(100, 100),
+				NavActions.areaScanStart(RECT, DimKey.NETHER, new NavQueue(DimKey.NETHER), DimKey.OVERWORLD, player));
+	}
+
 	@Test
 	void aPolygonStartsLikeTheRectangle() {
 		// Una "L" di chunk: il rettangolo che la contiene è 0..59 × 0..59; partenza dal centro del rettangolo come oggi.

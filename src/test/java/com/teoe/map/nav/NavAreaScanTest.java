@@ -31,7 +31,8 @@ import java.util.Set;
 
 /**
  * <i>Carica l'area</i> (SPEC §15.4, WP-18): disponibilità per spazio della vista, coda della vista (overlay:
- * Overworld), partenza della serpentina dalla posizione convertita del giocatore, modalità e avvio esplicito.
+ * Overworld), partenza della serpentina dalla posizione convertita del giocatore, modalità e avvio esplicito; dal WP-93
+ * anche nella vista Nether, con l'elytra e lo stesso piano.
  */
 class NavAreaScanTest {
 	private static final WorldId WORLD = WorldId.ofSingleplayer("test");
@@ -54,11 +55,11 @@ class NavAreaScanTest {
 	}
 
 	@Test
-	void availableInOverworldOverlayAndEndViewsWhateverThePlayerDimension() {
+	void availableInOverworldOverlayNetherAndEndViewsWhateverThePlayerDimension() {
 		assertTrue(AreaScanAction.isAvailable(area(OW), true));
 		assertTrue(AreaScanAction.isAvailable(area(OVERLAY), true));
 		assertTrue(AreaScanAction.isAvailable(area(END), true));
-		assertFalse(AreaScanAction.isAvailable(area(NETHER), true), "scansione d'area nel Nether fuori scope");
+		assertTrue(AreaScanAction.isAvailable(area(NETHER), true), "WP-93: anche nel Nether");
 		assertFalse(AreaScanAction.isAvailable(area(CUSTOM), true), "dimensione custom: nessuna coda");
 		assertFalse(AreaScanAction.isAvailable(area(OW), false), "senza sessione");
 	}
@@ -68,7 +69,7 @@ class NavAreaScanTest {
 		assertEquals(DimKey.OVERWORLD, AreaScanAction.queueDim(OW));
 		assertEquals(DimKey.OVERWORLD, AreaScanAction.queueDim(OVERLAY));
 		assertEquals(DimKey.END, AreaScanAction.queueDim(END));
-		assertNull(AreaScanAction.queueDim(NETHER));
+		assertEquals(DimKey.NETHER, AreaScanAction.queueDim(NETHER), "WP-93");
 		assertNull(AreaScanAction.queueDim(CUSTOM));
 	}
 
@@ -80,6 +81,10 @@ class NavAreaScanTest {
 		assertEquals(pos, AreaScanAction.start(RECT, DimKey.END, DimKey.END, pos));
 		assertEquals(new BlockXZ(8000, -4000), AreaScanAction.start(RECT, DimKey.OVERWORLD, DimKey.NETHER, pos),
 				"dal Nether ×8");
+		assertEquals(pos, AreaScanAction.start(RECT, DimKey.NETHER, DimKey.NETHER, pos), "WP-93");
+		assertEquals(new BlockXZ(125, -63), AreaScanAction.start(RECT, DimKey.NETHER, DimKey.OVERWORLD, pos),
+				"WP-93: dall'Overworld ÷8, per difetto");
+		assertEquals(center, AreaScanAction.start(RECT, DimKey.NETHER, DimKey.END, pos), "coda Nether dall'End");
 		assertEquals(center, AreaScanAction.start(RECT, DimKey.OVERWORLD, DimKey.END, pos), "dall'End: centro");
 		assertEquals(center, AreaScanAction.start(RECT, DimKey.END, DimKey.OVERWORLD, pos), "coda End da fuori");
 		assertEquals(center, AreaScanAction.start(RECT, DimKey.END, DimKey.NETHER, pos));
@@ -106,6 +111,23 @@ class NavAreaScanTest {
 			assertFalse(queues.isRunning(), "accodare una scansione non fa partire la navigazione");
 			assertEquals(1, queues.taskCount(), "niente nelle altre code");
 		}
+	}
+
+	/** WP-93: nella vista Nether la stessa scansione dell'Overworld, nella coda del Nether, con l'elytra. */
+	@Test
+	void aNetherAreaHasTheSamePlanWithTheElytra() {
+		NavQueues queues = new NavQueues();
+		BlockXZ start = new BlockXZ(5000, 5000);
+		Queued q = AreaScanAction.enqueue(queues, DimKey.NETHER, RECT, 12, start);
+		assertSame(queues.get(DimKey.NETHER), q.queue());
+		NavTask t = q.task();
+		assertEquals(NavTask.Kind.AREA_SCAN, t.kind());
+		assertEquals(DimKey.NETHER, t.dim());
+		assertEquals(NavTask.Mode.ELYTRA, t.mode());
+		assertEquals(RowSweepPlanner.plan(RECT, 12, start), t.waypoints(), "due goal per riga, come in Overworld");
+		assertEquals(AreaScanAction.enqueue(new NavQueues(), DimKey.OVERWORLD, RECT, 12, start).task().waypoints(),
+				t.waypoints());
+		assertFalse(queues.isRunning());
 	}
 
 	@Test
