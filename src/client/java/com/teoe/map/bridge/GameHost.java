@@ -177,8 +177,8 @@ public final class GameHost implements ApiRuntime.Host {
 	}
 
 	@Override
-	public boolean scanNetherTrails(ChunkRect netherRect, CompletableFuture<UUID> result) {
-		return NavActions.scanNetherTrails(netherRect, result);
+	public boolean scanNetherTrails(ChunkRect netherRect, BlockXZ start, CompletableFuture<UUID> result) {
+		return NavActions.scanNetherTrails(netherRect, start, result);
 	}
 
 	@Override

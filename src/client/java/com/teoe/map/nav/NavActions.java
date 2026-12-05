@@ -74,6 +74,12 @@ public final class NavActions {
 		return MapSession.current().map(MapSession::activeDim).orElse(null);
 	}
 
+	/** La posizione del giocatore (blocco); {@code null} senza giocatore. Main thread. */
+	private static @Nullable BlockXZ playerPos() {
+		LocalPlayer player = Minecraft.getInstance().player;
+		return player == null ? null : new BlockXZ(player.getBlockX(), player.getBlockZ());
+	}
+
 	/** La modalità della coda di {@code dim}: Nether → elytra (pilota della mod), altrimenti yaw bloccato. */
 	public static NavTask.Mode modeFor(DimKey dim) {
 		return dim.isNether() ? NavTask.Mode.ELYTRA : NavTask.Mode.LOOK;
@@ -233,37 +239,78 @@ public final class NavActions {
 		return NavTask.create(NavTask.Kind.AREA_SCAN, dim, modeFor(dim), label, waypoints);
 	}
 
-	/** La partenza della scansione di un'area: {@link AreaScanAction#start}. */
-	public static BlockXZ areaScanStart(ChunkRect rect, DimKey dim, @Nullable DimKey playerDim,
-			@Nullable BlockXZ playerPos) {
-		return AreaScanAction.start(rect, dim, playerDim, playerPos);
+	/**
+	 * La partenza di un piano d'area (WP-91): dove sarà il giocatore quando l'azione nuova, accodata in fondo a
+	 * {@code queue}, arriverà in testa. Si percorrono le azioni della coda dalla fine saltando i {@code TRAIL_FOLLOW}
+	 * (l'azione nuova li toglie, GUIDE §16.7, <i>sempre l'ultima</i>); la prima rimasta dà il suo <b>ultimo
+	 * waypoint</b>, che è anche il suo ultimo goal rimasto qualunque sia l'{@code index} (un <i>Finisci qui</i> conta
+	 * come le altre: dopo il rientro si riparte da lì). Coda {@code null}, vuota o con solo un follower →
+	 * {@code fallback}, la regola di prima ({@link AreaScanAction#start}). Le coordinate sono quelle della coda, come
+	 * {@code fallback}: nessuna conversione. Java puro; la lista immutabile della coda si legge una volta.
+	 */
+	public static BlockXZ planStart(@Nullable NavQueue queue, BlockXZ fallback) {
+		Objects.requireNonNull(fallback, "fallback");
+		if (queue == null) {
+			return fallback;
+		}
+		List<NavTask> tasks = queue.tasks();
+		for (int i = tasks.size() - 1; i >= 0; i--) {
+			NavTask task = tasks.get(i);
+			if (task.kind() != NavTask.Kind.TRAIL_FOLLOW) {
+				return task.waypoints().getLast();
+			}
+		}
+		return fallback;
+	}
+
+	/**
+	 * La partenza della scansione di un'area in blocchi di {@code dim}: l'ultimo goal di {@code queue}
+	 * ({@link #planStart}, WP-91) o, con la coda {@code null}, vuota o con solo un follower,
+	 * {@link AreaScanAction#start}. L'API pubblica ({@code NavigationApi.scanArea}) passa {@code null} e tiene la
+	 * regola di prima (decisione dell'operatore, WP-91). Main thread: la coda si legge al click.
+	 */
+	public static BlockXZ areaScanStart(ChunkRect rect, DimKey dim, @Nullable NavQueue queue,
+			@Nullable DimKey playerDim, @Nullable BlockXZ playerPos) {
+		return planStart(queue, AreaScanAction.start(rect, dim, playerDim, playerPos));
+	}
+
+	/**
+	 * La partenza del planner delle trail di {@code netherRect} in blocchi dell'Overworld: l'ultimo goal di
+	 * {@code overworldQueue} ({@link #planStart}, WP-91) o, con la coda {@code null}, vuota o con solo un follower,
+	 * {@link TrailScanAction#start}. L'API pubblica ({@code NavigationApi.scanNetherTrails}) passa {@code null} e tiene
+	 * la regola di prima (decisione dell'operatore, WP-91). Main thread: la coda si legge al click; se cambia mentre il
+	 * piano si calcola ({@link TrailScanJob}, asincrono), la partenza resta quella letta (limite accettato).
+	 */
+	public static BlockXZ trailScanStart(ChunkRect netherRect, @Nullable NavQueue overworldQueue,
+			@Nullable DimKey playerDim, @Nullable BlockXZ playerPos) {
+		return planStart(overworldQueue, TrailScanAction.start(netherRect, playerDim, playerPos));
 	}
 
 	/**
 	 * Avvia la scansione delle trail del Nether di {@code netherRect} (chunk del Nether) con le opzioni della config
-	 * ({@link TrailScanJob}); partenza del planner da {@link TrailScanAction#start}. Main thread.
+	 * ({@link TrailScanJob}), con il planner che parte da {@code start} in blocchi dell'Overworld
+	 * ({@link #trailScanStart}, letta al click: dal menu l'ultimo goal della coda Overworld, WP-91; dall'API la regola
+	 * di prima). Main thread.
 	 *
 	 * @param result dall'API pubblica (WP-49): l'esito, senza messaggi; {@code null} dal menu
 	 * @return {@code false} senza sessione (non parte nulla)
 	 */
-	public static boolean scanNetherTrails(ChunkRect netherRect, @Nullable CompletableFuture<UUID> result) {
-		return scanNetherTrails(netherRect, null, result);
+	public static boolean scanNetherTrails(ChunkRect netherRect, BlockXZ start,
+			@Nullable CompletableFuture<UUID> result) {
+		return scanNetherTrails(netherRect, null, start, result);
 	}
 
 	/**
-	 * Come {@link #scanNetherTrails(ChunkRect, CompletableFuture)}, con le celle fuori da {@code mask} (WP-84, il
-	 * poligono della selezione) vuote; {@code null} = tutto {@code netherRect}.
+	 * Come {@link #scanNetherTrails(ChunkRect, BlockXZ, CompletableFuture)}, con le celle fuori da {@code mask} (WP-84,
+	 * il poligono della selezione) vuote; {@code null} = tutto {@code netherRect}.
 	 */
-	static boolean scanNetherTrails(ChunkRect netherRect, TrailGridReader.@Nullable Mask mask,
+	static boolean scanNetherTrails(ChunkRect netherRect, TrailGridReader.@Nullable Mask mask, BlockXZ start,
 			@Nullable CompletableFuture<UUID> result) {
 		MapSession session = MapSession.current().orElse(null);
 		IoExecutor io = SessionManager.io();
 		if (session == null || io == null || Navigation.queues() == null) {
 			return false;
 		}
-		LocalPlayer player = Minecraft.getInstance().player;
-		BlockXZ playerPos = player == null ? null : new BlockXZ(player.getBlockX(), player.getBlockZ());
-		BlockXZ start = TrailScanAction.start(netherRect, playerDim(), playerPos);
 		TeoeMapConfig config = TeoeMapConfig.get();
 		DimensionStore overworld = config.navTrailSkipLoaded ? session.storage().dimension(DimKey.OVERWORLD) : null;
 		TrailScanJob.start(session.storage().dimension(DimKey.NETHER), io, netherRect, mask, config.navRowGap,
@@ -527,8 +574,9 @@ public final class NavActions {
 	 * ({@link RowSweepPlanner}, righe distanti {@code navRowGap} chunk) con "guarda lì". Disponibile con una sessione
 	 * se lo spazio della vista è l'Overworld (vista Overworld o overlay) o l'End, qualunque sia la dimensione del
 	 * giocatore; il task {@code AREA_SCAN} va nella coda di quella dimensione e non la fa partire. La serpentina parte
-	 * dall'angolo più vicino al giocatore, con la posizione convertita nella dimensione della coda
-	 * ({@link #start}).
+	 * dall'angolo più vicino all'ultimo goal della coda (WP-91, {@link NavActions#areaScanStart}, letto al click: lì
+	 * sarà il giocatore quando la scansione arriva in testa) o, con la coda vuota, al giocatore, con la posizione
+	 * convertita nella dimensione della coda ({@link #start}).
 	 */
 	static final class AreaScanAction implements MapAction<AreaContext> {
 		@Override
@@ -565,9 +613,7 @@ public final class NavActions {
 				MapMessages.error(Component.translatable("teoe_map.nav.no_session"));
 				return;
 			}
-			LocalPlayer player = Minecraft.getInstance().player;
-			BlockXZ playerPos = player == null ? null : new BlockXZ(player.getBlockX(), player.getBlockZ());
-			BlockXZ start = start(ctx.rectInViewSpace(), dim, playerDim(), playerPos);
+			BlockXZ start = areaScanStart(ctx.rectInViewSpace(), dim, queues.get(dim), playerDim(), playerPos());
 			confirm(enqueue(queues, dim, ctx.shape(), TeoeMapConfig.get().navRowGap, start));
 		}
 
@@ -586,7 +632,8 @@ public final class NavActions {
 		}
 
 		/**
-		 * Da dove parte la serpentina, in blocchi di {@code dim}: la posizione del giocatore se è nella stessa
+		 * Da dove parte la serpentina con la coda vuota (la regola di prima del WP-91, ripiego di
+		 * {@link NavActions#planStart}), in blocchi di {@code dim}: la posizione del giocatore se è nella stessa
 		 * dimensione; dal Nether verso l'Overworld la posizione ×8; in ogni altro caso (giocatore nell'End per una coda
 		 * Overworld, fuori dall'End per la coda dell'End, dimensione custom, nessun giocatore) il centro dell'area.
 		 * Java puro.
@@ -627,8 +674,9 @@ public final class NavActions {
 	 * trail ogni {@code navRowGap} chunk, WP-23, WP-65), senza farla partire. Prima del planner si escludono i chunk delle trail entro
 	 * {@code navTrailEdgeExclusion} passi (4 vicini) da un chunk NEW ({@link
 	 * com.teoe.map.nav.plan.TrailGrid#excludeNearNew}). Disponibile con una sessione nella vista Nether e nell'overlay, qualunque sia la
-	 * dimensione del giocatore; la partenza del planner è la posizione del giocatore in coordinate Overworld (dal
-	 * Nether ×8, dall'End il centro dell'area: {@link AreaScanAction#start}). Lettura e planner in {@link TrailScanJob};
+	 * dimensione del giocatore; la partenza del planner è l'ultimo goal della coda Overworld (WP-91,
+	 * {@link NavActions#trailScanStart}, letto al click) o, con la coda vuota, la posizione del giocatore in coordinate
+	 * Overworld (dal Nether ×8, dall'End il centro dell'area: {@link #start}). Lettura e planner in {@link TrailScanJob};
 	 * con {@code navTrailSkipLoaded} (WP-66) il percorso salta le zone già caricate in Overworld.
 	 */
 	static final class TrailScanAction implements MapAction<AreaContext> {
@@ -660,8 +708,11 @@ public final class NavActions {
 
 		@Override
 		public void execute(AreaContext ctx) {
-			if (!scanNetherTrails(TrailGridReader.netherRect(ctx.view(), ctx.rectInViewSpace()),
-					TrailGridReader.Mask.of(ctx.view(), ctx.shape()), null)) {
+			NavQueues queues = Navigation.queues();
+			ChunkRect netherRect = TrailGridReader.netherRect(ctx.view(), ctx.rectInViewSpace());
+			BlockXZ start = trailScanStart(netherRect, queues == null ? null : queues.get(DimKey.OVERWORLD),
+					playerDim(), playerPos());
+			if (!scanNetherTrails(netherRect, TrailGridReader.Mask.of(ctx.view(), ctx.shape()), start, null)) {
 				MapMessages.error(Component.translatable("teoe_map.nav.no_session"));
 			}
 		}
@@ -672,8 +723,10 @@ public final class NavActions {
 		}
 
 		/**
-		 * La partenza del planner in blocchi dell'Overworld: come {@link AreaScanAction#start} per la coda Overworld
-		 * sull'area ×8 (giocatore in Overworld: la sua posizione; nel Nether: ×8; altrimenti il centro dell'area).
+		 * La partenza del planner con la coda Overworld vuota (la regola di prima del WP-91, ripiego di
+		 * {@link NavActions#planStart}) in blocchi dell'Overworld: come {@link AreaScanAction#start} per la coda
+		 * Overworld sull'area ×8 (giocatore in Overworld: la sua posizione; nel Nether: ×8; altrimenti il centro
+		 * dell'area).
 		 */
 		static BlockXZ start(ChunkRect netherRect, @Nullable DimKey playerDim, @Nullable BlockXZ playerPos) {
 			return AreaScanAction.start(TrailGridReader.overworldRect(netherRect), DimKey.OVERWORLD, playerDim,

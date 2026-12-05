@@ -17,6 +17,7 @@ import com.teoe.map.api.SessionInfo;
 import com.teoe.map.core.BlockXZ;
 import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.DimKey;
+import com.teoe.map.nav.NavActions;
 import com.teoe.map.nav.NavDriver;
 import com.teoe.map.nav.NavFeedback;
 import com.teoe.map.nav.NavQueue;
@@ -248,6 +249,38 @@ class NavigationApiTest {
 		CompletionException e = assertThrows(CompletionException.class, pending::join);
 		assertTrue(e.getCause() instanceof IllegalStateException);
 		assertFalse(pending.complete(UUID.randomUUID()));
+	}
+
+	/**
+	 * WP-91, S3 (decisione dell'operatore): dall'API le scansioni partono come prima, dal giocatore (×8 dal Nether per
+	 * le trail) o dal centro dell'area, anche con la coda non vuota; solo il menu parte dall'ultimo goal della coda.
+	 */
+	@Test
+	void apiScansKeepTheStartOfBeforeEvenWithAQueue() {
+		playerGoal(DimKey.OVERWORLD, 30_000, 30_000);
+		playerGoal(DimKey.END, 30_000, 30_000);
+		ChunkRect rect = new ChunkRect(0, 0, 10, 10);
+
+		UUID a = nav.scanArea(MapDimension.OVERWORLD, new ChunkArea(10, 10, 0, 0), 3);
+		BlockXZ fromPlayer = RowSweepPlanner.plan(rect, 3, new BlockXZ(0, 0)).getFirst();
+		BlockXZ fromLastGoal = RowSweepPlanner.plan(rect, 3, new BlockXZ(30_000, 30_000)).getFirst();
+		assertFalse(fromPlayer.equals(fromLastGoal), "il caso distingue le due regole");
+		assertEquals(Conversions.toApi(fromPlayer), nav.task(a).orElseThrow().goals().getFirst());
+		// Giocatore in Overworld, coda dell'End: il centro dell'area, non l'ultimo goal della coda dell'End.
+		UUID e = nav.scanArea(MapDimension.END, new ChunkArea(10, 10, 0, 0), 3);
+		BlockXZ center = new BlockXZ(RowSweepPlanner.center(5), RowSweepPlanner.center(5));
+		assertEquals(Conversions.toApi(RowSweepPlanner.plan(rect, 3, center).getFirst()),
+				nav.task(e).orElseThrow().goals().getFirst());
+
+		ChunkRect nether = new ChunkRect(0, 0, 9, 9);
+		nav.scanNetherTrails(new ChunkArea(0, 0, 9, 9));
+		host.playerDim = DimKey.NETHER;
+		host.playerPos = new BlockXZ(100, -50);
+		nav.scanNetherTrails(new ChunkArea(0, 0, 9, 9));
+		assertEquals(List.of(new BlockXZ(0, 0), new BlockXZ(800, -400)), host.trailStarts,
+				"giocatore in Overworld, poi ×8 dal Nether; mai l'ultimo goal della coda Overworld");
+		assertFalse(NavActions.trailScanStart(nether, queue(DimKey.OVERWORLD), DimKey.NETHER, host.playerPos)
+				.equals(host.trailStarts.getLast()), "il menu partirebbe dall'ultimo goal");
 	}
 
 	@Test
