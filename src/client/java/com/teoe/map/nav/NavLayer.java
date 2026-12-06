@@ -455,12 +455,12 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 
 	/**
 	 * Ritaglia il segmento {@code (x0, y0) → (x1, y1)} al rettangolo {@code [minX, maxX] × [minY, maxY]}
-	 * (Liang–Barsky).
+	 * (Liang–Barsky). Usato anche dalle highway (WP-94).
 	 *
 	 * @return {@code {x0, y0, x1, y1}} ritagliato, o {@code null} se il segmento è tutto fuori
 	 */
-	static double @Nullable [] clip(double x0, double y0, double x1, double y1, double minX, double minY, double maxX,
-			double maxY) {
+	public static double @Nullable [] clip(double x0, double y0, double x1, double y1, double minX, double minY,
+			double maxX, double maxY) {
 		double[] out = new double[4];
 		return NavDrawPlan.clipInto(x0, y0, x1, y1, minX, minY, maxX, maxY, out, 0) ? out : null;
 	}
@@ -488,7 +488,7 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 		// Linea di ogni coda: (giocatore →) goal corrente della testa → goal successivi, continua tra azioni consecutive.
 		double[] seg = plan.segments();
 		for (int i = 0; i < plan.segmentCount(); i++) {
-			segment(g, seg[4 * i], seg[4 * i + 1], seg[4 * i + 2], seg[4 * i + 3], plan.segmentColor(i));
+			MapTheme.line(g, seg[4 * i], seg[4 * i + 1], seg[4 * i + 2], seg[4 * i + 3], plan.segmentColor(i));
 		}
 
 		// Marker dall'ultimo al primo: il goal corrente della testa resta sopra.
@@ -549,21 +549,6 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 			return null;
 		}
 		return new double[] {ctx.camera().chunkToScreenX(pos[0]), ctx.camera().chunkToScreenZ(pos[1])};
-	}
-
-	/** Una linea di 1 px (un quad ruotato) già ritagliata dal piano ({@link NavDrawPlan}). */
-	private static void segment(GuiCanvas g, double x0, double y0, double x1, double y1, int argb) {
-		double dx = x1 - x0;
-		double dy = y1 - y0;
-		double len = Math.sqrt(dx * dx + dy * dy);
-		Matrix3x2fStack pose = g.pose();
-		pose.pushMatrix();
-		pose.translate((float) x0, (float) y0);
-		pose.rotate((float) Math.atan2(dy, dx));
-		pose.scale((float) len, 1f);
-		pose.translate(0f, -0.5f);
-		g.fill(0, 0, 1, 1, argb);
-		pose.popMatrix();
 	}
 
 	/** Un quadrato pieno con centro {@code (cx, cy)} e mezzo lato {@code r}: lato {@code 2r + 1} px. */

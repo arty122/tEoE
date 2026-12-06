@@ -67,6 +67,7 @@ class ConfigEntriesTest {
 		CATEGORY_OF.put("overlayInset", "overlay");
 		CATEGORY_OF.put("backgroundOpacity", "map");
 		CATEGORY_OF.put("showGrid", "map");
+		CATEGORY_OF.put("showHighways", "map");
 		CATEGORY_OF.put("hideCoords", "map");
 		CATEGORY_OF.put("showPins", "map");
 		CATEGORY_OF.put("screenshotCheckpoints", "map");
@@ -155,7 +156,7 @@ class ConfigEntriesTest {
 	@Test
 	void sameEntriesInTheSameOrderAsTheOldScreen() {
 		assertEquals(List.of("overlay.nether_alpha", "overlay.inset"), ids(category("overlay")));
-		assertEquals(List.of("map.background", "map.grid", "map.hide_coords", "map.show_pins",
+		assertEquals(List.of("map.background", "map.grid", "map.show_highways", "map.hide_coords", "map.show_pins",
 				"map.screenshot_checkpoints", "map.screenshot_pins"), ids(category("map")));
 		assertEquals(List.of("minimap.enabled", "minimap.position", "minimap.size"), ids(category("minimap")));
 		List<String> trail = new ArrayList<>();

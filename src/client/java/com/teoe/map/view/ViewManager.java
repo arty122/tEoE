@@ -4,6 +4,7 @@ import com.teoe.map.TeoeMapClient;
 import com.teoe.map.checkpoint.CheckpointLayer;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.DimTransform;
+import com.teoe.map.highway.HighwayLayer;
 import com.teoe.map.nav.NavLayer;
 import com.teoe.map.nav.TrailFillLayer;
 import com.teoe.map.pin.PinLayer;
@@ -57,6 +58,7 @@ public final class ViewManager {
 				// celle presunte delle trail in coda (WP-27), sopra i chunk del Nether
 				layers.add(new TrailFillLayer(ChunkLayerStyle.DEFAULT.alpha(), 1));
 			}
+			layers.add(new HighwayLayer()); // WP-94
 			layers.add(new PinLayer(Set.of(d)));
 			layers.add(new CheckpointLayer(Set.of(d)));
 			layers.addAll(List.of(new NavLayer(Set.of(d)), new PlayerLayer()));
@@ -75,6 +77,7 @@ public final class ViewManager {
 					new ChunkLayer(DimKey.NETHER, new ChunkLayerStyle(overlayNetherAlpha, 1f, DimTransform.SCALE)),
 					new TrailFillLayer(overlayNetherAlpha, DimTransform.SCALE),
 					new ChunkLayer(DimKey.OVERWORLD, new ChunkLayerStyle(1f, overlayInset, 1)),
+					new HighwayLayer(), // WP-94
 					new PinLayer(Set.of(DimKey.OVERWORLD, DimKey.NETHER)),
 					new CheckpointLayer(Set.of(DimKey.OVERWORLD, DimKey.NETHER)),
 					new NavLayer(Set.of(DimKey.OVERWORLD, DimKey.NETHER)),

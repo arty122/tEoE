@@ -456,6 +456,33 @@ class TeoeMapConfigTest {
 	}
 
 	/**
+	 * WP-94: <i>Mostra le highway</i> è acceso di default, fa il round-trip e una config precedente senza il campo lo
+	 * prende acceso senza {@code .corrupt} e senza riscrivere il file.
+	 */
+	@Test
+	void showHighwaysDefaultsToOnAndRoundTrips() throws Exception {
+		TeoeMapConfig d = TeoeMapConfig.loadOrCreate(file());
+		assertTrue(d.showHighways);
+
+		TeoeMapConfig c = new TeoeMapConfig();
+		c.showHighways = false;
+		c.write(file());
+		assertFalse(TeoeMapConfig.load(file()).showHighways);
+		assertFalse(c.copy().showHighways);
+
+		JsonObject json = JsonParser.parseString(new TeoeMapConfig().toJson()).getAsJsonObject();
+		assertTrue(json.has("showHighways"));
+		json.remove("showHighways");
+		json.addProperty("showGrid", false);
+		Files.writeString(file(), json.toString(), StandardCharsets.UTF_8);
+		TeoeMapConfig old = TeoeMapConfig.loadOrCreate(file());
+		assertTrue(old.showHighways);
+		assertFalse(old.showGrid);
+		assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")));
+		assertEquals(json.toString(), Files.readString(file()), "il file non viene riscritto alla lettura");
+	}
+
+	/**
 	 * WP-79: <i>Mostra i pin</i> è acceso di default, fa il round-trip e una config precedente senza il campo lo prende
 	 * acceso senza {@code .corrupt} e senza riscrivere il file.
 	 */

@@ -155,6 +155,11 @@ public final class TeoeMapConfig {
 	public float backgroundOpacity = DEFAULT_BACKGROUND_OPACITY;
 	public boolean showGrid = true;
 	/**
+	 * <i>Mostra le highway</i> (WP-94): le linee di {@code config/teoe_map_highways.json} sulla mappa e nella minimappa.
+	 * Letto a ogni uso.
+	 */
+	public boolean showHighways = true;
+	/**
 	 * <i>Nascondi coordinate</i> (WP-50): i testi della mappa mostrano {@code ???} al posto delle coordinate di blocchi
 	 * e chunk. Letto a ogni uso.
 	 */

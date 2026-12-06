@@ -32,6 +32,8 @@
 	"teoe_map.config.map.background": "Background opacity",
 	"teoe_map.config.map.background.tooltip": "Opacity of the dark panel under the map (0% = the game shows through).",
 	"teoe_map.config.map.grid": "Grid",
+	"teoe_map.config.map.show_highways": "Show highways",
+	"teoe_map.config.map.show_highways.tooltip": "Draws highway lines on the map and minimap, from config/teoe_map_highways.json.",
 	"teoe_map.config.map.hide_coords": "Hide coordinates",
 	"teoe_map.config.map.hide_coords.tooltip": "Map texts show \"???\" instead of coordinates.",
 	"teoe_map.config.map.show_pins": "Show pins",
@@ -335,5 +337,7 @@
 	"teoe_map.debug.api.resume": "API: resume() → %s",
 	"teoe_map.debug.api.events.on": "API: event counting on, logged every %s s",
 	"teoe_map.debug.api.events.off": "API: event counting off",
-	"teoe_map.debug.api.query": "API: %s×%s chunks in %s: %s; stateAt here: %s"
+	"teoe_map.debug.api.query": "API: %s×%s chunks in %s: %s; stateAt here: %s",
+	"teoe_map.highways.unreadable": "Highways: %s is not valid, no lines (see the log)",
+	"teoe_map.highways.discarded": "Highways: %s invalid entries skipped in %s (see the log)"
 }
