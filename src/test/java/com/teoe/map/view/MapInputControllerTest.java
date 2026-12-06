@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.teoe.map.compat.GuiCanvas;
 import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.ChunkShape;
+import com.teoe.map.core.DimKey;
+import com.teoe.map.draw.DrawingKind;
 import com.teoe.map.minimap.MinimapPosition;
 
 import net.minecraft.client.gui.Font;
@@ -804,5 +806,219 @@ class MapInputControllerTest {
 		drag(SHIFT, 402, 302, 442, 342);
 		assertEquals(1, selections.size());
 		assertNull(input.polygonDraft());
+	}
+
+	// ------------------------------------------------------------------ modalità disegno (WP-95)
+
+	private static final double ON_DRAW_X = LAYOUT.drawBtn().x() + MapControlsLayout.BUTTON / 2.0;
+	private static final double ON_DRAW_Y = LAYOUT.drawBtn().y() + MapControlsLayout.BUTTON / 2.0;
+	private static final DrawMode.Target OW_TARGET = new DrawMode.Target(DimKey.OVERWORLD, 16);
+
+	/** Le forme finite ricevute dal gestore, i "nessuna dimensione" e i click destri sulle forme. */
+	private final List<DrawMode.Shape> drawn = new ArrayList<>();
+	private int noDimension;
+	private int drawRightClicks;
+	private DrawMode.@Nullable Target target = OW_TARGET;
+
+	private void enterDrawMode() {
+		input.setDrawTarget(() -> target);
+		input.setDrawHandler(new MapInputController.DrawHandler() {
+			@Override
+			public void onDrawn(DrawMode.Shape shape) {
+				drawn.add(shape);
+			}
+
+			@Override
+			public void onNoDimension() {
+				noDimension++;
+			}
+		});
+		input.setDrawRightClickHandler((x, y) -> drawRightClicks++);
+		input.onMouseButton(LEFT, PRESS, 0, ON_DRAW_X, ON_DRAW_Y);
+		input.onMouseButton(LEFT, RELEASE, 0, ON_DRAW_X, ON_DRAW_Y);
+	}
+
+	/** Un click sul bottone dello strumento {@code kind} della colonna. */
+	private void chooseTool(DrawingKind kind) {
+		MapControlsLayout.Rect r = LAYOUT.toolbar().tools().get(kind.ordinal());
+		input.onMouseButton(LEFT, PRESS, 0, r.x() + 1, r.y() + 1);
+		input.onMouseButton(LEFT, RELEASE, 0, r.x() + 1, r.y() + 1);
+	}
+
+	private void click(int modifiers, double x, double y) {
+		input.onMouseButton(LEFT, PRESS, modifiers, x, y);
+		input.onMouseButton(LEFT, RELEASE, modifiers, x, y);
+	}
+
+	@Test
+	void drawButtonEntersTheModeWithoutPanningEvenWithShift() {
+		input.onMouseButton(LEFT, PRESS, SHIFT, ON_DRAW_X, ON_DRAW_Y);
+		input.onFrame(300, 300);
+		input.onMouseButton(LEFT, RELEASE, SHIFT, 300, 300);
+		assertTrue(input.isDrawMode());
+		assertNull(input.drawTool());
+		assertCameraAt(100, 200);
+		assertTrue(selections.isEmpty());
+	}
+
+	@Test
+	void inDrawModeLegendAndButtonsDoNotReceiveClicks() {
+		enterDrawMode();
+		click(0, ON_BUTTON_X, ON_BUTTON_Y);
+		click(0, ON_VIEW_X, ON_VIEW_Y);
+		click(0, ON_NAV_X, ON_NAV_Y);
+		click(0, ON_CONFIG_X, ON_CONFIG_Y);
+		click(0, ON_DRAW_X, ON_DRAW_Y);
+		assertEquals(0, toggles);
+		assertEquals(0, cycles);
+		assertEquals(0, navToggles);
+		assertEquals(0, configOpens);
+		assertTrue(input.isDrawMode());
+	}
+
+	@Test
+	void theColumnChoosesAndTogglesToolsAndExits() {
+		enterDrawMode();
+		chooseTool(DrawingKind.RECT);
+		assertEquals(DrawingKind.RECT, input.drawTool());
+		chooseTool(DrawingKind.CIRCLE);
+		assertEquals(DrawingKind.CIRCLE, input.drawTool());
+		chooseTool(DrawingKind.CIRCLE);
+		assertNull(input.drawTool());
+		MapControlsLayout.Rect exit = LAYOUT.toolbar().exit();
+		click(0, exit.x() + 1, exit.y() + 1);
+		assertFalse(input.isDrawMode());
+		assertCameraAt(100, 200);
+	}
+
+	@Test
+	void dragPansWithoutAShapeEvenWithTheLockAndATool() {
+		locked = true;
+		enterDrawMode();
+		assertTrue(input.freesCamera());
+		assertFalse(input.followsPlayer(), "la camera è libera in modalità disegno");
+		drag(0, 400, 300, 360, 300);
+		assertCameraAt(110, 200);
+		chooseTool(DrawingKind.SEGMENT);
+		drag(0, 400, 300, 440, 300);
+		assertCameraAt(100, 200);
+		assertTrue(drawn.isEmpty(), "un trascinamento non mette punti");
+		assertFalse(input.isBuildingDrawing());
+		input.exitDrawMode();
+		assertTrue(input.followsPlayer(), "all'uscita la camera torna a seguire");
+	}
+
+	@Test
+	void twoClicksMakeAShapeOnTheCellsUnderTheCursorAtThePress() {
+		enterDrawMode();
+		chooseTool(DrawingKind.SEGMENT);
+		click(0, 401, 301); // chunk (100,25; 200,25)
+		assertTrue(input.isBuildingDrawing());
+		assertCameraAt(100, 200);
+		input.onFrame(442, 343);
+		assertEquals(new DrawMode.Shape(DrawingKind.SEGMENT, DimKey.OVERWORLD, 16, 100, 200, 110, 210),
+				input.drawPreview());
+		click(0, 442, 343);
+		assertEquals(List.of(new DrawMode.Shape(DrawingKind.SEGMENT, DimKey.OVERWORLD, 16, 100, 200, 110, 210)),
+				drawn);
+		assertFalse(input.isBuildingDrawing());
+		assertEquals(DrawingKind.SEGMENT, input.drawTool(), "lo strumento resta");
+		assertNull(input.drawPreview());
+	}
+
+	@Test
+	void noPanWhileBuildingAndTheMapScrollsAtTheEdge() {
+		enterDrawMode();
+		chooseTool(DrawingKind.RECT);
+		click(0, 400, 300);
+		drag(0, 400, 300, 300, 300);
+		assertCameraAt(100, 200);
+		assertTrue(drawn.isEmpty(), "il trascinamento non è un click");
+		assertTrue(input.isBuildingDrawing());
+		input.onFrame(0, 300);
+		now += 50 * MS;
+		input.onFrame(0, 300);
+		assertTrue(camera.centerX() < 100, "scorrimento al bordo durante la costruzione");
+		double x = camera.centerX();
+		input.onMouseButton(RIGHT, PRESS, 0, 300, 300); // annulla la forma
+		assertFalse(input.isBuildingDrawing());
+		assertEquals(0, drawRightClicks, "il destro ha solo annullato");
+		now += 50 * MS;
+		input.onFrame(0, 300);
+		assertEquals(x, camera.centerX(), EPS, "senza costruzione niente scorrimento");
+	}
+
+	@Test
+	void scrollZoomsOnTheCursorInDrawMode() {
+		locked = true;
+		enterDrawMode();
+		input.onScroll(1, 500, 300);
+		assertEquals(125, camera.screenToChunkX(500), EPS);
+	}
+
+	@Test
+	void selectionsPolygonsMiddleClickAndMenusAreOffInDrawMode() {
+		List<Integer> middle = new ArrayList<>();
+		List<double[]> rights = new ArrayList<>();
+		input.setMiddleClickHandler((x, y, m) -> middle.add(m));
+		input.setRightClickHandler((x, y) -> rights.add(new double[] {x, y}));
+		ctrlClick(400, 300);
+		assertNotNull(input.polygonDraft());
+		enterDrawMode();
+		assertNull(input.polygonDraft(), "entrando il poligono si annulla");
+		drag(SHIFT, 400, 300, 360, 300);
+		assertTrue(selections.isEmpty());
+		assertCameraAt(110, 200);
+		ctrlClick(400, 300);
+		assertNull(input.polygonDraft());
+		input.onMouseButton(MIDDLE, PRESS, 0, 400, 300);
+		assertTrue(middle.isEmpty());
+		input.onMouseButton(RIGHT, PRESS, 0, 400, 300);
+		assertTrue(rights.isEmpty(), "niente menu del punto");
+		assertEquals(1, drawRightClicks, "il destro va alle forme");
+	}
+
+	@Test
+	void escapeOrderCancelThenExit() {
+		enterDrawMode();
+		chooseTool(DrawingKind.LINE);
+		click(0, 400, 300);
+		assertTrue(input.cancelDrawing());
+		assertTrue(input.isDrawMode());
+		assertFalse(input.cancelDrawing());
+		assertTrue(input.exitDrawMode());
+		assertFalse(input.exitDrawMode());
+		assertNull(input.drawTool());
+	}
+
+	@Test
+	void resetCancelsTheShapeButKeepsTheMode() {
+		enterDrawMode();
+		chooseTool(DrawingKind.CIRCLE);
+		click(0, 400, 300);
+		input.reset();
+		assertFalse(input.isBuildingDrawing());
+		assertTrue(input.isDrawMode());
+		assertEquals(DrawingKind.CIRCLE, input.drawTool());
+	}
+
+	@Test
+	void noDimensionIsReportedAndNoShapeStarts() {
+		target = null;
+		enterDrawMode();
+		chooseTool(DrawingKind.RECT);
+		click(0, 400, 300);
+		assertEquals(1, noDimension);
+		assertFalse(input.isBuildingDrawing());
+	}
+
+	@Test
+	void theOpenPopupGetsTheClickFirstInDrawMode() {
+		enterDrawMode();
+		chooseTool(DrawingKind.RECT);
+		popup = new FakePopup(true);
+		click(0, 400, 300);
+		assertEquals(1, popup.presses);
+		assertFalse(input.isBuildingDrawing());
 	}
 }

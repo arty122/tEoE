@@ -8,6 +8,7 @@ import com.teoe.map.config.Keybinds;
 import com.teoe.map.config.TeoeMapConfig;
 import com.teoe.map.debug.DebugCommands;
 import com.teoe.map.debug.DebugOverlay;
+import com.teoe.map.draw.Drawings;
 import com.teoe.map.elytra.ElytraPilot;
 import com.teoe.map.elytra.ElytraWorld;
 import com.teoe.map.elytra.look.RotationControl;
@@ -50,6 +51,7 @@ public class TeoeMapClient implements ClientModInitializer {
 		MapActions.init(); // menu contestuale con le azioni di action (WP-49: azioni interne)
 		NavActions.register(MapActions.registry()); // le azioni di navigazione (action non dipende da nav)
 		NavQuickClick.init(); // dopo MapActions: click della rotellina sulla mappa (WP-31)
+		Drawings.init(); // dopo MapActions: forme della modalità disegno, store per mondo e menu del tasto destro (WP-95)
 		DebugCommands.init(); // /teoemap … solo con -Dteoe_map.debugCommands=true, tranne elytra dump (WP12, WP-49, WP-53)
 		DebugOverlay.init(); // dopo MapController: si disegna sopra la mappa
 		GameHost.init(); // in fondo (WP-49): API pubblica pronta, poi i plugin dell'entrypoint "teoe_map"

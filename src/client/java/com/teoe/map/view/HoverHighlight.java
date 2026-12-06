@@ -16,6 +16,7 @@ import org.jetbrains.annotations.Nullable;
  * Nether (8×8 chunk OW, allineato ai multipli di 8) se il giocatore è nel Nether, altrimenti il chunk OW. Il chunk
  * sotto il cursore viene dalle conversioni della {@link Camera} con {@code floor}, come la barra informativa e il menu
  * contestuale; il chunk del Nether da {@link DimTransform#overworldToNether} (la barra, dal WP-69, ci calcola il blocco).
+ * In modalità disegno (WP-95) nell'overlay è sempre il chunk OW: si disegna sulle celle dei chunk dell'Overworld.
  * <p>
  * <b>Quando</b>: sempre (dal WP-45 non è più un'opzione), con il cursore dentro il viewport, nessuna selezione
  * trascinata e nessun popup aperto. Sotto {@value #MIN_SIZE_PX} px della GUI per lato si disegna un quadrato di {@value #MIN_SIZE_PX} px
@@ -64,9 +65,18 @@ public final class HoverHighlight {
 	 */
 	public static ChunkRect cellAt(Camera cam, MapView view, @Nullable DimKey playerDim, double screenX,
 			double screenY) {
+		return cellAt(cam, view, playerDim, false, screenX, screenY);
+	}
+
+	/**
+	 * Come {@link #cellAt(Camera, MapView, DimKey, double, double)}; con {@code drawMode} (WP-95) nell'overlay sempre il
+	 * chunk OW.
+	 */
+	public static ChunkRect cellAt(Camera cam, MapView view, @Nullable DimKey playerDim, boolean drawMode,
+			double screenX, double screenY) {
 		int cx = (int) Math.floor(cam.screenToChunkX(screenX));
 		int cz = (int) Math.floor(cam.screenToChunkZ(screenY));
-		if (isOverlay(view) && playerDim != null && playerDim.isNether()) {
+		if (!drawMode && isOverlay(view) && playerDim != null && playerDim.isNether()) {
 			int x0 = DimTransform.netherToOverworld(DimTransform.overworldToNether(cx));
 			int z0 = DimTransform.netherToOverworld(DimTransform.overworldToNether(cz));
 			return new ChunkRect(x0, z0, x0 + DimTransform.SCALE - 1, z0 + DimTransform.SCALE - 1);
@@ -83,6 +93,12 @@ public final class HoverHighlight {
 	 */
 	public static @Nullable Cell compute(boolean dragging, boolean popupOpen, Camera cam, MapView view,
 			@Nullable DimKey playerDim, double mouseX, double mouseY) {
+		return compute(dragging, popupOpen, false, cam, view, playerDim, mouseX, mouseY);
+	}
+
+	/** Come l'altro {@code compute}; con {@code drawMode} (WP-95) nell'overlay il chunk OW anche nel Nether. */
+	public static @Nullable Cell compute(boolean dragging, boolean popupOpen, boolean drawMode, Camera cam,
+			MapView view, @Nullable DimKey playerDim, double mouseX, double mouseY) {
 		if (dragging || popupOpen) {
 			return null;
 		}
@@ -90,7 +106,7 @@ public final class HoverHighlight {
 		if (!(mouseX >= 0 && mouseY >= 0 && mouseX < cam.width() && mouseY < cam.height())) {
 			return null;
 		}
-		ChunkRect r = cellAt(cam, view, playerDim, mouseX, mouseY);
+		ChunkRect r = cellAt(cam, view, playerDim, drawMode, mouseX, mouseY);
 		int[] xs = span(cam.chunkToScreenX(r.minX()), cam.chunkToScreenX(r.maxX() + 1.0));
 		int[] zs = span(cam.chunkToScreenZ(r.minZ()), cam.chunkToScreenZ(r.maxZ() + 1.0));
 		return new Cell(r, xs[0], zs[0], xs[1], zs[1]);

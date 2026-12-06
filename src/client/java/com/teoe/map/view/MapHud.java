@@ -10,6 +10,7 @@ import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.CoordText;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.DimTransform;
+import com.teoe.map.draw.DrawingLayer;
 import com.teoe.map.nav.NavLayer;
 import com.teoe.map.nav.NavQueues;
 import com.teoe.map.nav.Navigation;
@@ -56,6 +57,10 @@ import java.util.Set;
  * disegnata (chiusa, senza sessione) non c'è. Le posizioni in basso stanno sopra la barra e la riga di stato delle code,
  * riservata anche se vuota. I tooltip dei bottoni si disegnano dopo tutti i bottoni.
  * <p>
+ * <b>Modalità disegno (WP-95):</b> legenda e bottoni lasciano il posto alla colonna degli strumenti
+ * ({@link MapDrawToolbar}, in basso a sinistra); sopra i layer l'anteprima della forma in costruzione
+ * ({@link DrawingLayer#renderPreview}) e, con uno strumento scelto, l'aiuto vicino al cursore.
+ * <p>
  * A ogni frame: viewport della camera, spostamento animato verso il giocatore (WP-70) o centro sul giocatore col blocco
  * (WP-62), pan del trascinamento o scivolata (WP-70),
  * {@link TileTextureCache#tickUploads()} prima di
@@ -68,6 +73,10 @@ final class MapHud {
 	private static final int NAV_STATUS_TEXT = 0xFFCDD5E0;
 	/** L'aiuto della costruzione del poligono (WP-84). */
 	static final String POLYGON_HELP = "teoe_map.select.polygon.help";
+	/** L'aiuto della modalità disegno prima del primo punto (WP-95). */
+	static final String DRAW_HELP_FIRST = "teoe_map.draw.help.first";
+	/** L'aiuto della modalità disegno tra il primo e il secondo punto (WP-95). */
+	static final String DRAW_HELP_SECOND = "teoe_map.draw.help.second";
 
 	private final MapController controller;
 	private final MapPerfLog perf = new MapPerfLog();
@@ -136,7 +145,7 @@ final class MapHud {
 		MapPopup popup = controller.popup();
 		boolean popupOpen = popup != null && popup.isOpen();
 		// Cella sotto il cursore (WP-24): sopra l'ultimo layer dei chunk, sotto marker, giocatore, selezione e HUD.
-		HoverHighlight.Cell hover = HoverHighlight.compute(input.isSelecting(), popupOpen, cam, view,
+		HoverHighlight.Cell hover = HoverHighlight.compute(input.isSelecting(), popupOpen, input.isDrawMode(), cam, view,
 				session.activeDim(), mx, my);
 		int hoverAfter = hover == null ? -2 : lastChunkLayerIndex(view);
 		if (hoverAfter == -1) {
@@ -179,6 +188,11 @@ final class MapHud {
 		if (draft != null) {
 			AreaSelection.renderDraft(g, cam, draft, w, h);
 		}
+		DrawMode.Shape preview = input.drawPreview();
+		if (preview != null) {
+			DrawingLayer.renderPreview(g, preview.kind(), preview.dim(), preview.cell(), preview.x1(), preview.z1(),
+					preview.x2(), preview.z2(), view, cam, w, h); // WP-95
+		}
 
 		drawInfoBar(g, mc.font, cam, view, level, mx, my, w, h);
 		drawNavStatus(g, mc.font, view, h);
@@ -187,6 +201,11 @@ final class MapHud {
 		if (draft != null && !popupOpen) {
 			// WP-84: l'aiuto della costruzione del poligono al posto dei tooltip dei bottoni
 			MapCameraLock.drawTooltip(g, mc.font, Component.translatable(POLYGON_HELP).getString(), mx, my, w, h);
+		}
+		String drawHelp = drawHelpKey(input.isDrawMode(), input.drawTool() != null, input.isBuildingDrawing(),
+				popupOpen, controls != null && controls.toolbar().contains(mx, my));
+		if (drawHelp != null) {
+			MapCameraLock.drawTooltip(g, mc.font, Component.translatable(drawHelp).getString(), mx, my, w, h);
 		}
 
 		if (popupOpen) {
@@ -205,6 +224,15 @@ final class MapHud {
 		MapControlsLayout layout = MapControlsLayout.compute(TeoeMapConfig.get().minimapPosition, legend.width(),
 				legend.height(), w, h, 2 * BAR_HEIGHT);
 		controls = layout;
+		MapInputController input = controller.input();
+		if (input.isDrawMode()) {
+			// WP-95: la colonna degli strumenti al posto di legenda e bottoni
+			layout.toolbar().render(g, input.drawTool(), mx, my);
+			if (tooltips) {
+				layout.toolbar().renderTooltip(g, font, mx, my, w, h);
+			}
+			return;
+		}
 		MapLegend.render(g, font, legend, cache.palette(), layout.legend().x(), layout.legend().y());
 		boolean locked = controller.isCameraLocked();
 		boolean onLock = tooltips && layout.lock().contains(mx, my);
@@ -213,10 +241,12 @@ final class MapHud {
 		boolean running = queues != null && queues.isRunning();
 		boolean onNav = tooltips && layout.navBtn().contains(mx, my);
 		boolean onConfig = tooltips && layout.configBtn().contains(mx, my);
+		boolean onDraw = tooltips && layout.drawBtn().contains(mx, my);
 		MapCameraLock.render(g, layout.lock(), locked, onLock);
 		MapViewButton.render(g, font, layout.viewBtn(), view, onView);
 		MapNavButton.render(g, layout.navBtn(), running, onNav);
 		MapConfigButton.render(g, layout.configBtn(), onConfig);
+		MapDrawToolbar.renderEnterButton(g, layout.drawBtn(), onDraw);
 		if (onLock) {
 			MapCameraLock.renderTooltip(g, font, locked, mx, my, w, h);
 		} else if (onView) {
@@ -225,7 +255,22 @@ final class MapHud {
 			MapNavButton.renderTooltip(g, font, running, mx, my, w, h);
 		} else if (onConfig) {
 			MapConfigButton.renderTooltip(g, font, mx, my, w, h);
+		} else if (onDraw) {
+			MapDrawToolbar.renderEnterTooltip(g, font, mx, my, w, h);
 		}
+	}
+
+	/**
+	 * La chiave dell'aiuto della modalità disegno vicino al cursore (WP-95): con uno strumento scelto
+	 * {@value #DRAW_HELP_FIRST} prima del primo punto e {@value #DRAW_HELP_SECOND} dopo; niente con la modalità spenta,
+	 * senza strumento, col popup aperto o col cursore sulla colonna (lì il tooltip del bottone).
+	 */
+	static @Nullable String drawHelpKey(boolean drawMode, boolean tool, boolean building, boolean popupOpen,
+			boolean onToolbar) {
+		if (!drawMode || !tool || popupOpen || onToolbar) {
+			return null;
+		}
+		return building ? DRAW_HELP_SECOND : DRAW_HELP_FIRST;
 	}
 
 	/**

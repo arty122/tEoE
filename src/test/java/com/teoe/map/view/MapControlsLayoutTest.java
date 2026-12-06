@@ -13,7 +13,8 @@ import org.junit.jupiter.api.Test;
 /**
  * Il blocco dei controlli della mappa aperta (WP-68): bottoni sopra la legenda, posizioni, barre in basso, bottoni
  * fermi in alto e al centro, schermi bassi, lettere delle viste; WP-72: il bottone della navigazione a destra; WP-76:
- * il bottone delle opzioni in fondo alla riga, che a destra tocca il margine.
+ * il bottone delle opzioni; WP-95: il bottone <i>Disegna</i> in fondo alla riga, che a destra tocca il margine (riga di
+ * 78 px invece di 62).
  */
 class MapControlsLayoutTest {
 	private static final int M = MapControlsLayout.MARGIN;
@@ -38,6 +39,7 @@ class MapControlsLayoutTest {
 		assertEquals(new Rect(bx + B + MapControlsLayout.BUTTON_GAP, y, B, B), l.viewBtn());
 		assertEquals(new Rect(bx + 2 * (B + MapControlsLayout.BUTTON_GAP), y, B, B), l.navBtn());
 		assertEquals(new Rect(bx + 3 * (B + MapControlsLayout.BUTTON_GAP), y, B, B), l.configBtn());
+		assertEquals(new Rect(bx + 4 * (B + MapControlsLayout.BUTTON_GAP), y, B, B), l.drawBtn());
 		assertEquals(new Rect(lx, y + B + GAP, LW, LH), l.legend());
 	}
 
@@ -58,9 +60,10 @@ class MapControlsLayoutTest {
 	@Test
 	void defaultTopRightPutsTheButtonsInTheCornerAndTheLegendBelow() {
 		MapControlsLayout l = layout(MinimapPosition.TOP_RIGHT);
-		assertEquals(new Rect(W - M - B, M, B, B), l.configBtn());
-		assertEquals(new Rect(W - M - 2 * B - MapControlsLayout.BUTTON_GAP, M, B, B), l.navBtn());
-		assertEquals(new Rect(W - M - 3 * B - 2 * MapControlsLayout.BUTTON_GAP, M, B, B), l.viewBtn());
+		assertEquals(new Rect(W - M - B, M, B, B), l.drawBtn());
+		assertEquals(new Rect(W - M - 2 * B - MapControlsLayout.BUTTON_GAP, M, B, B), l.configBtn());
+		assertEquals(new Rect(W - M - 3 * B - 2 * MapControlsLayout.BUTTON_GAP, M, B, B), l.navBtn());
+		assertEquals(new Rect(W - M - 4 * B - 3 * MapControlsLayout.BUTTON_GAP, M, B, B), l.viewBtn());
 		// prima del WP-68 la legenda era in (screenW - MARGIN - w, MARGIN): ora scende di 14 + 2 px
 		assertEquals(new Rect(W - 4 - LW, 4 + 16, LW, LH), l.legend());
 	}
@@ -72,12 +75,14 @@ class MapControlsLayoutTest {
 			assertEquals(l.lock().right() + MapControlsLayout.BUTTON_GAP, l.viewBtn().x(), p.name());
 			assertEquals(l.viewBtn().right() + MapControlsLayout.BUTTON_GAP, l.navBtn().x(), p.name());
 			assertEquals(l.navBtn().right() + MapControlsLayout.BUTTON_GAP, l.configBtn().x(), p.name());
+			assertEquals(l.configBtn().right() + MapControlsLayout.BUTTON_GAP, l.drawBtn().x(), p.name());
+			assertEquals(l.lock().y(), l.drawBtn().y(), p.name());
 			assertEquals(l.lock().y(), l.viewBtn().y(), p.name());
 			assertEquals(l.lock().y(), l.navBtn().y(), p.name());
 			assertEquals(l.lock().y(), l.configBtn().y(), p.name());
 			assertEquals(l.lock().bottom() + GAP, l.legend().y(), p.name());
 			if (p.right()) {
-				assertEquals(W - M, l.configBtn().right(), p.name());
+				assertEquals(W - M, l.drawBtn().right(), p.name());
 				assertEquals(W - M, l.legend().right(), p.name());
 			} else {
 				assertEquals(M, l.lock().x(), p.name());
@@ -107,6 +112,7 @@ class MapControlsLayoutTest {
 			assertEquals(shortLegend.viewBtn(), longLegend.viewBtn(), p.name());
 			assertEquals(shortLegend.navBtn(), longLegend.navBtn(), p.name());
 			assertEquals(shortLegend.configBtn(), longLegend.configBtn(), p.name());
+			assertEquals(shortLegend.drawBtn(), longLegend.drawBtn(), p.name());
 			assertEquals(shortLegend.legend().y(), longLegend.legend().y(), p.name());
 		}
 	}
@@ -160,15 +166,18 @@ class MapControlsLayoutTest {
 			assertEquals(narrow.viewBtn(), wide.viewBtn(), p.name());
 			assertEquals(narrow.navBtn(), wide.navBtn(), p.name());
 			assertEquals(narrow.configBtn(), wide.configBtn(), p.name());
+			assertEquals(narrow.drawBtn(), wide.drawBtn(), p.name());
 		}
 	}
 
 	@Test
-	void rowOfFourButtonsIsSixtyTwoPixelsWide() {
-		assertEquals(62, MapControlsLayout.BUTTONS_WIDTH);
+	void rowOfFiveButtonsIsSeventyEightPixelsWide() {
+		// WP-95: il quinto bottone (Disegna) allarga la riga da 62 a 78 px
+		assertEquals(5, MapControlsLayout.BUTTONS);
+		assertEquals(78, MapControlsLayout.BUTTONS_WIDTH);
 		for (MinimapPosition p : MinimapPosition.values()) {
 			MapControlsLayout l = layout(p);
-			assertEquals(MapControlsLayout.BUTTONS_WIDTH, l.configBtn().right() - l.lock().x(), p.name());
+			assertEquals(MapControlsLayout.BUTTONS_WIDTH, l.drawBtn().right() - l.lock().x(), p.name());
 		}
 	}
 

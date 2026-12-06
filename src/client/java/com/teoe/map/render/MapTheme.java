@@ -95,6 +95,15 @@ public final class MapTheme {
 	 * navigazione ({@code NavLayer}) e delle highway (WP-94).
 	 */
 	public static void line(GuiCanvas g, double x0, double y0, double x1, double y1, int argb) {
+		line(g, x0, y0, x1, y1, 1, argb);
+	}
+
+	/**
+	 * Una linea larga {@code width} pixel della GUI (il quad ruotato di {@link #line(GuiCanvas, double, double, double,
+	 * double, int)} alto {@code width} invece di 1, centrato sulla linea; estremi tagliati dritti), già ritagliata allo
+	 * schermo da chi chiama. Segmenti e rette disegnati sulla mappa (WP-95).
+	 */
+	public static void line(GuiCanvas g, double x0, double y0, double x1, double y1, double width, int argb) {
 		double dx = x1 - x0;
 		double dy = y1 - y0;
 		double len = Math.sqrt(dx * dx + dy * dy);
@@ -102,7 +111,7 @@ public final class MapTheme {
 		pose.pushMatrix();
 		pose.translate((float) x0, (float) y0);
 		pose.rotate((float) Math.atan2(dy, dx));
-		pose.scale((float) len, 1f);
+		pose.scale((float) len, (float) width);
 		pose.translate(0f, -0.5f);
 		g.fill(0, 0, 1, 1, argb);
 		pose.popMatrix();
