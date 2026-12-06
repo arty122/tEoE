@@ -58,8 +58,8 @@ azione stanno nel menu del goal e sul click della rotellina, i pin si mettono co
 - **Cella sotto il cursore** (sempre attiva, solo nella mappa grande): si evidenzia il chunk sotto il cursore;
   nell'overlay il chunk del Nether se sei nel Nether, altrimenti quello dell'Overworld.
 - **Legenda e bottoni** della mappa aperta stanno nella stessa posizione scelta per la minimappa (*Minimappa →
-  Posizione*, nascosta a mappa aperta): sopra il lucchetto, il bottone delle viste, quello della navigazione e quello
-  delle opzioni, sotto la legenda. In alto e al
+  Posizione*, nascosta a mappa aperta): sopra il lucchetto, il bottone delle viste, quello della navigazione, quello
+  delle opzioni e *Disegna*, sotto la legenda. In alto e al
   centro i bottoni stanno fermi e la legenda, che cambia altezza con la vista e con le celle presunte delle trail, cresce
   verso il basso. In basso il blocco sta sopra la barra e la riga di stato delle code e si alza quando la legenda si
   allunga (al centro solo se la legenda non ci sta).
@@ -68,7 +68,7 @@ azione stanno nel menu del goal e sul click della rotellina, i pin si mettono co
 - **Bottone della navigazione** (a destra del bottone delle viste): mette in pausa e riprende la navigazione, come il
   tasto *pausa/riprendi* (`C`), con gli stessi messaggi. Con la navigazione attiva mostra le barre della pausa
   (colorate), in pausa il triangolo del play.
-- **Bottone delle opzioni** (l'ingranaggio, in fondo alla riga): chiude la mappa e apre la schermata delle opzioni;
+- **Bottone delle opzioni** (l'ingranaggio, a destra del bottone della navigazione): chiude la mappa e apre la schermata delle opzioni;
   chiudendola (*Fatto* o *Annulla*) la mappa si riapre com'era.
 - **Lucchetto** (sopra la legenda, a sinistra del bottone delle viste): blocca la camera sul giocatore, che resta
   seguito mentre si muove; un altro click la sblocca. Da bloccata il trascinamento non sposta la mappa e lo zoom resta sul giocatore;
@@ -120,6 +120,24 @@ azione stanno nel menu del goal e sul click della rotellina, i pin si mettono co
   `points` sono i vertici (almeno due, in blocchi della dimensione), `dims` le dimensioni (senza, tutte), `color`
   facoltativo (`#AARRGGBB`; senza, il *Colore* della config). Il file si rilegge entrando in un mondo; se non è valido compare un errore in chat e
   nessuna linea, e il file resta com'è. Nell'overlay le highway solo del Nether stanno ×8.
+- **Modalità disegno** (bottone *Disegna*, la matita in fondo alla riga dei bottoni): legenda e bottoni lasciano il
+  posto a una colonna in basso a sinistra con *Segmento*, *Retta* (infinita, passa per i due punti), *Rettangolo*,
+  *Cerchio* e, in fondo, *Esci*. Si sceglie una forma (un altro click sulla stessa la toglie) e la si disegna con due
+  click sulle celle: il primo click mette il primo punto, poi la forma segue il cursore e il secondo click la salva;
+  la forma resta scelta per disegnarne un'altra. Le forme stanno sulle celle dei chunk: il rettangolo va da una cella
+  all'altra, il cerchio ha il centro nella prima cella e il raggio fino alla seconda. Finché non si sta disegnando, il
+  trascinamento sposta la mappa (anche col lucchetto); durante il disegno no, e la mappa scorre portando il cursore
+  vicino a un bordo; la rotellina zooma sempre. In modalità disegno si disegna soltanto: niente selezioni d'area,
+  poligoni, menu, goal o pin. Il **tasto destro su una forma** apre *Modifica…* (colore e spessore di segmenti e
+  rette, riempimento di rettangoli e cerchi, con la trasparenza) ed *Elimina*. Click destro o ESC annullano la forma
+  a metà; ESC poi esce dalla modalità, che si spegne anche chiudendo la mappa. Una forma va nella dimensione della
+  vista; nell'overlay si disegna sempre sui chunk dell'Overworld e la forma va nella dimensione in cui sei: dal Nether
+  è una forma del Nether con celle di 2 × 2 blocchi (il chunk dell'Overworld portato nel Nether), che nella vista
+  Nether si vede a quella precisione e nell'overlay torna esattamente sui chunk dell'Overworld; dall'End non si può.
+  Le forme si salvano per mondo (`teoe_map/<mondo>/drawings.json`) e si vedono in tutte le viste giuste, nell'overlay
+  (quelle del Nether ×8) e nella minimappa. Gruppo *Disegni* della categoria Mappa (chiuso di default): *Mostra i
+  disegni* (spento le nasconde e il tasto destro non le prende), *Colore delle linee nuove*, *Spessore delle linee
+  nuove* (in pixel, uguale a ogni zoom) e *Riempimento delle forme nuove*; le forme già fatte tengono il loro stile.
 - **Colori**: ARGB (l'alpha è la trasparenza) per dimensione e stato; le dimensioni custom usano i colori
   dell'Overworld.
 - **Nascondi coordinate** (spenta di default): per giocare o registrare senza mostrare dove sei. Tutti i testi della

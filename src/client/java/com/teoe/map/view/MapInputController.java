@@ -2,6 +2,8 @@ package com.teoe.map.view;
 
 import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.ChunkShape;
+import com.teoe.map.draw.Drawing;
+import com.teoe.map.draw.DrawingKind;
 
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
@@ -54,6 +56,16 @@ import java.util.function.Supplier;
  * ({@link #cancelPolygon}), {@code Shift} + trascinamento e {@link #reset()} lo annullano. Il click della rotellina,
  * anche con {@code Ctrl}, va al suo gestore con i modificatori come prima.
  * <p>
+ * <b>Modalità disegno (WP-95, {@link DrawMode}):</b> il bottone <i>Disegna</i> la accende; legenda e bottoni non
+ * ricevono click e al loro posto c'è la colonna degli strumenti ({@link MapDrawToolbar}: un click sceglie o toglie lo
+ * strumento, <i>Esci</i> spegne la modalità). Senza forma in costruzione il trascinamento sinistro è il pan (anche col
+ * lucchetto: la camera è libera finché la modalità è accesa); con uno strumento scelto un click (entro
+ * {@link #CLICK_SLOP_PX} per asse, come il poligono) mette il primo punto sulla cella sotto il cursore alla pressione.
+ * Durante la costruzione il trascinamento non fa nulla, la mappa scorre al bordo ({@link EdgePan}) e il secondo click
+ * finisce la forma, che va al gestore di {@link #setDrawHandler}. Il click destro annulla la forma in costruzione,
+ * altrimenti va al gestore di {@link #setDrawRightClickHandler} (le forme); niente selezioni, poligoni, menu del punto
+ * né click della rotellina. {@link #reset()} annulla la costruzione ma lascia la modalità accesa.
+ * <p>
  * Solo render thread (in Minecraft è anche il main thread).
  */
 public final class MapInputController {
@@ -94,6 +106,17 @@ public final class MapInputController {
 	public record PolygonDraft(int[] xs, int[] zs, int cursorX, int cursorZ, boolean closable) {
 	}
 
+	/** Chi riceve le forme finite della modalità disegno (WP-95). */
+	public interface DrawHandler {
+		/** Una forma finita al secondo click, da salvare. */
+		default void onDrawn(DrawMode.Shape shape) {
+		}
+
+		/** Un primo click nell'overlay col giocatore fuori da Overworld e Nether: nessuna forma. */
+		default void onNoDimension() {
+		}
+	}
+
 	private final Supplier<Camera> camera;
 	private final Supplier<@Nullable MapPopup> popup;
 	private final BooleanSupplier cameraLocked;
@@ -105,6 +128,7 @@ public final class MapInputController {
 	private final PanInertia inertia = new PanInertia();
 	private final EdgePan edgePan = new EdgePan();
 	private final PolygonSelection polygon = new PolygonSelection();
+	private final DrawMode draw = new DrawMode();
 	private RightClickHandler rightClickHandler = (x, y) -> {
 	};
 	private AreaSelectionHandler areaSelectionHandler = rect -> {
@@ -112,6 +136,11 @@ public final class MapInputController {
 	private MiddleClickHandler middleClickHandler = (x, y, modifiers) -> {
 	};
 	private Runnable configButtonHandler = () -> {
+	};
+	private Supplier<DrawMode.@Nullable Target> drawTarget = () -> null;
+	private DrawHandler drawHandler = new DrawHandler() {
+	};
+	private RightClickHandler drawRightClickHandler = (x, y) -> {
 	};
 
 	private boolean panning;
@@ -133,6 +162,14 @@ public final class MapInputController {
 	/** L'angolo di chunk sotto il cursore alla pressione: il vertice del click. */
 	private int ctrlVertexX;
 	private int ctrlVertexZ;
+	/** Un click sinistro premuto in modalità disegno (WP-95): al rilascio, se non è un trascinamento, un punto. */
+	private boolean drawPress;
+	private boolean drawMoved;
+	private double drawPressX;
+	private double drawPressY;
+	/** La cella della vista sotto il cursore alla pressione. */
+	private long drawCellX;
+	private long drawCellZ;
 
 	/**
 	 * @param camera           la camera della vista attuale
@@ -180,6 +217,24 @@ public final class MapInputController {
 		configButtonHandler = Objects.requireNonNull(handler);
 	}
 
+	/**
+	 * Dove va una forma della modalità disegno (WP-95), chiesto al primo click: la dimensione e la grandezza della
+	 * cella; {@code null} = nessuna dimensione. Di default nessuna.
+	 */
+	public void setDrawTarget(Supplier<DrawMode.@Nullable Target> target) {
+		drawTarget = Objects.requireNonNull(target);
+	}
+
+	/** Le forme finite della modalità disegno (WP-95); di default non fa nulla. */
+	public void setDrawHandler(DrawHandler handler) {
+		drawHandler = Objects.requireNonNull(handler);
+	}
+
+	/** Il click destro in modalità disegno fuori dalla costruzione (WP-95: le forme); di default non fa nulla. */
+	public void setDrawRightClickHandler(RightClickHandler handler) {
+		drawRightClickHandler = Objects.requireNonNull(handler);
+	}
+
 	/** Click destro: chiama il gestore del WP08. */
 	public void onRightClick(double screenX, double screenY) {
 		rightClickHandler.onRightClick(screenX, screenY);
@@ -205,7 +260,15 @@ public final class MapInputController {
 		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
 			if (press) {
 				MapControlsLayout c = controls.get();
-				if (c != null && c.lock().contains(x, y)) {
+				DrawingKind tool = c != null && draw.active() ? c.toolbar().toolAt(x, y) : null;
+				if (tool != null) {
+					draw.selectTool(tool); // WP-95: annulla la forma in costruzione
+					edgePan.stop();
+				} else if (draw.active() && c != null && c.toolbar().exit().contains(x, y)) {
+					exitDrawMode();
+				} else if (draw.active()) {
+					drawPress(x, y); // WP-95: niente bottoni, selezioni né poligoni, anche con Shift o Ctrl
+				} else if (c != null && c.lock().contains(x, y)) {
 					toggleCameraLock.run();
 				} else if (c != null && c.viewBtn().contains(x, y)) {
 					cycleView.run();
@@ -213,6 +276,8 @@ public final class MapInputController {
 					toggleNavigation.run();
 				} else if (c != null && c.configBtn().contains(x, y)) {
 					configButtonHandler.run();
+				} else if (c != null && c.drawBtn().contains(x, y)) {
+					enterDrawMode();
 				} else if ((modifiers & GLFW.GLFW_MOD_SHIFT) != 0) {
 					cancelPolygon(); // WP-84: lo Shift + trascinamento sostituisce il poligono in costruzione
 					selecting = true;
@@ -263,17 +328,29 @@ public final class MapInputController {
 						polygonClick(ctrlVertexX, ctrlVertexZ, ctrlPressX, ctrlPressY);
 					}
 				}
+				if (drawPress) {
+					drawPress = false;
+					if (!drawMoved) {
+						inertia.cancel(); // un click, non un trascinamento: niente scivolata
+						drawClick(drawCellX, drawCellZ);
+					}
+				}
 			}
 		} else if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && press) {
-			if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0 && polygon.active()) {
+			if (draw.active()) {
+				if (!cancelDrawing()) {
+					drawRightClickHandler.onRightClick(x, y); // WP-95: il tasto destro serve solo per le forme
+				}
+			} else if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0 && polygon.active()) {
 				if (!polygon.removeLast()) {
 					edgePan.stop(); // WP-84: tolto l'ultimo vertice rimasto, poligono annullato
 				}
 			} else {
 				onRightClick(x, y);
 			}
-		} else if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE && press && !selecting) {
-			middleClickHandler.onMiddleClick(x, y, modifiers); // WP-31; ignorato durante una selezione d'area
+		} else if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE && press && !selecting && !draw.active()) {
+			// WP-31; ignorato durante una selezione d'area e in modalità disegno (WP-95)
+			middleClickHandler.onMiddleClick(x, y, modifiers);
 		}
 	}
 
@@ -296,6 +373,9 @@ public final class MapInputController {
 	 * selezione, lo scorrimento al bordo (WP-78).
 	 */
 	void onFrame(double x, double y) {
+		if (drawPress && (Math.abs(x - drawPressX) > CLICK_SLOP_PX || Math.abs(y - drawPressY) > CLICK_SLOP_PX)) {
+			drawMoved = true; // WP-95: un trascinamento, non un click
+		}
 		if (selecting) {
 			edgeStep(x, y);
 		} else if (panning) {
@@ -304,8 +384,8 @@ public final class MapInputController {
 			}
 			inertia.drag(x - lastX, y - lastY, clock.getAsLong());
 		} else {
-			if (polygon.active()) {
-				edgeStep(x, y); // WP-84: scorrimento al bordo mentre si costruisce il poligono
+			if (polygon.active() || draw.building()) {
+				edgeStep(x, y); // WP-84, WP-95: scorrimento al bordo mentre si costruisce un poligono o una forma
 			}
 			if (inertia.gliding()) {
 				if (followsPlayer()) {
@@ -358,6 +438,105 @@ public final class MapInputController {
 		}
 	}
 
+	/**
+	 * Il tasto sinistro premuto in modalità disegno (WP-95) fuori dalla colonna: senza forma in costruzione inizia il
+	 * pan; in ogni caso ricorda la cella sotto il cursore per il click.
+	 */
+	private void drawPress(double x, double y) {
+		Camera cam = camera.get();
+		drawPress = true;
+		drawMoved = false;
+		drawPressX = x;
+		drawPressY = y;
+		drawCellX = DrawMode.cellIndex(cam.screenToChunkX(x));
+		drawCellZ = DrawMode.cellIndex(cam.screenToChunkZ(y));
+		if (!draw.building()) {
+			panning = true;
+			inertia.startDrag(clock.getAsLong());
+		}
+	}
+
+	/** Un click della modalità disegno sulla cella {@code (cx, cz)} della vista (WP-95). */
+	private void drawClick(long cx, long cz) {
+		switch (draw.click(cx, cz, drawTarget)) {
+			case FIRST -> edgePan.start(clock.getAsLong());
+			case DONE -> {
+				edgePan.stop();
+				drawHandler.onDrawn(draw.lastShape());
+			}
+			case NO_DIMENSION -> drawHandler.onNoDimension();
+			case IGNORED -> {
+			}
+		}
+	}
+
+	/** Accende la modalità disegno (WP-95): annulla un poligono in costruzione. */
+	void enterDrawMode() {
+		cancelPolygon();
+		selecting = false;
+		edgePan.stop();
+		draw.enter();
+	}
+
+	/**
+	 * Spegne la modalità disegno (WP-95), con lo strumento e la forma in costruzione.
+	 *
+	 * @return {@code true} se era accesa
+	 */
+	boolean exitDrawMode() {
+		drawPress = false;
+		if (!draw.exit()) {
+			return false;
+		}
+		edgePan.stop();
+		return true;
+	}
+
+	/**
+	 * Annulla la forma in costruzione (WP-95; {@code ESC} dopo il popup, prima di uscire dalla modalità).
+	 *
+	 * @return {@code true} se c'era una forma da annullare
+	 */
+	boolean cancelDrawing() {
+		if (!draw.cancel()) {
+			return false;
+		}
+		drawPress = false;
+		edgePan.stop();
+		return true;
+	}
+
+	/** {@code true} con la modalità disegno accesa (WP-95). */
+	public boolean isDrawMode() {
+		return draw.active();
+	}
+
+	/** Lo strumento scelto della modalità disegno (WP-95); {@code null} se nessuno o con la modalità spenta. */
+	public @Nullable DrawingKind drawTool() {
+		return draw.tool();
+	}
+
+	/** {@code true} mentre si costruisce una forma (WP-95, dopo il primo punto). */
+	public boolean isBuildingDrawing() {
+		return draw.building();
+	}
+
+	/**
+	 * L'anteprima della forma in costruzione (WP-95): dal primo punto alla cella sotto il cursore; {@code null} se non
+	 * se ne costruisce una. Un segmento o una retta con A = B non ha geometria (non si disegna nulla).
+	 */
+	public DrawMode.@Nullable Shape drawPreview() {
+		DrawMode.Target t = draw.target();
+		DrawingKind tool = draw.tool();
+		if (t == null || tool == null) {
+			return null;
+		}
+		Camera cam = camera.get();
+		long bx = Math.clamp(DrawMode.cellIndex(cam.screenToChunkX(mouseX)), -Drawing.MAX_INDEX, Drawing.MAX_INDEX);
+		long bz = Math.clamp(DrawMode.cellIndex(cam.screenToChunkZ(mouseY)), -Drawing.MAX_INDEX, Drawing.MAX_INDEX);
+		return new DrawMode.Shape(tool, t.dim(), t.cell(), draw.firstX(), draw.firstZ(), (int) bx, (int) bz);
+	}
+
 	/** L'angolo di chunk più vicino alla coordinata {@code c} (in chunk) dello spazio della vista. */
 	private static int corner(double c) {
 		return (int) Math.max(Integer.MIN_VALUE + 1, Math.min(Integer.MAX_VALUE - 1, Math.round(c)));
@@ -405,8 +584,8 @@ public final class MapInputController {
 	}
 
 	/**
-	 * Annulla trascinamenti, selezioni, poligoni in costruzione e scivolate in corso (alla chiusura della mappa o al
-	 * cambio di vista).
+	 * Annulla trascinamenti, selezioni, poligoni e forme in costruzione e scivolate in corso (alla chiusura della mappa
+	 * o al cambio di vista). La modalità disegno resta accesa (WP-95: la spegne {@link #exitDrawMode()}).
 	 */
 	void reset() {
 		panning = false;
@@ -415,6 +594,8 @@ public final class MapInputController {
 		edgePan.stop();
 		polygon.cancel();
 		ctrlPress = false;
+		draw.cancel();
+		drawPress = false;
 	}
 
 	/** {@code true} durante un trascinamento (pan o selezione): ferma lo spostamento animato della camera (WP-70). */
@@ -428,11 +609,11 @@ public final class MapInputController {
 	}
 
 	/**
-	 * {@code true} durante una selezione (WP-78) o la costruzione di un poligono (WP-84): la camera è libera anche col
-	 * lucchetto, che riprende alla fine.
+	 * {@code true} durante una selezione (WP-78), la costruzione di un poligono (WP-84) o con la modalità disegno accesa
+	 * (WP-95): la camera è libera anche col lucchetto, che riprende alla fine.
 	 */
 	boolean freesCamera() {
-		return selecting || polygon.active();
+		return selecting || polygon.active() || draw.active();
 	}
 
 	/**

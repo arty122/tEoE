@@ -6,6 +6,7 @@ import com.google.gson.JsonParseException;
 import com.teoe.map.TeoeMapClient;
 import com.teoe.map.core.CellState;
 import com.teoe.map.core.DimKey;
+import com.teoe.map.draw.Drawing;
 import com.teoe.map.elytra.ElytraSettings;
 import com.teoe.map.elytra.FlightMode;
 import com.teoe.map.elytra.FlightSettings;
@@ -65,6 +66,14 @@ public final class TeoeMapConfig {
 	public static final float DEFAULT_BACKGROUND_OPACITY = 0xD0 / 255f;
 	/** WP-94: bianco semitrasparente, si vede sopra tutti i colori degli stati e sullo sfondo scuro. */
 	public static final int DEFAULT_HIGHWAY_COLOR = 0xA0FFFFFF;
+	/** WP-95: giallo ambra opaco, il colore delle linee nuove (segmenti e rette). */
+	public static final int DEFAULT_DRAWING_LINE_COLOR = 0xFFFFD54F;
+	/** WP-95: lo stesso giallo semitrasparente, il riempimento delle forme nuove (rettangoli e cerchi). */
+	public static final int DEFAULT_DRAWING_FILL_COLOR = 0x50FFD54F;
+	/** WP-95: spessore delle linee nuove in pixel della GUI, {@value #MIN_DRAWING_LINE_WIDTH}..{@value #MAX_DRAWING_LINE_WIDTH}. */
+	public static final int DEFAULT_DRAWING_LINE_WIDTH = Drawing.DEFAULT_WIDTH;
+	public static final int MIN_DRAWING_LINE_WIDTH = Drawing.MIN_WIDTH;
+	public static final int MAX_DRAWING_LINE_WIDTH = Drawing.MAX_WIDTH;
 	/** Colore dello sfondo senza alpha. */
 	public static final int BACKGROUND_RGB = 0x101014;
 	public static final float MIN_OVERLAY_INSET = 0.1f;
@@ -166,6 +175,17 @@ public final class TeoeMapConfig {
 	 * nel file; non valido → default. Letto a ogni uso ({@link #highwayArgb()}).
 	 */
 	public String highwayColor = formatColor(DEFAULT_HIGHWAY_COLOR);
+	/**
+	 * <i>Mostra i disegni</i> (WP-95): spento, le forme della modalità disegno non si disegnano (mappa e minimappa) e
+	 * il tasto destro non le colpisce. Letto a ogni uso.
+	 */
+	public boolean showDrawings = true;
+	/** WP-95: colore delle linee nuove (segmenti e rette), {@code "#AARRGGBB"}; non valido → default. */
+	public String drawingLineColor = formatColor(DEFAULT_DRAWING_LINE_COLOR);
+	/** WP-95: spessore delle linee nuove in pixel della GUI, {@value #MIN_DRAWING_LINE_WIDTH}..{@value #MAX_DRAWING_LINE_WIDTH}. */
+	public int drawingLineWidth = DEFAULT_DRAWING_LINE_WIDTH;
+	/** WP-95: riempimento delle forme nuove (rettangoli e cerchi), {@code "#AARRGGBB"}; non valido → default. */
+	public String drawingFillColor = formatColor(DEFAULT_DRAWING_FILL_COLOR);
 	/**
 	 * <i>Nascondi coordinate</i> (WP-50): i testi della mappa mostrano {@code ???} al posto delle coordinate di blocchi
 	 * e chunk. Letto a ogni uso.
@@ -518,6 +538,9 @@ public final class TeoeMapConfig {
 		overlayInset = clamp(overlayInset, MIN_OVERLAY_INSET, 1, DEFAULT_OVERLAY_INSET);
 		backgroundOpacity = clamp(backgroundOpacity, 0, 1, DEFAULT_BACKGROUND_OPACITY);
 		highwayColor = formatColor(highwayArgb());
+		drawingLineColor = formatColor(drawingLineArgb());
+		drawingFillColor = formatColor(drawingFillArgb());
+		drawingLineWidth = Math.clamp(drawingLineWidth, MIN_DRAWING_LINE_WIDTH, MAX_DRAWING_LINE_WIDTH);
 		if (minimapPosition == null) {
 			minimapPosition = DEFAULT_MINIMAP_POSITION;
 		}
@@ -637,6 +660,18 @@ public final class TeoeMapConfig {
 	public int highwayArgb() {
 		Integer argb = parseColor(highwayColor);
 		return argb == null ? DEFAULT_HIGHWAY_COLOR : argb;
+	}
+
+	/** Il colore delle linee nuove (WP-95) in ARGB; il default se {@code drawingLineColor} non è valido. */
+	public int drawingLineArgb() {
+		Integer argb = parseColor(drawingLineColor);
+		return argb == null ? DEFAULT_DRAWING_LINE_COLOR : argb;
+	}
+
+	/** Il riempimento delle forme nuove (WP-95) in ARGB; il default se {@code drawingFillColor} non è valido. */
+	public int drawingFillArgb() {
+		Integer argb = parseColor(drawingFillColor);
+		return argb == null ? DEFAULT_DRAWING_FILL_COLOR : argb;
 	}
 
 	/** ARGB → {@code "#AARRGGBB"}. */

@@ -18,6 +18,7 @@ import com.teoe.map.storage.DimensionStore;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
@@ -54,6 +55,11 @@ import java.util.Map;
  * <p>
  * <b>Vista all'apertura:</b> si riprende l'ultima vista usata se mostra la dimensione del giocatore (es. l'overlay
  * mentre si passa da Overworld a Nether), altrimenti la vista della dimensione del giocatore.
+ * <p>
+ * <b>Modalità disegno (WP-95):</b> lo stato è nell'input ({@link MapInputController#isDrawMode()}), in RAM. Si spegne
+ * alla chiusura della mappa (tasto, {@code ESC}, una {@code Screen}), a ogni apertura e alla disconnessione; resta
+ * solo dopo la finestra di modifica di una forma, aperta con {@link #openKeepingDrawMode} e chiusa con
+ * {@link #resume()}. Dove va una forma lo decide {@link #drawTarget()}.
  */
 public final class MapController {
 	private static final MapController INSTANCE = new MapController();
@@ -85,9 +91,12 @@ public final class MapController {
 	private boolean lockSuspended;
 	private boolean autoOpened;
 	private long benchSwitchAt;
+	/** WP-95: la mappa si chiude per la finestra di modifica di una forma, la modalità disegno resta fino al resume. */
+	private boolean holdDrawMode;
 
 	private MapController() {
 		input.setConfigButtonHandler(this::openConfig); // WP-76
+		input.setDrawTarget(this::drawTarget); // WP-95
 	}
 
 	public static MapController get() {
@@ -130,6 +139,8 @@ public final class MapController {
 			return open;
 		}
 		setView(viewOnOpen(dim));
+		holdDrawMode = false;
+		input.exitDrawMode(); // WP-95: riaprendo la mappa la modalità disegno è spenta
 		open = true;
 		mc.mouseHandler.releaseMouse();
 		return true;
@@ -172,9 +183,31 @@ public final class MapController {
 		} else {
 			setView(v);
 		}
+		holdDrawMode = false; // WP-95: la modalità disegno tenuta per la finestra di modifica resta
 		open = true;
 		mc.mouseHandler.releaseMouse();
 		return true;
+	}
+
+	/**
+	 * Apre {@code screen} (WP-95: la finestra di modifica di una forma), che chiude la mappa tenendo accesa la modalità
+	 * disegno: alla chiusura la schermata riapre la mappa con {@link #resume()}.
+	 */
+	public void openKeepingDrawMode(Screen screen) {
+		holdDrawMode = open && input.isDrawMode();
+		Client.setScreen(screen);
+	}
+
+	/**
+	 * Dove va una forma disegnata adesso (WP-95, {@link DrawMode#target}): la vista attuale e la dimensione del
+	 * giocatore; {@code null} senza vista o nell'overlay col giocatore fuori da Overworld e Nether.
+	 */
+	DrawMode.@Nullable Target drawTarget() {
+		DimKey dim = MapSession.current().map(MapSession::activeDim).orElse(null);
+		if (currentView == null) {
+			return null;
+		}
+		return DrawMode.target(currentView.spaceDim(), HoverHighlight.isOverlay(currentView), dim);
 	}
 
 	/**
@@ -196,6 +229,9 @@ public final class MapController {
 		}
 		open = false;
 		input.reset();
+		if (!holdDrawMode) {
+			input.exitDrawMode(); // WP-95
+		}
 		glide.cancel();
 		lockSuspended = false;
 		closePopup();
@@ -457,6 +493,8 @@ public final class MapController {
 
 	private void onDisconnect() {
 		close(false);
+		holdDrawMode = false;
+		input.exitDrawMode(); // WP-95
 		glide.cancel();
 		benchSwitchAt = 0;
 		cameras.clear();

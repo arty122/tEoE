@@ -48,6 +48,25 @@ class HoverHighlightTest {
 	}
 
 	@Test
+	void drawModeHighlightsTheOverworldChunkInTheOverlayEvenFromTheNether() {
+		// WP-95: in modalità disegno si disegna sui chunk OW, quindi la cella evidenziata è il chunk OW
+		Camera cam = camera(2);
+		MapView overlay = views.overlay();
+		for (DimKey player : new DimKey[] {DimKey.NETHER, DimKey.OVERWORLD, DimKey.END}) {
+			HoverHighlight.Cell c = HoverHighlight.compute(false, false, true, cam, overlay, player, 100 + 2 * 13 + 1,
+					50 + 2 * 2 + 1);
+			assertNotNull(c, player.id());
+			assertEquals(new ChunkRect(13, 2, 13, 2), c.chunks(), player.id());
+		}
+		// fuori dalla modalità resta il chunk del Nether
+		assertEquals(new ChunkRect(8, 0, 15, 7), HoverHighlight.compute(false, false, false, cam, overlay,
+				DimKey.NETHER, 100 + 2 * 13 + 1, 50 + 2 * 2 + 1).chunks());
+		// nella vista di una dimensione la modalità non cambia nulla
+		assertEquals(new ChunkRect(13, 2, 13, 2), HoverHighlight.compute(false, false, true, cam,
+				views.viewFor(DimKey.NETHER), DimKey.NETHER, 100 + 2 * 13 + 1, 50 + 2 * 2 + 1).chunks());
+	}
+
+	@Test
 	void overlayFromTheNetherHighlightsTheNetherChunk() {
 		Camera cam = camera(2);
 		MapView overlay = views.overlay();

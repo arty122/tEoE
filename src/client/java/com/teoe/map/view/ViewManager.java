@@ -4,6 +4,7 @@ import com.teoe.map.TeoeMapClient;
 import com.teoe.map.checkpoint.CheckpointLayer;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.DimTransform;
+import com.teoe.map.draw.DrawingLayer;
 import com.teoe.map.highway.HighwayLayer;
 import com.teoe.map.nav.NavLayer;
 import com.teoe.map.nav.TrailFillLayer;
@@ -46,10 +47,10 @@ public final class ViewManager {
 	private float overlayInset = DEFAULT_OVERLAY_INSET;
 
 	/**
-	 * La vista della dimensione {@code dim}: griglia, chunk di {@code dim}, pin di {@code dim} (WP-79), checkpoint di
-	 * {@code dim}, goal della navigazione di {@code dim} (WP-16), giocatore; nel Nether anche le celle presunte delle
-	 * trail (WP-27), sotto i pin. Il percorso
-	 * elytra non si disegna sulla mappa (WP-51), solo nel mondo.
+	 * La vista della dimensione {@code dim}: griglia, chunk di {@code dim}, highway (WP-94), disegni (WP-95), pin di
+	 * {@code dim} (WP-79), checkpoint di {@code dim}, goal della navigazione di {@code dim} (WP-16), giocatore; nel
+	 * Nether anche le celle presunte delle trail (WP-27), sotto le highway. Il percorso elytra non si disegna sulla
+	 * mappa (WP-51), solo nel mondo.
 	 */
 	public MapView viewFor(DimKey dim) {
 		return dimensionViews.computeIfAbsent(dim, d -> {
@@ -59,6 +60,7 @@ public final class ViewManager {
 				layers.add(new TrailFillLayer(ChunkLayerStyle.DEFAULT.alpha(), 1));
 			}
 			layers.add(new HighwayLayer()); // WP-94
+			layers.add(new DrawingLayer()); // WP-95
 			layers.add(new PinLayer(Set.of(d)));
 			layers.add(new CheckpointLayer(Set.of(d)));
 			layers.addAll(List.of(new NavLayer(Set.of(d)), new PlayerLayer()));
@@ -78,6 +80,7 @@ public final class ViewManager {
 					new TrailFillLayer(overlayNetherAlpha, DimTransform.SCALE),
 					new ChunkLayer(DimKey.OVERWORLD, new ChunkLayerStyle(1f, overlayInset, 1)),
 					new HighwayLayer(), // WP-94
+					new DrawingLayer(), // WP-95
 					new PinLayer(Set.of(DimKey.OVERWORLD, DimKey.NETHER)),
 					new CheckpointLayer(Set.of(DimKey.OVERWORLD, DimKey.NETHER)),
 					new NavLayer(Set.of(DimKey.OVERWORLD, DimKey.NETHER)),
