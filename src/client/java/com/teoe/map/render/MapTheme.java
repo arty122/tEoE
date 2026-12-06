@@ -2,6 +2,8 @@ package com.teoe.map.render;
 
 import com.teoe.map.compat.GuiCanvas;
 
+import org.joml.Matrix3x2fStack;
+
 /**
  * Il tema grafico della mappa (WP-70): tavolozza e primitive di disegno condivise da barra, legenda, bottoni, menu,
  * tooltip, selezione e minimappa, al posto dei colori che ogni elemento aveva per conto suo.
@@ -85,5 +87,24 @@ public final class MapTheme {
 	public static void tooltip(GuiCanvas g, int x, int y, int w, int h) {
 		panel(g, x, y, x + w, y + h, TOOLTIP, BORDER);
 		g.fill(x + 1, y + 1, x + w - 1, y + 2, alpha(ACCENT, 0x90));
+	}
+
+	/**
+	 * Una linea di 1 px (un quad ruotato) da {@code (x0, y0)} a {@code (x1, y1)} in pixel della GUI, già ritagliata
+	 * allo schermo da chi chiama (coordinate float: lontano dallo schermo perdono precisione). Linea delle code di
+	 * navigazione ({@code NavLayer}) e delle highway (WP-94).
+	 */
+	public static void line(GuiCanvas g, double x0, double y0, double x1, double y1, int argb) {
+		double dx = x1 - x0;
+		double dy = y1 - y0;
+		double len = Math.sqrt(dx * dx + dy * dy);
+		Matrix3x2fStack pose = g.pose();
+		pose.pushMatrix();
+		pose.translate((float) x0, (float) y0);
+		pose.rotate((float) Math.atan2(dy, dx));
+		pose.scale((float) len, 1f);
+		pose.translate(0f, -0.5f);
+		g.fill(0, 0, 1, 1, argb);
+		pose.popMatrix();
 	}
 }

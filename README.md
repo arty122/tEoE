@@ -111,6 +111,15 @@ azione stanno nel menu del goal e sul click della rotellina, i pin si mettono co
   hanno il bordo o il puntino viola. Hanno una grandezza fissa in pixel dell'immagine (rombo di 7 px, pin di 12 px):
   in uno screenshot ridotto di un'area enorme sono piccoli rispetto all'area. I goal di navigazione non compaiono
   mai; *Mostra i pin* non conta.
+- **Highway** (gruppo *Highway* della categoria Mappa, chiuso di default: *Mostra le highway*, acceso di default, e
+  *Colore*, `#AARRGGBB` con la trasparenza, bianco semitrasparente di default): linee sottili sulla mappa e nella minimappa,
+  sopra i chunk e sotto pin, checkpoint e goal. Si leggono da `config/teoe_map_highways.json`, che al primo avvio
+  contiene i due assi e le due diagonali da bordo a bordo del mondo, in tutte le dimensioni. Per aggiungere una
+  highway secondaria si aggiunge una riga, per esempio
+  `{"name": "Anello 1k", "dims": ["the_nether"], "points": [[-1000,-1000],[1000,-1000],[1000,1000],[-1000,1000],[-1000,-1000]], "color": "#C0FF8000"}`:
+  `points` sono i vertici (almeno due, in blocchi della dimensione), `dims` le dimensioni (senza, tutte), `color`
+  facoltativo (`#AARRGGBB`; senza, il *Colore* della config). Il file si rilegge entrando in un mondo; se non è valido compare un errore in chat e
+  nessuna linea, e il file resta com'è. Nell'overlay le highway solo del Nether stanno ×8.
 - **Colori**: ARGB (l'alpha è la trasparenza) per dimensione e stato; le dimensioni custom usano i colori
   dell'Overworld.
 - **Nascondi coordinate** (spenta di default): per giocare o registrare senza mostrare dove sei. Tutti i testi della

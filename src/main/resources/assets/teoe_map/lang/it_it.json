@@ -32,6 +32,12 @@
 	"teoe_map.config.map.background": "Opacità dello sfondo",
 	"teoe_map.config.map.background.tooltip": "Opacità del pannello scuro sotto la mappa (0% = si vede il gioco).",
 	"teoe_map.config.map.grid": "Griglia",
+	"teoe_map.config.map.highways": "Highway",
+	"teoe_map.config.map.highways.tooltip": "Linee delle highway da config/teoe_map_highways.json: interruttore e colore.",
+	"teoe_map.config.map.highway_color": "Colore",
+	"teoe_map.config.map.highway_color.tooltip": "Colore e trasparenza (#AARRGGBB) delle highway senza un colore nel file.",
+	"teoe_map.config.map.show_highways": "Mostra le highway",
+	"teoe_map.config.map.show_highways.tooltip": "Disegna le highway sulla mappa e nella minimappa.",
 	"teoe_map.config.map.hide_coords": "Nascondi coordinate",
 	"teoe_map.config.map.hide_coords.tooltip": "I testi della mappa mostrano \"???\" al posto delle coordinate.",
 	"teoe_map.config.map.show_pins": "Mostra i pin",
@@ -335,5 +341,7 @@
 	"teoe_map.debug.api.resume": "API: resume() → %s",
 	"teoe_map.debug.api.events.on": "API: conteggio degli eventi attivo, nel log ogni %s s",
 	"teoe_map.debug.api.events.off": "API: conteggio degli eventi spento",
-	"teoe_map.debug.api.query": "API: %s×%s chunk in %s: %s; stateAt qui: %s"
+	"teoe_map.debug.api.query": "API: %s×%s chunk in %s: %s; stateAt qui: %s",
+	"teoe_map.highways.unreadable": "Highway: %s non è valido, nessuna linea (dettagli nel log)",
+	"teoe_map.highways.discarded": "Highway: %s voci non valide scartate da %s (dettagli nel log)"
 }

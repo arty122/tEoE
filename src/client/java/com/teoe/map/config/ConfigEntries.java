@@ -562,11 +562,19 @@ public final class ConfigEntries {
 		}
 	}
 
-	/** Il colore ARGB di uno stato in una dimensione; nel campo {@code #AARRGGBB} (anche {@code #RRGGBB}, opaco). */
+	/**
+	 * Un colore ARGB: di uno stato in una dimensione o, dal WP-94, di un campo a sé (le highway); nel campo
+	 * {@code #AARRGGBB} (anche {@code #RRGGBB}, opaco).
+	 */
 	public static final class ColorEntry extends Entry<Integer> implements TextEntry {
 		ColorEntry(String id, DimKey dim, CellState state) {
 			super(id, "colors", Kind.COLOR, stateName(state), null, c -> c.color(dim, state),
 					(c, argb) -> c.setColor(dim, state, argb), TeoeMapConfig.defaultColor(state));
+		}
+
+		ColorEntry(String id, String field, Label name, @Nullable Label tooltip, Function<TeoeMapConfig, Integer> get,
+				BiConsumer<TeoeMapConfig, Integer> set, int def) {
+			super(id, field, Kind.COLOR, name, tooltip, get, set, def);
 		}
 
 		@Override
@@ -822,6 +830,13 @@ public final class ConfigEntries {
 				percent("map.background", "backgroundOpacity", c -> c.backgroundOpacity,
 						(c, v) -> c.backgroundOpacity = v, d.backgroundOpacity, 0),
 				toggle("map.grid", "showGrid", false, c -> c.showGrid, (c, v) -> c.showGrid = v, d.showGrid),
+				// WP-94: gruppo chiudibile delle highway, chiuso di default.
+				new Group("map.highways", key("map.highways"), tip("map.highways"), false, List.of(
+						toggle("map.show_highways", "showHighways", true, c -> c.showHighways,
+								(c, v) -> c.showHighways = v, d.showHighways),
+						new ColorEntry("map.highway_color", "highwayColor", key("map.highway_color"),
+								tip("map.highway_color"), TeoeMapConfig::highwayArgb,
+								(c, argb) -> c.highwayColor = TeoeMapConfig.formatColor(argb), d.highwayArgb()))),
 				toggle("map.hide_coords", "hideCoords", true, c -> c.hideCoords, (c, v) -> c.hideCoords = v,
 						d.hideCoords),
 				toggle("map.show_pins", "showPins", true, c -> c.showPins, (c, v) -> c.showPins = v, d.showPins),

@@ -456,6 +456,68 @@ class TeoeMapConfigTest {
 	}
 
 	/**
+	 * WP-94: <i>Mostra le highway</i> è acceso di default, fa il round-trip e una config precedente senza il campo lo
+	 * prende acceso senza {@code .corrupt} e senza riscrivere il file.
+	 */
+	@Test
+	void showHighwaysDefaultsToOnAndRoundTrips() throws Exception {
+		TeoeMapConfig d = TeoeMapConfig.loadOrCreate(file());
+		assertTrue(d.showHighways);
+
+		TeoeMapConfig c = new TeoeMapConfig();
+		c.showHighways = false;
+		c.write(file());
+		assertFalse(TeoeMapConfig.load(file()).showHighways);
+		assertFalse(c.copy().showHighways);
+
+		JsonObject json = JsonParser.parseString(new TeoeMapConfig().toJson()).getAsJsonObject();
+		assertTrue(json.has("showHighways"));
+		json.remove("showHighways");
+		json.addProperty("showGrid", false);
+		Files.writeString(file(), json.toString(), StandardCharsets.UTF_8);
+		TeoeMapConfig old = TeoeMapConfig.loadOrCreate(file());
+		assertTrue(old.showHighways);
+		assertFalse(old.showGrid);
+		assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")));
+		assertEquals(json.toString(), Files.readString(file()), "il file non viene riscritto alla lettura");
+	}
+
+	/**
+	 * WP-94: il colore delle highway ha il default, fa il round-trip con l'alpha, si normalizza in {@code #AARRGGBB}
+	 * ({@code #RRGGBB} opaco) e un valore non valido torna al default; una config senza il campo prende il default.
+	 */
+	@Test
+	void highwayColorDefaultsRoundTripsAndSanitizes() throws Exception {
+		TeoeMapConfig d = TeoeMapConfig.loadOrCreate(file());
+		assertEquals(TeoeMapConfig.DEFAULT_HIGHWAY_COLOR, d.highwayArgb());
+		assertEquals("#A0FFFFFF", d.highwayColor);
+
+		TeoeMapConfig c = new TeoeMapConfig();
+		c.highwayColor = "#40ff8000";
+		c.write(file());
+		TeoeMapConfig r = TeoeMapConfig.load(file());
+		assertEquals(0x40FF8000, r.highwayArgb());
+		assertEquals("#40FF8000", r.highwayColor);
+
+		c.highwayColor = "00FF00";
+		c.write(file());
+		assertEquals(0xFF00FF00, TeoeMapConfig.load(file()).highwayArgb());
+
+		c.highwayColor = "verde";
+		c.write(file());
+		assertEquals(TeoeMapConfig.DEFAULT_HIGHWAY_COLOR, TeoeMapConfig.load(file()).highwayArgb());
+		c.highwayColor = null;
+		c.write(file());
+		assertEquals("#A0FFFFFF", TeoeMapConfig.load(file()).highwayColor);
+
+		JsonObject json = JsonParser.parseString(new TeoeMapConfig().toJson()).getAsJsonObject();
+		json.remove("highwayColor");
+		Files.writeString(file(), json.toString(), StandardCharsets.UTF_8);
+		assertEquals(TeoeMapConfig.DEFAULT_HIGHWAY_COLOR, TeoeMapConfig.loadOrCreate(file()).highwayArgb());
+		assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")));
+	}
+
+	/**
 	 * WP-79: <i>Mostra i pin</i> è acceso di default, fa il round-trip e una config precedente senza il campo lo prende
 	 * acceso senza {@code .corrupt} e senza riscrivere il file.
 	 */
