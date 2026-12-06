@@ -33,17 +33,16 @@ import java.util.List;
  * {@code {"name"?, "dims"?, "points": [[x, z], [x, z], ...], "color"?}}: {@code points} sono almeno due vertici di una
  * spezzata in blocchi della dimensione, {@code dims} gli id delle dimensioni (assente = tutte; senza namespace vale
  * {@code minecraft:}, es. {@code "the_nether"}), {@code color}
- * {@code "#AARRGGBB"} o {@code "#RRGGBB"} (assente = {@link #DEFAULT_COLOR}), {@code name} solo per chi legge.
+ * {@code "#AARRGGBB"} o {@code "#RRGGBB"} (assente = il colore della config, {@code highwayColor}), {@code name} solo
+ * per chi legge.
  * <p>
- * Una voce non valida si scarta con un warning; un colore non valido torna al default con un warning. Un file
+ * Una voce non valida si scarta con un warning; un colore non valido vale come assente, con un warning. Un file
  * malformato o di un'altra versione <b>non si tocca</b> (niente {@code .corrupt}, diversamente dai file che scrive la
  * mod: è il giocatore a correggerlo) e non dà nessuna highway.
  */
 public final class HighwayFile {
 	public static final String FILE_NAME = TeoeMapClient.MOD_ID + "_highways.json";
 	public static final int FORMAT_VERSION = 1;
-	/** Bianco semitrasparente: si vede sopra tutti i colori degli stati e sullo sfondo scuro. */
-	public static final int DEFAULT_COLOR = 0xA0FFFFFF;
 	/** Metà della lunghezza delle highway di default, in blocchi: fino al bordo del mondo. */
 	public static final int DEFAULT_REACH = 30_000_000;
 	private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
@@ -74,7 +73,10 @@ public final class HighwayFile {
 		}
 	}
 
-	/** Le highway di default: asse X, asse Z e le due diagonali, da bordo a bordo, in tutte le dimensioni. */
+	/**
+	 * Le highway di default: asse X, asse Z e le due diagonali, da bordo a bordo, in tutte le dimensioni, senza colore
+	 * (quello della config).
+	 */
 	public static List<Highway> defaults() {
 		int r = DEFAULT_REACH;
 		return List.of(
@@ -85,7 +87,7 @@ public final class HighwayFile {
 	}
 
 	private static Highway line(String name, int x0, int z0, int x1, int z1) {
-		return new Highway(name, List.of(), List.of(new BlockXZ(x0, z0), new BlockXZ(x1, z1)), DEFAULT_COLOR);
+		return new Highway(name, List.of(), List.of(new BlockXZ(x0, z0), new BlockXZ(x1, z1)), null);
 	}
 
 	/**
@@ -182,17 +184,15 @@ public final class HighwayFile {
 		if (points.size() < 2) {
 			throw new IllegalArgumentException("meno di due punti");
 		}
-		int argb = DEFAULT_COLOR;
+		Integer color = null;
 		if (o.has("color") && !o.get("color").isJsonNull()) {
-			Integer c = o.get("color").isJsonPrimitive() ? TeoeMapConfig.parseColor(o.get("color").getAsString())
-					: null;
-			if (c == null) {
-				TeoeMapClient.LOGGER.warn("Highway {}: colore {} non valido, uso il default", name, o.get("color"));
-			} else {
-				argb = c;
+			color = o.get("color").isJsonPrimitive() ? TeoeMapConfig.parseColor(o.get("color").getAsString()) : null;
+			if (color == null) {
+				TeoeMapClient.LOGGER.warn("Highway {}: colore {} non valido, uso quello della config", name,
+						o.get("color"));
 			}
 		}
-		return new Highway(name, dims, points, argb);
+		return new Highway(name, dims, points, color);
 	}
 
 	private static String string(JsonElement e, String field) {
@@ -234,7 +234,9 @@ public final class HighwayFile {
 				points.add(xz);
 			}
 			o.add("points", points);
-			o.addProperty("color", TeoeMapConfig.formatColor(h.argb()));
+			if (h.color() != null) {
+				o.addProperty("color", TeoeMapConfig.formatColor(h.color()));
+			}
 			sb.append(i == 0 ? "\n    " : ",\n    ").append(GSON.toJson(o));
 		}
 		sb.append(list.isEmpty() ? "]\n}\n" : "\n  ]\n}\n");

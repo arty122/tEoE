@@ -40,8 +40,11 @@ class HighwayLayerTest {
 		return cam;
 	}
 
+	/** Il colore della config nei test. */
+	private static final int CONFIG_COLOR = 0x80123456;
+
 	private static List<HighwayLayer.Segment> segments(List<Highway> hs, MapView view, Camera cam) {
-		return HighwayLayer.segments(hs, view, cam, 200, 100);
+		return HighwayLayer.segments(hs, view, cam, 200, 100, CONFIG_COLOR);
 	}
 
 	private static Highway line(List<DimKey> dims, int x0, int z0, int x1, int z1) {
@@ -70,6 +73,19 @@ class HighwayLayerTest {
 			for (double v : new double[] {seg.y0(), seg.y1()}) {
 				assertTrue(v >= -2 - EPS && v <= 102 + EPS, "y dentro lo schermo: " + v);
 			}
+		}
+	}
+
+	@Test
+	void highwaysWithoutAColorTakeTheConfigOne() {
+		Camera cam = camera(4, 0, 0);
+		Highway own = line(List.of(), -1000, 0, 1000, 0);
+		Highway none = new Highway(null, List.of(), List.of(new BlockXZ(0, -1000), new BlockXZ(0, 1000)), null);
+		List<HighwayLayer.Segment> s = segments(List.of(own, none), OVERWORLD, cam);
+		assertEquals(0xFF00FF00, s.get(0).argb());
+		assertEquals(CONFIG_COLOR, s.get(1).argb());
+		for (HighwayLayer.Segment seg : segments(HighwayFile.defaults(), OVERWORLD, cam)) {
+			assertEquals(CONFIG_COLOR, seg.argb(), "le highway di default prendono il colore della config");
 		}
 	}
 

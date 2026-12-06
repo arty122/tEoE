@@ -2,6 +2,7 @@ package com.teoe.map.highway;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -41,7 +42,7 @@ class HighwayFileTest {
 		for (Highway h : d) {
 			assertTrue(h.dims().isEmpty(), "tutte le dimensioni");
 			assertTrue(h.appliesTo(DimKey.OVERWORLD) && h.appliesTo(DimKey.NETHER) && h.appliesTo(DimKey.END));
-			assertEquals(HighwayFile.DEFAULT_COLOR, h.argb());
+			assertNull(h.color(), "colore della config");
 		}
 	}
 
@@ -63,6 +64,7 @@ class HighwayFileTest {
 		String json = HighwayFile.toJson(HighwayFile.defaults());
 		assertEquals(5 + 4, json.split("\n").length, "involucro di 5 righe + una riga per highway");
 		assertTrue(json.contains("\"points\":[[-30000000,0],[30000000,0]]"), json);
+		assertFalse(json.contains("color"), "senza colore nel file: vale quello della config");
 		assertEquals("{\n  \"version\": 1,\n  \"highways\": []\n}\n", HighwayFile.toJson(List.of()));
 	}
 
@@ -73,7 +75,7 @@ class HighwayFileTest {
 						new BlockXZ(1000, -1000), new BlockXZ(1000, 1000), new BlockXZ(-1000, 1000),
 						new BlockXZ(-1000, -1000)), 0xFFFF8000),
 				new Highway(null, List.of(DimKey.OVERWORLD, new DimKey("mod:custom")),
-						List.of(new BlockXZ(5, 6), new BlockXZ(7, 8)), HighwayFile.DEFAULT_COLOR));
+						List.of(new BlockXZ(5, 6), new BlockXZ(7, 8)), null));
 		HighwayFile.Loaded l = HighwayFile.parse(HighwayFile.toJson(list));
 		assertEquals(list, l.highways());
 		assertFalse(l.highways().get(0).appliesTo(DimKey.OVERWORLD));
@@ -88,7 +90,7 @@ class HighwayFileTest {
 				]}""");
 		Highway h = l.highways().get(0);
 		assertEquals(List.of(DimKey.NETHER, DimKey.END), h.dims());
-		assertEquals(0xFFFF0000, h.argb());
+		assertEquals(0xFFFF0000, h.color());
 	}
 
 	@Test
@@ -108,7 +110,7 @@ class HighwayFileTest {
 				]}""");
 		assertEquals(8, l.discarded());
 		assertEquals(List.of("buona", "colore rotto"), l.highways().stream().map(Highway::name).toList());
-		assertEquals(HighwayFile.DEFAULT_COLOR, l.highways().get(1).argb(), "colore non valido → default");
+		assertNull(l.highways().get(1).color(), "colore non valido → quello della config");
 	}
 
 	@Test

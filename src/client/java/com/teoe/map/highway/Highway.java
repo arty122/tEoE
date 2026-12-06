@@ -15,9 +15,9 @@ import java.util.Objects;
  * @param name   nome libero, solo per chi legge il file ({@code null} se manca)
  * @param dims   dimensioni in cui si disegna; vuota = tutte
  * @param points vertici della spezzata, almeno due
- * @param argb   colore della linea
+ * @param color  colore ARGB della linea; {@code null} = quello della config ({@code highwayColor})
  */
-public record Highway(@Nullable String name, List<DimKey> dims, List<BlockXZ> points, int argb) {
+public record Highway(@Nullable String name, List<DimKey> dims, List<BlockXZ> points, @Nullable Integer color) {
 	public Highway {
 		dims = List.copyOf(dims);
 		points = List.copyOf(points);

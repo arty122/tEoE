@@ -63,6 +63,8 @@ public final class TeoeMapConfig {
 	public static final float DEFAULT_OVERLAY_INSET = ViewManager.DEFAULT_OVERLAY_INSET;
 	/** L'opacità dello sfondo del WP05 ({@code 0xD0}). */
 	public static final float DEFAULT_BACKGROUND_OPACITY = 0xD0 / 255f;
+	/** WP-94: bianco semitrasparente, si vede sopra tutti i colori degli stati e sullo sfondo scuro. */
+	public static final int DEFAULT_HIGHWAY_COLOR = 0xA0FFFFFF;
 	/** Colore dello sfondo senza alpha. */
 	public static final int BACKGROUND_RGB = 0x101014;
 	public static final float MIN_OVERLAY_INSET = 0.1f;
@@ -159,6 +161,11 @@ public final class TeoeMapConfig {
 	 * Letto a ogni uso.
 	 */
 	public boolean showHighways = true;
+	/**
+	 * WP-94: colore delle highway, {@code "#AARRGGBB"} (l'alpha è la trasparenza), per quelle senza un {@code color}
+	 * nel file; non valido → default. Letto a ogni uso ({@link #highwayArgb()}).
+	 */
+	public String highwayColor = formatColor(DEFAULT_HIGHWAY_COLOR);
 	/**
 	 * <i>Nascondi coordinate</i> (WP-50): i testi della mappa mostrano {@code ???} al posto delle coordinate di blocchi
 	 * e chunk. Letto a ogni uso.
@@ -510,6 +517,7 @@ public final class TeoeMapConfig {
 		overlayNetherAlpha = clamp(overlayNetherAlpha, 0, 1, DEFAULT_OVERLAY_NETHER_ALPHA);
 		overlayInset = clamp(overlayInset, MIN_OVERLAY_INSET, 1, DEFAULT_OVERLAY_INSET);
 		backgroundOpacity = clamp(backgroundOpacity, 0, 1, DEFAULT_BACKGROUND_OPACITY);
+		highwayColor = formatColor(highwayArgb());
 		if (minimapPosition == null) {
 			minimapPosition = DEFAULT_MINIMAP_POSITION;
 		}
@@ -623,6 +631,12 @@ public final class TeoeMapConfig {
 		} catch (NumberFormatException e) {
 			return null;
 		}
+	}
+
+	/** Il colore delle highway (WP-94) in ARGB; {@link #DEFAULT_HIGHWAY_COLOR} se {@code highwayColor} non è valido. */
+	public int highwayArgb() {
+		Integer argb = parseColor(highwayColor);
+		return argb == null ? DEFAULT_HIGHWAY_COLOR : argb;
 	}
 
 	/** ARGB → {@code "#AARRGGBB"}. */

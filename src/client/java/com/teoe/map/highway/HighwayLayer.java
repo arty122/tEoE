@@ -21,7 +21,8 @@ import java.util.List;
  * pin, checkpoint e goal; anche nella minimappa (stessa istanza, nessuno stato legato allo schermo). Ogni highway si
  * disegna una volta sola, nella prima dimensione della vista a cui si applica: lo spazio della vista, poi le altre
  * dimensioni dei suoi chunk (nell'overlay una highway di tutte le dimensioni è quella dell'Overworld, una solo del
- * Nether va ×8). Un vertice sta al centro del suo blocco, come i pin. Spento con {@code showHighways}.
+ * Nether va ×8). Un vertice sta al centro del suo blocco, come i pin. Colore della highway o, se non ce l'ha, della
+ * config ({@code highwayColor}). Spento con {@code showHighways}.
  */
 public final class HighwayLayer implements MapLayer {
 	public static final String ID = "teoe_map:highways";
@@ -41,7 +42,8 @@ public final class HighwayLayer implements MapLayer {
 
 	@Override
 	public void render(GuiCanvas g, LayerRenderContext ctx) {
-		for (Segment s : segments(Highways.current(), ctx.view(), ctx.camera(), ctx.width(), ctx.height())) {
+		int argb = TeoeMapConfig.get().highwayArgb();
+		for (Segment s : segments(Highways.current(), ctx.view(), ctx.camera(), ctx.width(), ctx.height(), argb)) {
 			MapTheme.line(g, s.x0(), s.y0(), s.x1(), s.y1(), s.argb());
 		}
 	}
@@ -52,15 +54,17 @@ public final class HighwayLayer implements MapLayer {
 
 	/**
 	 * I tratti delle highway visibili nella vista, ritagliati allo schermo {@code w × h} (più {@link #CLIP_MARGIN}):
-	 * il ritaglio avviene in {@code double}, prima che le coordinate (fino a ~10^8 px) diventino {@code float}.
+	 * il ritaglio avviene in {@code double}, prima che le coordinate (fino a ~10^8 px) diventino {@code float}. Le
+	 * highway senza colore prendono {@code defaultArgb}.
 	 */
-	static List<Segment> segments(List<Highway> highways, MapView view, Camera cam, int w, int h) {
+	static List<Segment> segments(List<Highway> highways, MapView view, Camera cam, int w, int h, int defaultArgb) {
 		List<Segment> out = new ArrayList<>();
 		for (Highway hw : highways) {
 			DimKey dim = dimFor(hw, view);
 			if (dim == null) {
 				continue;
 			}
+			int argb = hw.color() != null ? hw.color() : defaultArgb;
 			double[] prev = null;
 			for (BlockXZ p : hw.points()) {
 				double[] v = view.toViewSpace(dim, (p.x() + 0.5) / 16, (p.z() + 0.5) / 16);
@@ -68,7 +72,7 @@ public final class HighwayLayer implements MapLayer {
 				double[] c = prev == null ? null : NavLayer.clip(prev[0], prev[1], cur[0], cur[1], -CLIP_MARGIN,
 						-CLIP_MARGIN, w + CLIP_MARGIN, h + CLIP_MARGIN);
 				if (c != null) {
-					out.add(new Segment(c[0], c[1], c[2], c[3], hw.argb()));
+					out.add(new Segment(c[0], c[1], c[2], c[3], argb));
 				}
 				prev = cur;
 			}

@@ -68,6 +68,7 @@ class ConfigEntriesTest {
 		CATEGORY_OF.put("backgroundOpacity", "map");
 		CATEGORY_OF.put("showGrid", "map");
 		CATEGORY_OF.put("showHighways", "map");
+		CATEGORY_OF.put("highwayColor", "map");
 		CATEGORY_OF.put("hideCoords", "map");
 		CATEGORY_OF.put("showPins", "map");
 		CATEGORY_OF.put("screenshotCheckpoints", "map");
@@ -156,7 +157,8 @@ class ConfigEntriesTest {
 	@Test
 	void sameEntriesInTheSameOrderAsTheOldScreen() {
 		assertEquals(List.of("overlay.nether_alpha", "overlay.inset"), ids(category("overlay")));
-		assertEquals(List.of("map.background", "map.grid", "map.show_highways", "map.hide_coords", "map.show_pins",
+		assertEquals(List.of("map.background", "map.grid", "map.show_highways", "map.highway_color",
+				"map.hide_coords", "map.show_pins",
 				"map.screenshot_checkpoints", "map.screenshot_pins"), ids(category("map")));
 		assertEquals(List.of("minimap.enabled", "minimap.position", "minimap.size"), ids(category("minimap")));
 		List<String> trail = new ArrayList<>();
@@ -203,8 +205,12 @@ class ConfigEntriesTest {
 				}
 			}
 		}
-		assertEquals(List.of("colors.overworld", "colors.the_nether", "colors.the_end", "nav.trail_states", "nav.follow"),
-				new ArrayList<>(groups.keySet()));
+		assertEquals(List.of("colors.overworld", "colors.the_nether", "colors.the_end", "map.highways",
+				"nav.trail_states", "nav.follow"), new ArrayList<>(groups.keySet()));
+		assertFalse(groups.get("map.highways").expanded(), "le highway (WP-94) sono chiuse di default");
+		assertEquals(List.of("map.show_highways", "map.highway_color"),
+				groups.get("map.highways").entries().stream().map(Entry::id).toList());
+		assertEquals(Kind.COLOR, groups.get("map.highways").entries().get(1).kind());
 		assertTrue(groups.get("nav.trail_states").expanded());
 		assertFalse(groups.get("nav.follow").expanded(), "il trail follower è chiuso di default");
 		assertEquals(new Key(ConfigEntries.KEY + "nav.follow.tooltip"), groups.get("nav.follow").tooltip());
