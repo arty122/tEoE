@@ -18,7 +18,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Cartelle e database di XaeroPlus (WP-98): elenco, validazione, cartella del mondo attuale, versioni dello schema. */
+/** Cartelle e database di XaeroPlus (WP-98, WP-99): elenco, validazione, cartella del mondo attuale, versioni dello schema. */
 class XaeroPlusSourceTest {
 	@TempDir
 	Path tmp;
@@ -50,6 +50,8 @@ class XaeroPlusSourceTest {
 		assertNull(XaeroPlusSource.inspect(tmp.resolve("non esiste")));
 		assertNotNull(XaeroPlusSource.inspect(xaero.resolve("Nuovo mondo")));
 		assertTrue(XaeroPlusSource.list(tmp.resolve("manca")).isEmpty());
+		// WP-99: Xaero recente, non la cartella XaeroWorldMap delle versioni vecchie
+		assertEquals(Path.of("xaero", "world-map"), XaeroPlusSource.XAERO_FOLDER);
 	}
 
 	@Test

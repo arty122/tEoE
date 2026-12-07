@@ -70,8 +70,8 @@ public final class ImportController {
 		ImportRunner r = ImportRunner.start(session.storage(), SessionManager.io(), options, LocalDateTime.now());
 		runner = r;
 		runnerWorld = session.worldId();
-		TeoeMapClient.LOGGER.info("Import da XaeroPlus avviato: {} → {}, database {}, backup {}", options.folder(),
-				session.worldId().id(), options.databases(), options.backup());
+		TeoeMapClient.LOGGER.info("Import da XaeroPlus avviato: {} → {} (tutti i database presenti, con il backup)",
+				options.folder(), session.worldId().id());
 		Minecraft mc = Minecraft.getInstance();
 		r.future().whenComplete((result, e) -> mc.execute(() -> finished(result, e)));
 		return r;

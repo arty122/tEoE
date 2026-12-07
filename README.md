@@ -161,8 +161,11 @@ messaggio va solo nel log del gioco.
 
 In fondo alla scheda Mappa, **Importa da XaeroPlus…** porta nella mappa i chunk che XaeroPlus ha già classificato. Il
 bottone funziona solo in un mondo (dal menu principale è spento): l'import scrive nella mappa del mondo in cui sei.
-Servono i database che XaeroPlus salva con *Save/Load … to Disk* attivo nei suoi moduli, in
-`XaeroWorldMap/<mondo>/` (`Multiplayer_<server>` o il nome del mondo in singleplayer):
+Servono i database che XaeroPlus salva con *Save/Load … to Disk* attivo nei suoi moduli, nella cartella del mondo di
+Xaero: `minecraft/xaero/world-map/<mondo>/` (`<mondo>` è `Multiplayer_<server>`, per esempio `Multiplayer_2b2t.org`, o
+il nome del mondo in singleplayer; con le versioni vecchie di Xaero's World Map era `XaeroWorldMap/<mondo>/`, che si
+può scegliere a mano). Si leggono sempre **tutti** i database che ci sono, nello stesso modo per ogni server (un database c'è
+solo se il suo modulo di XaeroPlus era attivo):
 
 | Database di XaeroPlus | Diventa |
 |---|---|
@@ -173,15 +176,17 @@ Servono i database che XaeroPlus salva con *Save/Load … to Disk* attivo nei su
 
 I database dei liquidi (`XaeroPlusNewChunks*.db`) e `ModernChunks` non si leggono. Un chunk che XaeroPlus dà nuovo e
 di generazione vecchia, o nuovo e non nuovo, si scarta. Le celle che tEoE ha già **non cambiano**: l'import riempie
-solo quelle vuote (vince sempre la prima classificazione). La finestra elenca le cartelle di `XaeroWorldMap` con i
-database e preseleziona quella del server; il campo sotto accetta il percorso di un'altra cartella (per esempio di
-un'altra istanza). Ogni database si può escludere. Durante l'import la finestra mostra l'avanzamento (si può chiudere:
+solo quelle vuote (vince sempre la prima classificazione). Nella finestra si scrive il percorso della cartella del
+mondo (all'apertura c'è già quella del server attuale, se in `xaero/world-map` ce n'è una col suo nome), oppure la si
+sceglie con **Sfoglia…** e la finestra di selezione del sistema. Su Linux Sfoglia… vuole `zenity` o `kdialog`
+installati (su GNOME: il pacchetto `zenity`); senza, la finestra lo dice e resta il campo. Sotto il campo ci sono i
+database trovati nella cartella, con la loro grandezza. Durante l'import la finestra mostra l'avanzamento (si può chiudere:
 l'import continua, e riaperta lo mostra) e alla fine il riepilogo per dimensione: celle scritte per stato, celle che
 tEoE aveva già, chunk scartati. *Interrompi* e la disconnessione fermano l'import: quello già importato resta. I
 database di XaeroPlus si leggono soltanto (si possono importare anche con XaeroPlus aperto sullo stesso mondo, ma i
 chunk che aggiunge nel frattempo potrebbero mancare: per un import completo meglio a XaeroPlus spento).
 
-**Backup** (*Copia di backup*, attiva di default): prima di scrivere, la mod copia la mappa di tEoE delle dimensioni
+**Backup** (sempre, prima di ogni import con qualcosa da importare): prima di scrivere, la mod copia la mappa di tEoE delle dimensioni
 che l'import tocca in `teoe_map/<mondo>/backup/pre-import-<data>-<ora>/<dimensione>/` (`minecraft_overworld`,
 `minecraft_the_nether`, `minecraft_the_end`). Per **tornare a prima dell'import**, a gioco chiuso: cancella la cartella
 della dimensione in `teoe_map/<mondo>/` e mettici al suo posto quella del backup (con lo stesso nome). Il backup ha

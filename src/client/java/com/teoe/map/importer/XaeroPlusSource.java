@@ -25,8 +25,9 @@ import java.util.regex.Pattern;
 /**
  * I database di XaeroPlus (WP-98), in sola lettura. Java puro.
  * <p>
- * <b>Dove stanno:</b> {@code <gameDir>/XaeroWorldMap/<id del mondo di Xaero>/XaeroPlus<Nome>.db} (più {@code -wal} e
- * {@code -shm}: XaeroPlus li apre in modalità WAL). L'id del mondo lo decide Xaero's World Map ({@code Multiplayer_<ip>}
+ * <b>Dove stanno:</b> {@code <gameDir>/xaero/world-map/<id del mondo di Xaero>/XaeroPlus<Nome>.db} (più {@code -wal} e
+ * {@code -shm}: XaeroPlus li apre in modalità WAL), con Xaero's World Map recente (WP-99; la cartella
+ * {@code XaeroWorldMap} delle versioni vecchie non si cerca, ma si può scegliere a mano). L'id del mondo lo decide Xaero's World Map ({@code Multiplayer_<ip>}
  * per un server, il nome della cartella del mondo in singleplayer) o, con l'opzione <i>Data Folder Resolution Mode</i>
  * di XaeroPlus, {@code Multiplayer_<nome del server nella lista>} o {@code Multiplayer_<dominio base>}: la cartella del
  * server attuale si indovina dal nome ({@link #bestMatch}), il giocatore può sceglierne un'altra.
@@ -40,8 +41,8 @@ import java.util.regex.Pattern;
  * XaeroPlus lo aggiorna da solo alla prima apertura. Le dimensioni custom si ignorano.
  */
 public final class XaeroPlusSource {
-	/** La cartella dei dati di Xaero's World Map nella cartella del gioco. */
-	public static final String XAERO_FOLDER = "XaeroWorldMap";
+	/** La cartella dei dati di Xaero's World Map (recente) nella cartella del gioco. */
+	public static final Path XAERO_FOLDER = Path.of("xaero", "world-map");
 	/** Versioni dello schema lette ({@code ChunkHighlightDatabase.DATABASE_VERSION} = 2 e la precedente). */
 	public static final Set<Integer> KNOWN_VERSIONS = Set.of(1, 2);
 	/** Le dimensioni importate, nell'ordine dell'import. */
@@ -138,7 +139,7 @@ public final class XaeroPlusSource {
 	}
 
 	/**
-	 * Le sottocartelle di {@code xaeroDir} (di solito {@code <gameDir>/XaeroWorldMap}) con almeno un database, in ordine
+	 * Le sottocartelle di {@code xaeroDir} (di solito {@code <gameDir>/xaero/world-map}) con almeno un database, in ordine
 	 * di nome; vuota se la cartella non c'è. Fa IO: thread di IO.
 	 */
 	public static List<Folder> list(Path xaeroDir) {

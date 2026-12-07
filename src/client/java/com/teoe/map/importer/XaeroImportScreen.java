@@ -5,7 +5,6 @@ import com.teoe.map.compat.GuiCanvas;
 import com.teoe.map.core.CellState;
 import com.teoe.map.core.WorldId;
 import com.teoe.map.importer.ImportRunner.DimResult;
-import com.teoe.map.importer.ImportRunner.Phase;
 import com.teoe.map.importer.ImportRunner.Progress;
 import com.teoe.map.importer.ImportRunner.Result;
 import com.teoe.map.importer.XaeroPlusSource.Database;
@@ -21,97 +20,101 @@ import net.minecraft.client.Minecraft;
 *///?} else
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.FormattedCharSequence;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.io.File;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
 
 /**
  * La finestra <i>Importa da XaeroPlus</i> (WP-98), aperta dal bottone della scheda Mappa della config
  * ({@code ConfigScreen}); alla chiusura si torna lì con la bozza intatta.
  * <p>
- * <b>Sorgente:</b> le cartelle di {@code <gameDir>/XaeroWorldMap/} con almeno un database (elencate sul thread di IO
- * all'apertura), preselezionata quella del server attuale ({@link XaeroPlusSource#bestMatch}); sotto, un campo per un
- * percorso qualsiasi (validato sul thread di IO a ogni modifica), che se non è vuoto vale al posto della lista.
- * <b>Destinazione:</b> il mondo della sessione attuale. <b>Opzioni:</b> un interruttore per database (spento e fermo
- * se il database non c'è) e la copia di backup.
+ * Dal WP-99: in cima tre paragrafi (cosa fa l'import, con la priorità ai chunk di tEoE; dove va il backup; quale
+ * cartella scegliere, {@code minecraft/xaero/world-map/<id del mondo>}). Sotto, il campo del percorso della cartella
+ * (validato sul thread di IO a ogni modifica) e <i>Sfoglia…</i>, la finestra di selezione del sistema
+ * ({@link FolderDialog}, sul suo thread). All'apertura il campo vuoto si riempie con la cartella del server attuale in
+ * {@code <gameDir>/xaero/world-map/}, se c'è ({@link XaeroPlusSource#bestMatch}). I database della cartella si
+ * mostrano in sola lettura: l'import li legge sempre tutti e fa sempre il backup, nel mondo della sessione attuale.
  * <p>
  * <i>Importa</i> avvia l'import ({@link ImportController}); la finestra mostra l'avanzamento e, alla fine, il
  * riepilogo per dimensione. Chiusa durante l'import, l'import continua: riaperta lo mostra. Il gioco non va in pausa.
- * Solo main/render thread; l'IO (elenco e validazione delle cartelle) è sul thread di IO.
+ * Solo main/render thread; l'IO (cartella del server, validazione) è sul thread di IO, la finestra del sistema sul
+ * thread {@value FolderDialog#THREAD}.
  */
 public final class XaeroImportScreen extends Screen {
 	private static final int MAX_WIDTH = 360;
-	private static final int ROW = 22;
 	private static final int WIDGET = 20;
 	private static final int LINE = 10;
-	private static final int MAX_LIST_ROWS = 4;
 	private static final int FOOTER = 30;
+	private static final int INTRO_TOP = 22;
+	private static final int PARAGRAPH_GAP = 3;
+	private static final int BROWSE_WIDTH = 80;
+	/** Il percorso tipico della cartella, per la descrizione: la cartella del gioco si chiama così in Prism. */
+	private static final String XAERO_HINT = "minecraft/xaero/world-map/";
 	private static final int TEXT_ERROR = 0xFFFF5555;
 	private static final int TEXT_WARNING = 0xFFFFD54F;
 
 	private final Screen parent;
 	private final @Nullable WorldId world;
 	private final Path gameDir;
+	/** La cartella dei backup del mondo ({@code teoe_map/<worldId>/backup}), {@code null} senza sessione. */
+	private final @Nullable Path backupDir;
 
-	/** Le cartelle di XaeroWorldMap; {@code null} finché il thread di IO non le ha elencate. */
-	private @Nullable List<Folder> folders;
-	private @Nullable Folder selected;
 	private String customText = "";
 	/** Il risultato della validazione di {@link #customText}; {@link #customChecked} falso finché è in corso. */
 	private @Nullable Folder custom;
 	private boolean customChecked;
 	private int customGeneration;
-	private final Set<Database> chosen = EnumSet.allOf(Database.class);
-	private boolean backup = true;
-	private int listScroll;
+	/** Perché <i>Sfoglia…</i> non ha aperto niente (Linux senza zenity/kdialog); si toglie quando il campo cambia. */
+	private @Nullable Component browseProblem;
 
 	// layout
 	private int left;
 	private int w;
-	private int listTop;
-	private int listRows;
+	private final List<FormattedCharSequence> intro = new ArrayList<>();
+	/** Indici di {@link #intro} dove inizia un paragrafo (dopo il primo). */
+	private final List<Integer> introBreaks = new ArrayList<>();
 	private int pathTop;
-	private int optionsTop;
+	private int databasesTop;
 	private int statusTop;
-	private EditBox pathBox;
-	private final List<Button> folderButtons = new ArrayList<>();
-	private final Map<Database, CycleButton<Boolean>> dbButtons = new EnumMap<>(Database.class);
-	private CycleButton<Boolean> backupButton;
+	private @Nullable EditBox pathBox;
+	private Button browseButton;
+	private @Nullable Component shownBrowseTip;
 	private Button importButton;
 	private Button stopButton;
 
-	private XaeroImportScreen(Screen parent, @Nullable WorldId world, @Nullable String serverName) {
+	private XaeroImportScreen(Screen parent, @Nullable WorldId world, @Nullable Path worldRoot,
+			@Nullable String serverName) {
 		super(Component.translatable("teoe_map.import.title"));
 		this.parent = parent;
 		this.world = world;
-		this.gameDir = Minecraft.getInstance().gameDirectory.toPath();
-		Path xaero = gameDir.resolve(XaeroPlusSource.XAERO_FOLDER);
-		Minecraft mc = Minecraft.getInstance();
-		SessionManager.io().submit(() -> {
-			List<Folder> list = XaeroPlusSource.list(xaero);
-			String match = world == null ? null
-					: XaeroPlusSource.bestMatch(list.stream().map(Folder::name).toList(), world.id(), serverName);
-			mc.execute(() -> foldersLoaded(list, match));
-			return null;
-		});
+		this.gameDir = Minecraft.getInstance().gameDirectory.toPath().toAbsolutePath().normalize();
+		this.backupDir = worldRoot == null ? null : worldRoot.resolve(ImportBackup.FOLDER).toAbsolutePath().normalize();
+		if (world != null) {
+			Path xaero = gameDir.resolve(XaeroPlusSource.XAERO_FOLDER);
+			Minecraft mc = Minecraft.getInstance();
+			SessionManager.io().submit(() -> {
+				List<Folder> list = XaeroPlusSource.list(xaero);
+				String match = XaeroPlusSource.bestMatch(list.stream().map(Folder::name).toList(), world.id(), serverName);
+				if (match != null) {
+					Path found = xaero.resolve(match);
+					mc.execute(() -> prefill(found));
+				}
+				return null;
+			});
+		}
 	}
 
 	/** {@code true} se l'import si può aprire: in un mondo ({@link ImportController#available()}). */
@@ -121,21 +124,25 @@ public final class XaeroImportScreen extends Screen {
 
 	/** La finestra, che alla chiusura torna a {@code parent}. */
 	public static XaeroImportScreen create(Screen parent) {
-		WorldId world = MapSession.current().map(MapSession::worldId).orElse(null);
+		MapSession session = MapSession.current().orElse(null);
 		ServerData server = Minecraft.getInstance().getCurrentServer();
-		return new XaeroImportScreen(parent, world, server != null ? server.name : null);
+		return new XaeroImportScreen(parent, session == null ? null : session.worldId(),
+				session == null ? null : session.storage().root(), server != null ? server.name : null);
 	}
 
-	private void foldersLoaded(List<Folder> list, @Nullable String match) {
-		folders = list;
-		for (Folder f : list) {
-			if (f.name().equals(match)) {
-				selected = f;
-				listScroll = Math.max(0, list.indexOf(f) - MAX_LIST_ROWS + 1);
-			}
+	/** Main thread: la cartella del server attuale nel campo, se il giocatore non ha ancora scritto niente. */
+	private void prefill(Path folder) {
+		if (customText.isBlank()) {
+			setPath(folder.toString());
 		}
-		if (Client.screen() == this) {
-			rebuildWidgets();
+	}
+
+	/** Mette {@code text} nel campo (o, prima di {@link #init}, direttamente nello stato) e lo fa validare. */
+	private void setPath(String text) {
+		if (pathBox != null) {
+			pathBox.setValue(text); // il responder lo valida
+		} else {
+			pathChanged(text);
 		}
 	}
 
@@ -143,53 +150,21 @@ public final class XaeroImportScreen extends Screen {
 
 	@Override
 	protected void init() {
-		folderButtons.clear();
-		dbButtons.clear();
 		w = Math.min(MAX_WIDTH, width - 16);
 		left = (width - w) / 2;
-		// righe della lista che stanno, sopra al resto (circa 230 px) e a 4 righe di stato
-		listRows = Math.clamp((height - 230 - FOOTER - 4 * LINE) / ROW, 1, MAX_LIST_ROWS);
-		listTop = 34;
-		int listCount = folders == null ? 0 : folders.size();
-		listScroll = Math.clamp(listScroll, 0, Math.max(0, listCount - listRows));
-		for (int i = 0; i < listRows && folders != null && listScroll + i < folders.size(); i++) {
-			Folder f = folders.get(listScroll + i);
-			Button b = addRenderableWidget(Button.builder(folderLabel(f), btn -> select(f))
-					.tooltip(Tooltip.create(folderTooltip(f)))
-					.bounds(left, listTop + i * ROW, w, WIDGET).build());
-			folderButtons.add(b);
-		}
-
-		pathTop = listTop + listRows * ROW + 14;
-		pathBox = new EditBox(font, left, pathTop, w, WIDGET, Component.translatable("teoe_map.import.path"));
+		buildIntro();
+		pathTop = INTRO_TOP + intro.size() * LINE + introBreaks.size() * PARAGRAPH_GAP + 8;
+		pathBox = new EditBox(font, left, pathTop, w - BROWSE_WIDTH - 4, WIDGET,
+				Component.translatable("teoe_map.import.path"));
 		pathBox.setMaxLength(1024);
 		pathBox.setValue(customText);
 		pathBox.setResponder(this::pathChanged);
 		addRenderableWidget(pathBox);
+		browseButton = addRenderableWidget(Button.builder(Component.translatable("teoe_map.import.browse"),
+				b -> browse()).bounds(left + w - BROWSE_WIDTH, pathTop, BROWSE_WIDTH, WIDGET).build());
 
-		optionsTop = pathTop + WIDGET + 14 + 14;
-		int half = (w - 4) / 2;
-		Database[] dbs = Database.values();
-		for (int i = 0; i < dbs.length; i++) {
-			Database db = dbs[i];
-			CycleButton<Boolean> b = CycleButton.onOffBuilder(chosen.contains(db))
-					.create(left + (i % 2) * (half + 4), optionsTop + (i / 2) * ROW, half, WIDGET,
-							Component.translatable("teoe_map.import.db." + db.name().toLowerCase(Locale.ROOT)),
-							(btn, v) -> {
-								if (v) {
-									chosen.add(db);
-								} else {
-									chosen.remove(db);
-								}
-								updateButtons();
-							});
-			dbButtons.put(db, addRenderableWidget(b));
-		}
-		backupButton = addRenderableWidget(CycleButton.onOffBuilder(backup)
-				.withTooltip(v -> Tooltip.create(Component.translatable("teoe_map.import.backup.tooltip")))
-				.create(left, optionsTop + 2 * ROW, w, WIDGET, Component.translatable("teoe_map.import.backup"),
-						(btn, v) -> backup = v));
-		statusTop = optionsTop + 3 * ROW + LINE + 6;
+		databasesTop = pathTop + WIDGET + 3 + LINE + 2;
+		statusTop = databasesTop + 2 * LINE + 6;
 
 		int third = (w - 8) / 3;
 		int fy = height - FOOTER + 5;
@@ -206,32 +181,61 @@ public final class XaeroImportScreen extends Screen {
 		updateButtons();
 	}
 
-	private Component folderLabel(Folder f) {
-		long total = f.sizes().values().stream().mapToLong(Long::longValue).sum();
-		MutableComponent c = Component.literal((f == selected && customText.isBlank() ? "▶ " : "") + f.name());
-		return c.append(Component.literal("  " + size(total)).withColor(MapTheme.TEXT_DIM));
-	}
-
-	/** Il percorso della cartella e i database con la loro grandezza. */
-	private static Component folderTooltip(Folder f) {
-		MutableComponent c = Component.literal(f.path().toString());
-		for (Database db : Database.values()) {
-			Long s = f.sizes().get(db);
-			if (s != null) {
-				c.append("\n" + db.fileName() + "  " + size(s));
+	/** I tre paragrafi in cima, a capo sulla larghezza: cosa fa l'import, dove va il backup, quale cartella scegliere. */
+	private void buildIntro() {
+		intro.clear();
+		introBreaks.clear();
+		String backup = backupDir == null ? "-"
+				: (backupDir.startsWith(gameDir) ? gameDir.relativize(backupDir).toString() : backupDir.toString())
+						+ File.separator;
+		String xaero = XAERO_HINT + Component.translatable("teoe_map.import.intro.world_id").getString();
+		List<Component> paragraphs = List.of(
+				Component.translatable("teoe_map.import.intro.what"),
+				Component.translatable("teoe_map.import.intro.backup",
+						Component.literal(shorten(backup, w)).withColor(MapTheme.TEXT)),
+				Component.translatable("teoe_map.import.intro.folder", Component.literal(xaero).withColor(MapTheme.TEXT)));
+		for (Component p : paragraphs) {
+			if (!intro.isEmpty()) {
+				introBreaks.add(intro.size());
 			}
+			intro.addAll(font.split(p, w));
 		}
-		return c;
 	}
 
-	private void select(Folder f) {
-		selected = f;
-		if (!customText.isBlank()) {
-			customText = "";
-			customChecked = false;
-			custom = null;
+	/** {@code text} se sta in {@code maxWidth}, altrimenti la sua parte finale preceduta da {@code …}. */
+	private String shorten(String text, int maxWidth) {
+		if (font.width(text) <= maxWidth) {
+			return text;
 		}
-		rebuildWidgets();
+		int start = 0;
+		while (start < text.length() - 1 && font.width("…" + text.substring(start)) > maxWidth) {
+			start++;
+		}
+		return "…" + text.substring(start);
+	}
+
+	/**
+	 * <i>Sfoglia…</i>: la finestra di selezione del sistema su un thread a parte ({@link FolderDialog}). Cartella
+	 * iniziale: quella del campo se esiste, altrimenti {@code <gameDir>/xaero/world-map}, altrimenti {@code <gameDir>}.
+	 */
+	private void browse() {
+		List<String> initial = List.of(customText, gameDir.resolve(XaeroPlusSource.XAERO_FOLDER).toString(),
+				gameDir.toString());
+		browseProblem = null;
+		Minecraft mc = Minecraft.getInstance();
+		FolderDialog.open(Component.translatable("teoe_map.import.browse.title").getString(), initial, mc::execute,
+				this::browsed);
+		updateButtons();
+	}
+
+	/** Main thread: la cartella scelta va nel campo, che la valida; annullato → niente. */
+	private void browsed(FolderDialog.Outcome outcome) {
+		if (outcome.folder() != null && !ImportController.running()) {
+			setPath(outcome.folder().toString());
+		} else if (outcome.noTool()) {
+			browseProblem = Component.translatable("teoe_map.import.browse.no_tool");
+		}
+		updateButtons();
 	}
 
 	/** Il campo del percorso è cambiato: validazione sul thread di IO; vale l'ultima. */
@@ -239,10 +243,8 @@ public final class XaeroImportScreen extends Screen {
 		customText = text;
 		custom = null;
 		customChecked = false;
+		browseProblem = null;
 		int generation = ++customGeneration;
-		for (int i = 0; i < folderButtons.size(); i++) {
-			folderButtons.get(i).setMessage(folderLabel(folders.get(listScroll + i)));
-		}
 		updateButtons();
 		if (text.isBlank()) {
 			return;
@@ -268,9 +270,9 @@ public final class XaeroImportScreen extends Screen {
 		});
 	}
 
-	/** La cartella da cui importare: il percorso scritto se c'è (e valido), altrimenti quella scelta nella lista. */
+	/** La cartella da cui importare: quella del campo, se è valida. */
 	private @Nullable Folder source() {
-		return customText.isBlank() ? selected : custom;
+		return customText.isBlank() ? null : custom;
 	}
 
 	private @Nullable ImportRunner runner() {
@@ -279,30 +281,22 @@ public final class XaeroImportScreen extends Screen {
 
 	/** Stato dei bottoni dalla sorgente e dall'import in corso. */
 	private void updateButtons() {
-		if (importButton == null) {
+		if (importButton == null || pathBox == null) {
 			return;
 		}
 		Folder src = source();
 		ImportRunner r = runner();
 		boolean busy = ImportController.running();
-		boolean any = false;
-		for (Map.Entry<Database, CycleButton<Boolean>> e : dbButtons.entrySet()) {
-			boolean present = src != null && src.has(e.getKey());
-			CycleButton<Boolean> b = e.getValue();
-			b.active = present && !busy;
-			b.setValue(present && chosen.contains(e.getKey()));
-			Long bytes = src == null ? null : src.sizes().get(e.getKey());
-			b.setTooltip(Tooltip.create(Component.translatable("teoe_map.import.db."
-					+ e.getKey().name().toLowerCase(Locale.ROOT) + ".tooltip",
-					bytes == null ? Component.translatable("teoe_map.import.db.absent") : Component.literal(size(bytes)))));
-			any |= present && chosen.contains(e.getKey());
-		}
-		backupButton.active = !busy;
-		for (Button b : folderButtons) {
-			b.active = !busy;
-		}
 		pathBox.setEditable(!busy);
-		importButton.active = !busy && src != null && any && available() && world != null
+		String failure = FolderDialog.failure();
+		browseButton.active = !busy && !FolderDialog.isOpen() && failure == null;
+		Component browseTip = failure == null ? Component.translatable("teoe_map.import.browse.tooltip")
+				: Component.translatable("teoe_map.import.browse.failed", failure);
+		if (!browseTip.equals(shownBrowseTip)) { // il tooltip si ricrea solo quando cambia (updateButtons gira a ogni tick)
+			shownBrowseTip = browseTip;
+			browseButton.setTooltip(Tooltip.create(browseTip));
+		}
+		importButton.active = !busy && src != null && available() && world != null
 				&& world.equals(MapSession.current().map(MapSession::worldId).orElse(null));
 		stopButton.active = r != null && !r.isDone();
 	}
@@ -312,13 +306,7 @@ public final class XaeroImportScreen extends Screen {
 		if (src == null) {
 			return;
 		}
-		Set<Database> dbs = EnumSet.noneOf(Database.class);
-		for (Database db : chosen) {
-			if (src.has(db)) {
-				dbs.add(db);
-			}
-		}
-		ImportController.start(new ImportRunner.Options(src.path(), dbs, backup));
+		ImportController.start(new ImportRunner.Options(src.path()));
 		updateButtons();
 	}
 
@@ -326,20 +314,6 @@ public final class XaeroImportScreen extends Screen {
 	public void tick() {
 		super.tick();
 		updateButtons(); // l'import può finire, o la sessione chiudersi, con la finestra aperta
-	}
-
-	@Override
-	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		if (folders != null && mouseX >= left && mouseX < left + w && mouseY >= listTop
-				&& mouseY < listTop + listRows * ROW) {
-			int next = Math.clamp(listScroll - (int) Math.signum(scrollY), 0, Math.max(0, folders.size() - listRows));
-			if (next != listScroll) {
-				listScroll = next;
-				rebuildWidgets();
-			}
-			return true;
-		}
-		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}
 
 	@Override
@@ -370,58 +344,64 @@ public final class XaeroImportScreen extends Screen {
 
 	private void draw(GuiCanvas g) {
 		g.drawCenteredString(font, title, width / 2, 8, MapTheme.TEXT);
-		g.drawString(font, Component.translatable("teoe_map.import.source"), left, listTop - 11, MapTheme.TEXT_DIM);
-		if (folders == null) {
-			g.drawString(font, Component.translatable("teoe_map.import.loading"), left + 4, listTop + 6, MapTheme.TEXT_DIM);
-		} else if (folders.isEmpty()) {
-			g.drawString(font, Component.translatable("teoe_map.import.no_folders"), left + 4, listTop + 6,
-					MapTheme.TEXT_DIM);
-		} else {
-			for (int i = 0; i < folderButtons.size(); i++) {
-				if (customText.isBlank() && folders.get(listScroll + i) == selected) {
-					Button b = folderButtons.get(i);
-					g.renderOutline(b.getX() - 1, b.getY() - 1, b.getWidth() + 2, b.getHeight() + 2, MapTheme.ACCENT);
-				}
+		int y = INTRO_TOP;
+		for (int i = 0; i < intro.size(); i++) {
+			if (introBreaks.contains(i)) {
+				y += PARAGRAPH_GAP;
 			}
-			if (folders.size() > listRows) {
-				g.drawString(font, (listScroll + 1) + "–" + Math.min(folders.size(), listScroll + listRows) + " / "
-						+ folders.size(), left + w - 40, listTop - 11, MapTheme.TEXT_DIM);
-			}
+			g.drawString(font, intro.get(i), left, y, MapTheme.TEXT_DIM);
+			y += LINE;
 		}
-		g.drawString(font, Component.translatable("teoe_map.import.path"), left, pathTop - 11, MapTheme.TEXT_DIM);
 		drawPathStatus(g, pathTop + WIDGET + 3);
-		g.drawString(font, Component.translatable("teoe_map.import.destination",
-						world == null ? "-" : world.id()), left, optionsTop - 11, MapTheme.TEXT_DIM);
+		drawDatabases(g);
 		drawStatus(g);
 	}
 
-	/** Sotto il campo del percorso: la cartella in uso e i suoi database, o perché non va. */
+	/** Sotto il campo del percorso: lo stato della cartella scritta, o perché <i>Sfoglia…</i> non ha aperto niente. */
 	private void drawPathStatus(GuiCanvas g, int y) {
 		Component text;
 		int color = MapTheme.TEXT_DIM;
-		if (!customText.isBlank()) {
-			if (!customChecked) {
-				text = Component.translatable("teoe_map.import.path.checking");
-			} else if (custom == null) {
-				text = Component.translatable("teoe_map.import.path.invalid");
-				color = TEXT_ERROR;
-			} else {
-				text = Component.translatable("teoe_map.import.path.valid", custom.sizes().size());
-			}
-		} else if (selected != null) {
-			text = Component.translatable("teoe_map.import.selected", selected.name(), selected.sizes().size());
-		} else {
+		if (browseProblem != null) {
+			text = browseProblem;
+			color = TEXT_ERROR;
+		} else if (customText.isBlank()) {
 			text = Component.translatable("teoe_map.import.none_selected");
+		} else if (!customChecked) {
+			text = Component.translatable("teoe_map.import.path.checking");
+		} else if (custom == null) {
+			text = Component.translatable("teoe_map.import.path.invalid");
+			color = TEXT_ERROR;
+		} else {
+			text = Component.translatable("teoe_map.import.path.valid", custom.sizes().size());
 		}
 		g.drawString(font, font.plainSubstrByWidth(text.getString(), w), left, y, color);
 	}
 
-	/** Avanzamento, riepilogo o suggerimento, dall'alto dell'area di stato fin sopra i bottoni. */
+	/** I database della cartella, in sola lettura: nome e grandezza, su due colonne. */
+	private void drawDatabases(GuiCanvas g) {
+		Folder src = source();
+		if (src == null) {
+			return;
+		}
+		int col = w / 2;
+		int i = 0;
+		for (Database db : Database.values()) {
+			Long bytes = src.sizes().get(db);
+			if (bytes == null) {
+				continue;
+			}
+			String text = font.plainSubstrByWidth("• " + db.shortName() + "  " + size(bytes), col - 4);
+			g.drawString(font, text, left + (i % 2) * col, databasesTop + (i / 2) * LINE, MapTheme.TEXT);
+			i++;
+		}
+	}
+
+	/** Avanzamento o riepilogo, dall'alto dell'area di stato fin sopra i bottoni. */
 	private void drawStatus(GuiCanvas g) {
 		List<Line> lines = new ArrayList<>();
 		ImportRunner r = runner();
 		if (r == null) {
-			lines.add(new Line(Component.translatable("teoe_map.import.hint"), MapTheme.TEXT_DIM));
+			return;
 		} else if (!r.isDone()) {
 			lines.add(new Line(progressText(r.progress()), MapTheme.TEXT));
 		} else {

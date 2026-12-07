@@ -18,7 +18,6 @@ import java.sql.Connection;
 import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.util.Arrays;
-import java.util.EnumSet;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -94,8 +93,7 @@ class ImportBenchTest {
 			long baseline = Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory();
 			sampler.start();
 			long t1 = System.nanoTime();
-			ImportRunner run = ImportRunner.start(storage, io, new ImportRunner.Options(xaero,
-					EnumSet.allOf(Database.class), true), LocalDateTime.now());
+			ImportRunner run = ImportRunner.start(storage, io, new ImportRunner.Options(xaero), LocalDateTime.now());
 			Result res = run.future().get(2, TimeUnit.HOURS);
 			long elapsed = System.nanoTime() - t1;
 			storage.closeAsync().get(5, TimeUnit.MINUTES);

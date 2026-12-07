@@ -19,11 +19,9 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -31,8 +29,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * Un import dei chunk di XaeroPlus nella mappa di un mondo (WP-98). Java puro: tutto gira sul thread di IO, a task
  * brevi, e scrive con {@link DimensionStore#reportInitial} (merge: vince la cella già presente, GUIDE §5.2).
  * <p>
- * <b>Fasi:</b> preparazione (apertura dei database scelti, tabelle e estremi di {@code x} per dimensione), backup
- * facoltativo ({@link ImportBackup}, dopo il flush della sessione accodato da {@link #start}), import, flush finale.
+ * <b>Fasi:</b> preparazione (apertura di tutti i database presenti nella cartella, tabelle e estremi di {@code x} per
+ * dimensione), backup ({@link ImportBackup}, sempre, dopo il flush della sessione accodato da {@link #start}; dal WP-99
+ * non è più un'opzione), import, flush finale.
  * <p>
  * <b>Lettura:</b> per dimensione, a <b>bande</b> di una colonna di tile L0 (256 chunk di {@code x}). Le righe delle
  * tabelle sono ordinate per {@code (x, z)}: all'inizio della banda una ricerca per ogni {@code x} con dati trova la prima
@@ -72,14 +71,12 @@ public final class ImportRunner {
 	}
 
 	/**
-	 * @param folder    la cartella di XaeroPlus ({@link XaeroPlusSource.Folder#path()})
-	 * @param databases i database da leggere (quelli assenti si ignorano)
-	 * @param backup    copia di backup dei dati di tEoE prima di scrivere
+	 * Dal WP-99 si leggono sempre tutti i database presenti nella cartella (i quattro di {@link Database}, nello stesso
+	 * modo per ogni server) e il backup si fa sempre, se c'è qualcosa da importare.
+	 *
+	 * @param folder la cartella di XaeroPlus ({@link XaeroPlusSource.Folder#path()})
 	 */
-	public record Options(Path folder, Set<Database> databases, boolean backup) {
-		public Options {
-			databases = databases.isEmpty() ? Set.of() : Set.copyOf(EnumSet.copyOf(databases));
-		}
+	public record Options(Path folder) {
 	}
 
 	/**
@@ -219,12 +216,10 @@ public final class ImportRunner {
 	 */
 	public static ImportRunner start(MapStorage storage, IoExecutor io, Options options, LocalDateTime time) {
 		ImportRunner r = new ImportRunner(storage, io, options, time);
-		if (options.backup()) {
-			storage.flushAll().exceptionally(t -> {
-				r.warnings.add("flush prima del backup non riuscito: " + rootMessage(t));
-				return null;
-			});
-		}
+		storage.flushAll().exceptionally(t -> {
+			r.warnings.add("flush prima del backup non riuscito: " + rootMessage(t));
+			return null;
+		});
 		io.run(r::prepare).exceptionally(r::crash);
 		return r;
 	}
@@ -256,9 +251,6 @@ public final class ImportRunner {
 	private void prepare() {
 		startedAt = System.nanoTime();
 		for (Database db : Database.values()) {
-			if (!options.databases().contains(db)) {
-				continue;
-			}
 			if (cancelled) {
 				finish(Phase.CANCELLED, null);
 				return;
@@ -304,22 +296,18 @@ public final class ImportRunner {
 		plans.sort((a, b) -> Integer.compare(XaeroPlusSource.DIMS.indexOf(a.dim), XaeroPlusSource.DIMS.indexOf(b.dim)));
 		progressDims = plans.size();
 		if (plans.isEmpty()) {
-			warnings.add("niente da importare: nessuna tabella con righe nei database scelti");
+			warnings.add("niente da importare: nessuna tabella con righe nei database della cartella");
 			finish(Phase.DONE, null);
 			return;
 		}
-		if (options.backup()) {
-			List<String> folders = new ArrayList<>();
-			for (DimPlan p : plans) {
-				folders.add(p.dim.folderName());
-			}
-			backup = new ImportBackup(storage.root(), folders, time);
-			backupStarted = true;
-			phase = Phase.BACKUP;
-			io.run(this::backupStep).exceptionally(this::crash);
-		} else {
-			startImport();
+		List<String> folders = new ArrayList<>();
+		for (DimPlan p : plans) {
+			folders.add(p.dim.folderName());
 		}
+		backup = new ImportBackup(storage.root(), folders, time);
+		backupStarted = true;
+		phase = Phase.BACKUP;
+		io.run(this::backupStep).exceptionally(this::crash);
 	}
 
 	private DimPlan plan(DimKey dim) {
