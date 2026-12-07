@@ -3,21 +3,23 @@ package com.teoe.map.classify.scan;
 import com.teoe.map.core.CellState;
 
 /**
- * Segnali di un chunk ed esito della classificazione (WP-71, GUIDE §6), in Java puro sulla descrizione neutra
+ * Segnali di un chunk ed esito della classificazione (WP-71, WP-101, GUIDE §6), in Java puro sulla descrizione neutra
  * {@link ScanChunk}.
  * <p>
  * Segnali: <b>G</b> generazione vecchia ({@link #oldGeneration}), <b>N</b> chunk nuovo dal palette
  * ({@link #paletteNew}), <b>U</b> chunk "being updated", old chunk a metà dell'aggiornamento del formato
- * ({@link #beingUpdated}), <b>F</b> fluidi che scorrono ({@link #flowingFluids}). Esito ({@link #classify}), vince la
- * prima riga vera:
+ * ({@link #beingUpdated}), <b>F</b> fluidi che scorrono ({@link #flowingFluids}), <b>C</b> palette non compattati
+ * (WP-101, {@link #compactedFresh}). Esito ({@link #classify}), vince la prima riga vera:
  * <ol>
- *   <li>End: N e non U; altre dimensioni: N, non U e non G → {@link CellState#NEW};</li>
+ *   <li>End: N e non U; altre dimensioni: (N o C), non U e non G → {@link CellState#NEW};</li>
  *   <li>non N, non U e G → {@link CellState#OLD_GEN};</li>
  *   <li>U → {@link CellState#OLD};</li>
  *   <li>non N → {@link CellState#OLD};</li>
  *   <li>(resta N e G, non U, fuori dall'End) F → {@link CellState#OLD};</li>
  *   <li>altrimenti nessun esito.</li>
  * </ol>
+ * C cambia un solo esito rispetto al WP-71: non N, non U, non G, C (fuori dall'End) passa da OLD (riga 4) a NEW. Si
+ * spegne con {@link #classify(ScanChunk, boolean)}.
  */
 public final class ScanRules {
 	public static final String BIOME_THE_END = "minecraft:the_end";
@@ -41,27 +43,104 @@ public final class ScanRules {
 	public static final int BEDROCK_NON_EMPTY_SECTION = 5;
 	/** Percentuale minima di sezioni "in aggiornamento" tra le non vuote per U (Nether ed End). */
 	public static final int UPDATING_SECTIONS_PERCENT = 25;
+	/** Sezioni fresche (non vuote, con un palette non compattato) da cui vale C (WP-101). */
+	public static final int COMPACTED_FRESH_SECTIONS = 3;
 
 	private ScanRules() {
 	}
 
-	/** Esito del chunk, oppure {@code null} se nessuna regola lo classifica (nessun report). */
+	/** Esito del chunk con C acceso, oppure {@code null} se nessuna regola lo classifica (nessun report). */
 	public static CellState classify(ScanChunk chunk) {
+		return classify(chunk, true);
+	}
+
+	/**
+	 * Esito del chunk, oppure {@code null} se nessuna regola lo classifica.
+	 *
+	 * @param compacted C acceso; spento dà esattamente gli esiti del WP-71
+	 */
+	public static CellState classify(ScanChunk chunk, boolean compacted) {
+		return evaluate(chunk).state(compacted);
+	}
+
+	/** Esito del WP-71 e se C lo cambia, per chi deve registrare i cambi (log del classificatore). */
+	public static Outcome evaluate(ScanChunk chunk) {
 		boolean end = chunk.dimension() == ScanDimension.END;
 		boolean g = oldGeneration(chunk);
 		boolean n = paletteNew(chunk);
 		boolean u = beingUpdated(chunk);
 		if (n && !u && (end || !g)) {
-			return CellState.NEW;
+			return new Outcome(CellState.NEW, false);
 		}
 		if (!n && !u && g) {
-			return CellState.OLD_GEN;
+			return new Outcome(CellState.OLD_GEN, false);
 		}
-		if (u || !n) {
-			return CellState.OLD;
+		if (u) {
+			return new Outcome(CellState.OLD, false);
+		}
+		if (!n) {
+			// Riga 4, qui anche non U e non G: C si calcola solo qui (l'End non ha C).
+			return new Outcome(CellState.OLD, compactedFresh(chunk));
 		}
 		// Resta solo N e G, non U, fuori dall'End: F si calcola solo qui.
-		return flowingFluids(chunk) ? CellState.OLD : null;
+		return new Outcome(flowingFluids(chunk) ? CellState.OLD : null, false);
+	}
+
+	/**
+	 * Esito di {@link #evaluate}.
+	 *
+	 * @param withoutCompacted esito del WP-71 (C spento), {@code null} = nessun esito
+	 * @param compactedNew C vale e cambia l'esito da OLD a NEW
+	 */
+	public record Outcome(CellState withoutCompacted, boolean compactedNew) {
+		/** Esito con C acceso ({@code true}) o spento. */
+		public CellState state(boolean compacted) {
+			return compacted && compactedNew ? CellState.NEW : withoutCompacted;
+		}
+	}
+
+	/**
+	 * Segnale C (WP-101): almeno {@value #COMPACTED_FRESH_SECTIONS} sezioni fresche ({@link ScanSection#fresh()}).
+	 * Sempre falso nell'End.
+	 */
+	public static boolean compactedFresh(ScanChunk chunk) {
+		return chunk.dimension() != ScanDimension.END
+				&& freshCount(chunk).fresh() >= COMPACTED_FRESH_SECTIONS;
+	}
+
+	/** Conteggio delle sezioni fresche di un chunk (WP-101), per C e per il log. */
+	public static FreshCount freshCount(ScanChunk chunk) {
+		int nonEmpty = 0;
+		int fresh = 0;
+		int blocks = 0;
+		int biomes = 0;
+		for (ScanSection section : chunk.sections()) {
+			if (!section.nonEmpty()) {
+				continue;
+			}
+			nonEmpty++;
+			if (section.fresh()) {
+				fresh++;
+			}
+			if (section.blocksUncompacted()) {
+				blocks++;
+			}
+			if (section.biomesUncompacted()) {
+				biomes++;
+			}
+		}
+		return new FreshCount(fresh, nonEmpty, blocks, biomes);
+	}
+
+	/**
+	 * Sezioni fresche di un chunk (WP-101), contando solo le non vuote.
+	 *
+	 * @param fresh sezioni con almeno un palette non compattato
+	 * @param nonEmpty sezioni non vuote
+	 * @param blocks sezioni con il palette dei blocchi non compattato
+	 * @param biomes sezioni con il palette dei biomi non compattato (una sezione può contare anche in {@code blocks})
+	 */
+	public record FreshCount(int fresh, int nonEmpty, int blocks, int biomes) {
 	}
 
 	/** Segnale G: generazione vecchia. */

@@ -22,6 +22,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.Strategy;
 import net.minecraft.world.level.material.Fluids;
@@ -158,6 +159,71 @@ class PacketChunkReaderTest {
 		assertEquals(1, chunk.sectionCount(), "la sezione rotta e le successive mancano");
 		assertTrue(chunk.section(0).nonEmpty());
 		assertEquals(CellState.NEW, ScanRules.classify(chunk));
+	}
+
+	/**
+	 * WP-101: una sezione riempita come fa la generazione (voci aggiunte in fondo, {@code air} e {@code plains}
+	 * iniziali che restano nel palette) è fresca; la stessa sezione passata dalla codifica del disco
+	 * ({@code pack}/{@code unpack}, quello che fa il codec del chunk salvato) non lo è più.
+	 */
+	@Test
+	void generatedSectionIsFreshAndSavedOneIsNot() {
+		LevelChunkSection linear = new LevelChunkSection(factory);
+		for (int x = 0; x < 16; x++) {
+			for (int z = 0; z < 16; z++) {
+				linear.setBlockState(x, 15, z, Blocks.DIRT.defaultBlockState());
+			}
+		}
+		for (int y = 0; y < 15; y++) {
+			for (int x = 0; x < 16; x++) {
+				for (int z = 0; z < 16; z++) {
+					linear.setBlockState(x, y, z, Blocks.STONE.defaultBlockState());
+				}
+			}
+		}
+		PalettedContainer<Holder<Biome>> biomeCells = (PalettedContainer<Holder<Biome>>) linear.getBiomes();
+		for (int cell = 0; cell < 63; cell++) {
+			biomeCells.set(cell & 3, cell >> 4, (cell >> 2) & 3, biomes.get(2)); // plains resta solo nell'ultima cella
+		}
+		LevelChunkSection hash = new LevelChunkSection(factory);
+		List<BlockState> many = manyStates(20);
+		for (int i = 0; i < many.size(); i++) {
+			int position = 19 - i; // prima comparsa in ordine inverso
+			hash.setBlockState(position & 15, 0, position >> 4, many.get(i));
+		}
+
+		FriendlyByteBuf generated = new FriendlyByteBuf(Unpooled.buffer());
+		linear.write(generated);
+		hash.write(generated);
+		ScanChunk fresh = new PacketChunkReader().read(generated, factory, 2, ScanDimension.OVERWORLD, 0, 31, 0, 0);
+		assertEquals(ScanSection.PaletteKind.LINEAR, fresh.section(0).kind());
+		assertTrue(fresh.section(0).blocksUncompacted(), "[air, dirt, stone]: air inutilizzata, stone per prima");
+		assertTrue(fresh.section(0).biomesUncompacted(), "[plains, forest] con forest per primo");
+		assertEquals(ScanSection.PaletteKind.HASH, fresh.section(1).kind());
+		assertTrue(fresh.section(1).blocksUncompacted());
+		assertFalse(fresh.section(1).biomesUncompacted(), "biomi a valore unico");
+		assertEquals(new ScanRules.FreshCount(2, 2, 2, 1), ScanRules.freshCount(fresh));
+
+		FriendlyByteBuf saved = new FriendlyByteBuf(Unpooled.buffer());
+		disk(linear).write(saved);
+		disk(hash).write(saved);
+		ScanChunk old = new PacketChunkReader().read(saved, factory, 2, ScanDimension.OVERWORLD, 0, 31, 0, 0);
+		assertEquals(ScanSection.PaletteKind.LINEAR, old.section(0).kind());
+		assertEquals(2, old.section(0).paletteSize(), "[stone, dirt]");
+		assertEquals(2, old.section(0).biomePaletteSize(), "[forest, plains], palette lineare");
+		assertEquals("minecraft:forest", old.section(0).biomeEntry(0));
+		assertEquals(ScanSection.PaletteKind.HASH, old.section(1).kind());
+		assertEquals(21, old.section(1).paletteSize(), "20 stati e air");
+		assertEquals(new ScanRules.FreshCount(0, 2, 0, 0), ScanRules.freshCount(old));
+	}
+
+	/** La sezione come la rilegge il server da un chunk salvato: palette ricostruiti da {@code pack}/{@code unpack}. */
+	private static LevelChunkSection disk(LevelChunkSection section) {
+		PalettedContainer<BlockState> states = PalettedContainer.unpack(factory.blockStatesStrategy(),
+				section.getStates().pack(factory.blockStatesStrategy())).getOrThrow();
+		PalettedContainer<Holder<Biome>> biomeCells = PalettedContainer.unpack(factory.biomeStrategy(),
+				((PalettedContainer<Holder<Biome>>) section.getBiomes()).pack(factory.biomeStrategy())).getOrThrow();
+		return new LevelChunkSection(states, biomeCells);
 	}
 
 	/** {@code count} stati diversi, tutti non aria. */

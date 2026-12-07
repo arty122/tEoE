@@ -15,6 +15,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.GlobalPalette;
 import net.minecraft.world.level.chunk.HashMapPalette;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.LinearPalette;
 import net.minecraft.world.level.chunk.Palette;
 import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
@@ -31,7 +32,7 @@ import java.util.Map;
  * Adattatore sottile tra il pacchetto del chunk e la descrizione neutra {@link ScanChunk} (WP-71). Gira sul worker:
  * decodifica le sezioni dal buffer del pacchetto (dal basso, come {@code LevelChunkSection.read}) in sezioni
  * temporanee, senza un {@code LevelChunk} e senza toccare il {@code ClientLevel}; poi ne legge contatore, palette dei
- * blocchi e dei biomi e indici delle posizioni.
+ * blocchi e dei biomi, indici delle posizioni e, per un palette lineare dei biomi, indici delle 64 celle (WP-101).
  * <p>
  * Non thread-safe (array di lavoro riusati): un'istanza per thread.
  */
@@ -39,6 +40,7 @@ final class PacketChunkReader {
 	private final StateTable states;
 	private final ScanSectionBuilder builder;
 	private final int[] indexes = new int[ScanSectionBuilder.POSITIONS];
+	private final int[] biomeIndexes = new int[ScanSectionBuilder.BIOME_CELLS];
 	private IdMap<Holder<Biome>> biomeMap;
 	private String[] biomeNames;
 
@@ -100,7 +102,21 @@ final class PacketChunkReader {
 			storage.unpack(indexes);
 			positions = indexes;
 		}
-		return builder.build(!section.hasOnlyAir(), kind, entries, positions, biomePalette(section, factory));
+		return builder.build(!section.hasOnlyAir(), kind, entries, positions, biomePalette(section, factory),
+				biomeIndexes(section));
+	}
+
+	/** Indici delle celle dei biomi per un palette lineare; {@code null} per il valore unico e il globale (WP-101). */
+	private int[] biomeIndexes(LevelChunkSection section) {
+		if (!(section.getBiomes() instanceof PalettedContainer<Holder<Biome>> container)) {
+			return null;
+		}
+		PalettedContainer.Data<Holder<Biome>> data = container.data;
+		if (!(data.palette() instanceof LinearPalette) || data.storage().getBits() == 0) {
+			return null;
+		}
+		data.storage().unpack(biomeIndexes);
+		return biomeIndexes;
 	}
 
 	/** Voci del palette dei biomi come id; per il palette globale tutto il registro in ordine di id. */
