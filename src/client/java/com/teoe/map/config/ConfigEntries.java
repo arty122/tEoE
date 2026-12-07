@@ -837,10 +837,9 @@ public final class ConfigEntries {
 						new ColorEntry("map.highway_color", "highwayColor", key("map.highway_color"),
 								tip("map.highway_color"), TeoeMapConfig::highwayArgb,
 								(c, argb) -> c.highwayColor = TeoeMapConfig.formatColor(argb), d.highwayArgb()))),
-				// WP-95: gruppo chiudibile dei disegni, chiuso di default.
+				// WP-95: gruppo chiudibile dei disegni, chiuso di default; WP-97: solo lo stile di default delle forme
+				// nuove (via Mostra i disegni).
 				new Group("map.drawings", key("map.drawings"), tip("map.drawings"), false, List.of(
-						toggle("map.show_drawings", "showDrawings", true, c -> c.showDrawings,
-								(c, v) -> c.showDrawings = v, d.showDrawings),
 						new ColorEntry("map.drawing_line_color", "drawingLineColor", key("map.drawing_line_color"),
 								tip("map.drawing_line_color"), TeoeMapConfig::drawingLineArgb,
 								(c, argb) -> c.drawingLineColor = TeoeMapConfig.formatColor(argb), d.drawingLineArgb()),

@@ -69,7 +69,6 @@ class ConfigEntriesTest {
 		CATEGORY_OF.put("showGrid", "map");
 		CATEGORY_OF.put("showHighways", "map");
 		CATEGORY_OF.put("highwayColor", "map");
-		CATEGORY_OF.put("showDrawings", "map");
 		CATEGORY_OF.put("drawingLineColor", "map");
 		CATEGORY_OF.put("drawingLineWidth", "map");
 		CATEGORY_OF.put("drawingFillColor", "map");
@@ -162,7 +161,7 @@ class ConfigEntriesTest {
 	void sameEntriesInTheSameOrderAsTheOldScreen() {
 		assertEquals(List.of("overlay.nether_alpha", "overlay.inset"), ids(category("overlay")));
 		assertEquals(List.of("map.background", "map.grid", "map.show_highways", "map.highway_color",
-				"map.show_drawings", "map.drawing_line_color", "map.drawing_line_width", "map.drawing_fill_color",
+				"map.drawing_line_color", "map.drawing_line_width", "map.drawing_fill_color",
 				"map.hide_coords", "map.show_pins",
 				"map.screenshot_checkpoints", "map.screenshot_pins"), ids(category("map")));
 		assertEquals(List.of("minimap.enabled", "minimap.position", "minimap.size"), ids(category("minimap")));
@@ -216,13 +215,13 @@ class ConfigEntriesTest {
 		assertEquals(List.of("map.show_highways", "map.highway_color"),
 				groups.get("map.highways").entries().stream().map(Entry::id).toList());
 		assertEquals(Kind.COLOR, groups.get("map.highways").entries().get(1).kind());
-		// WP-95: il gruppo dei disegni, chiuso di default, dopo le highway
+		// WP-95: il gruppo dei disegni, chiuso di default, dopo le highway; WP-97: tre voci, via Mostra i disegni
 		assertFalse(groups.get("map.drawings").expanded(), "i disegni (WP-95) sono chiusi di default");
-		assertEquals(List.of("map.show_drawings", "map.drawing_line_color", "map.drawing_line_width",
-				"map.drawing_fill_color"), groups.get("map.drawings").entries().stream().map(Entry::id).toList());
-		assertEquals(List.of(Kind.BOOL, Kind.COLOR, Kind.INT_SLIDER, Kind.COLOR),
+		assertEquals(List.of("map.drawing_line_color", "map.drawing_line_width", "map.drawing_fill_color"),
+				groups.get("map.drawings").entries().stream().map(Entry::id).toList());
+		assertEquals(List.of(Kind.COLOR, Kind.INT_SLIDER, Kind.COLOR),
 				groups.get("map.drawings").entries().stream().map(Entry::kind).toList());
-		IntEntry width = (IntEntry) groups.get("map.drawings").entries().get(2);
+		IntEntry width = (IntEntry) groups.get("map.drawings").entries().get(1);
 		assertEquals(TeoeMapConfig.MIN_DRAWING_LINE_WIDTH, width.min());
 		assertEquals(TeoeMapConfig.MAX_DRAWING_LINE_WIDTH, width.max());
 		assertTrue(groups.get("nav.trail_states").expanded());

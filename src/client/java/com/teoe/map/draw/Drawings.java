@@ -89,16 +89,21 @@ public final class Drawings {
 
 	/** Il tasto destro in modalità disegno: il menu della forma sotto il cursore (la più recente); fuori, nulla. */
 	private static void onRightClick(double x, double y) {
-		DrawingStore s = current();
 		MapController controller = MapController.get();
 		MapView view = controller.currentView();
-		if (s == null || view == null || !TeoeMapConfig.get().showDrawings) {
-			return;
-		}
-		Camera cam = controller.camera();
-		Drawing d = DrawingGeometry.hitTest(s.all(), view, cam, cam.width(), cam.height(), x, y);
+		Drawing d = view == null ? null : at(view, controller.camera(), x, y);
 		if (d != null) {
 			DrawingMenu.open(d, x, y);
 		}
+	}
+
+	/**
+	 * La forma che il tasto destro aprirebbe nel punto {@code (x, y)} della mappa aperta ({@link DrawingGeometry#hitTest}
+	 * sulla camera della mappa: la più recente sotto il punto); {@code null} se nessuna o senza sessione. Per il menu
+	 * della forma e per l'evidenziazione di {@code MapHud} (WP-97). Render/main thread.
+	 */
+	public static @Nullable Drawing at(MapView view, Camera cam, double x, double y) {
+		DrawingStore s = current();
+		return s == null ? null : DrawingGeometry.hitTest(s.all(), view, cam, cam.width(), cam.height(), x, y);
 	}
 }

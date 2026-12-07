@@ -487,14 +487,13 @@ class TeoeMapConfigTest {
 	 * ({@code #RRGGBB} opaco) e un valore non valido torna al default; una config senza il campo prende il default.
 	 */
 	/**
-	 * WP-95: i quattro campi dei disegni hanno i default, fanno il round-trip (colori con l'alpha, normalizzati in
-	 * {@code #AARRGGBB}), un colore non valido torna al default, lo spessore si riporta in 1..16, e una config precedente
-	 * senza i campi li prende di default senza {@code .corrupt} né riscrittura.
+	 * WP-95: i campi dei disegni (WP-97: tre, {@code showDrawings} è tolto) hanno i default, fanno il round-trip (colori
+	 * con l'alpha, normalizzati in {@code #AARRGGBB}), un colore non valido torna al default, lo spessore si riporta in
+	 * 1..16, e una config precedente senza i campi li prende di default senza {@code .corrupt} né riscrittura.
 	 */
 	@Test
 	void drawingFieldsDefaultRoundTripAndSanitize() throws Exception {
 		TeoeMapConfig d = TeoeMapConfig.loadOrCreate(file());
-		assertTrue(d.showDrawings);
 		assertEquals("#FFFFD54F", d.drawingLineColor);
 		assertEquals("#50FFD54F", d.drawingFillColor);
 		assertEquals(2, d.drawingLineWidth);
@@ -502,13 +501,11 @@ class TeoeMapConfigTest {
 		assertEquals(TeoeMapConfig.DEFAULT_DRAWING_FILL_COLOR, d.drawingFillArgb());
 
 		TeoeMapConfig c = new TeoeMapConfig();
-		c.showDrawings = false;
 		c.drawingLineColor = "#80ff0000";
 		c.drawingFillColor = "00FF00";
 		c.drawingLineWidth = 9;
 		c.write(file());
 		TeoeMapConfig r = TeoeMapConfig.load(file());
-		assertFalse(r.showDrawings);
 		assertEquals("#80FF0000", r.drawingLineColor);
 		assertEquals(0xFF00FF00, r.drawingFillArgb());
 		assertEquals(9, r.drawingLineWidth);
@@ -527,18 +524,42 @@ class TeoeMapConfigTest {
 		assertEquals(TeoeMapConfig.MIN_DRAWING_LINE_WIDTH, TeoeMapConfig.load(file()).drawingLineWidth);
 
 		JsonObject json = JsonParser.parseString(new TeoeMapConfig().toJson()).getAsJsonObject();
-		for (String f : new String[] {"showDrawings", "drawingLineColor", "drawingLineWidth", "drawingFillColor"}) {
+		for (String f : new String[] {"drawingLineColor", "drawingLineWidth", "drawingFillColor"}) {
 			assertTrue(json.has(f), f);
 			json.remove(f);
 		}
 		Files.writeString(file(), json.toString(), StandardCharsets.UTF_8);
 		TeoeMapConfig old = TeoeMapConfig.loadOrCreate(file());
-		assertTrue(old.showDrawings);
 		assertEquals(TeoeMapConfig.DEFAULT_DRAWING_LINE_COLOR, old.drawingLineArgb());
 		assertEquals(TeoeMapConfig.DEFAULT_DRAWING_FILL_COLOR, old.drawingFillArgb());
 		assertEquals(TeoeMapConfig.DEFAULT_DRAWING_LINE_WIDTH, old.drawingLineWidth);
 		assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")));
 		assertEquals(json.toString(), Files.readString(file()), "il file non viene riscritto alla lettura");
+	}
+
+	/**
+	 * WP-97: {@code showDrawings} (WP-95) è tolto: in una config salvata, acceso o spento, si ignora senza
+	 * {@code .corrupt} né riscrittura alla lettura e sparisce al salvataggio; gli altri campi dei disegni restano.
+	 */
+	@Test
+	void oldShowDrawingsIsIgnoredAndDisappearsOnSave() throws Exception {
+		assertFalse(JsonParser.parseString(new TeoeMapConfig().toJson()).getAsJsonObject().has("showDrawings"));
+		for (boolean value : new boolean[] {false, true}) {
+			JsonObject json = JsonParser.parseString(new TeoeMapConfig().toJson()).getAsJsonObject();
+			json.addProperty("showDrawings", value);
+			json.addProperty("drawingLineWidth", 7);
+			Files.writeString(file(), json.toString(), StandardCharsets.UTF_8);
+
+			TeoeMapConfig c = TeoeMapConfig.loadOrCreate(file());
+			assertEquals(7, c.drawingLineWidth);
+			assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")));
+			assertEquals(json.toString(), Files.readString(file()), "il file non viene riscritto alla lettura");
+
+			c.write(file());
+			JsonObject saved = JsonParser.parseString(Files.readString(file())).getAsJsonObject();
+			assertFalse(saved.has("showDrawings"), "sparisce al salvataggio");
+			assertEquals(7, saved.get("drawingLineWidth").getAsInt());
+		}
 	}
 
 	@Test
