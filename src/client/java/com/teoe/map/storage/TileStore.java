@@ -109,6 +109,11 @@ final class TileStore implements DimensionStore {
 		synchronized (lock) {
 			checkOpen();
 			Tile t0 = acquire(0, cx, cz);
+			if (t0.loading && io.isIoThread()) {
+				// WP-98: dal thread di IO (fill, import) un tile creato in gioco e ancora in caricamento si unisce
+				// subito al disco, così il risultato dice se la cella c'era già (non solo l'overlay in RAM)
+				ensureReady(t0);
+			}
 			int cell = Lod.cellIndex(0, cx, cz);
 			if (LodPyramid.stateId(t0.data, cell) != 0) {
 				return false;

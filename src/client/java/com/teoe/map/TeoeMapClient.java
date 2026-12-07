@@ -14,6 +14,7 @@ import com.teoe.map.elytra.ElytraWorld;
 import com.teoe.map.elytra.look.RotationControl;
 import com.teoe.map.elytra.render.ElytraWorldRenderer;
 import com.teoe.map.highway.Highways;
+import com.teoe.map.importer.ImportController;
 import com.teoe.map.minimap.Minimap;
 import com.teoe.map.nav.NavActions;
 import com.teoe.map.nav.NavQuickClick;
@@ -52,6 +53,7 @@ public class TeoeMapClient implements ClientModInitializer {
 		NavActions.register(MapActions.registry()); // le azioni di navigazione (action non dipende da nav)
 		NavQuickClick.init(); // dopo MapActions: click della rotellina sulla mappa (WP-31)
 		Drawings.init(); // dopo MapActions: forme della modalità disegno, store per mondo e menu del tasto destro (WP-95)
+		ImportController.init(); // import dei chunk di XaeroPlus dalla config: il DISCONNECT lo interrompe (WP-98)
 		DebugCommands.init(); // /teoemap … solo con -Dteoe_map.debugCommands=true, tranne elytra dump (WP12, WP-49, WP-53)
 		DebugOverlay.init(); // dopo MapController: si disegna sopra la mappa
 		GameHost.init(); // in fondo (WP-49): API pubblica pronta, poi i plugin dell'entrypoint "teoe_map"
