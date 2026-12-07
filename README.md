@@ -58,8 +58,9 @@ azione stanno nel menu del goal e sul click della rotellina, i pin si mettono co
 - **Cella sotto il cursore** (sempre attiva, solo nella mappa grande): si evidenzia il chunk sotto il cursore;
   nell'overlay il chunk del Nether se sei nel Nether, altrimenti quello dell'Overworld.
 - **Legenda e bottoni** della mappa aperta stanno nella stessa posizione scelta per la minimappa (*Minimappa →
-  Posizione*, nascosta a mappa aperta): sopra il lucchetto, il bottone delle viste, quello della navigazione, quello
-  delle opzioni e *Disegna*, sotto la legenda. In alto e al
+  Posizione*, nascosta a mappa aperta): sopra, in un riquadro, il lucchetto, il bottone delle viste, quello della
+  navigazione, quello delle opzioni e *Disegna*, sotto la legenda. Un click nel riquadro fuori dai bottoni non fa
+  nulla. In alto e al
   centro i bottoni stanno fermi e la legenda, che cambia altezza con la vista e con le celle presunte delle trail, cresce
   verso il basso. In basso il blocco sta sopra la barra e la riga di stato delle code e si alza quando la legenda si
   allunga (al centro solo se la legenda non ci sta).
@@ -121,8 +122,8 @@ azione stanno nel menu del goal e sul click della rotellina, i pin si mettono co
   facoltativo (`#AARRGGBB`; senza, il *Colore* della config). Il file si rilegge entrando in un mondo; se non è valido compare un errore in chat e
   nessuna linea, e il file resta com'è. Nell'overlay le highway solo del Nether stanno ×8.
 - **Modalità disegno** (bottone *Disegna*, la matita in fondo alla riga dei bottoni): legenda e bottoni lasciano il
-  posto a una colonna in basso a sinistra con *Segmento*, *Retta* (infinita, passa per i due punti), *Rettangolo*,
-  *Cerchio* e, in fondo, *Esci*. Si sceglie una forma (un altro click sulla stessa la toglie) e la si disegna con due
+  posto a una colonna nella stessa posizione (il lato e l'altezza della minimappa), in un riquadro, con *Segmento*,
+  *Retta* (infinita, passa per i due punti), *Rettangolo*, *Cerchio* e, in fondo, *Esci*. Si sceglie una forma (un altro click sulla stessa la toglie) e la si disegna con due
   click sulle celle: il primo click mette il primo punto, poi la forma segue il cursore e il secondo click la salva;
   la forma resta scelta per disegnarne un'altra. Le forme stanno sulle celle dei chunk: il rettangolo va da una cella
   all'altra, il cerchio ha il centro nella prima cella e il raggio fino alla seconda. Finché non si sta disegnando, il

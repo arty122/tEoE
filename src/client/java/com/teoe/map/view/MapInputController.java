@@ -57,10 +57,12 @@ import java.util.function.Supplier;
  * anche con {@code Ctrl}, va al suo gestore con i modificatori come prima.
  * <p>
  * <b>Modalità disegno (WP-95, {@link DrawMode}):</b> il bottone <i>Disegna</i> la accende; legenda e bottoni non
- * ricevono click e al loro posto c'è la colonna degli strumenti ({@link MapDrawToolbar}: un click sceglie o toglie lo
- * strumento, <i>Esci</i> spegne la modalità). Senza forma in costruzione il trascinamento sinistro è il pan (anche col
- * lucchetto: la camera è libera finché la modalità è accesa); con uno strumento scelto un click (entro
- * {@link #CLICK_SLOP_PX} per asse, come il poligono) mette il primo punto sulla cella sotto il cursore alla pressione.
+ * ricevono click e al loro posto c'è la colonna degli strumenti ({@link MapDrawToolbar}, dal WP-96 nella posizione
+ * della minimappa: un click sceglie o toglie lo strumento, <i>Esci</i> spegne la modalità, un click nel riquadro fuori
+ * dai bottoni non fa nulla, come nel riquadro della riga dei bottoni a modalità spenta). Senza forma in costruzione
+ * il trascinamento sinistro è il pan (anche col lucchetto: la camera è libera finché la modalità è accesa); con uno
+ * strumento scelto un click (entro {@link #CLICK_SLOP_PX} per asse, come il poligono) mette il primo punto sulla cella
+ * sotto il cursore alla pressione.
  * Durante la costruzione il trascinamento non fa nulla, la mappa scorre al bordo ({@link EdgePan}) e il secondo click
  * finisce la forma, che va al gestore di {@link #setDrawHandler}. Il click destro annulla la forma in costruzione,
  * altrimenti va al gestore di {@link #setDrawRightClickHandler} (le forme); niente selezioni, poligoni, menu del punto
@@ -266,6 +268,8 @@ public final class MapInputController {
 					edgePan.stop();
 				} else if (draw.active() && c != null && c.toolbar().exit().contains(x, y)) {
 					exitDrawMode();
+				} else if (draw.active() && c != null && c.toolbar().contains(x, y)) {
+					// WP-96: il riquadro della colonna fuori dai bottoni non fa nulla
 				} else if (draw.active()) {
 					drawPress(x, y); // WP-95: niente bottoni, selezioni né poligoni, anche con Shift o Ctrl
 				} else if (c != null && c.lock().contains(x, y)) {
@@ -278,6 +282,8 @@ public final class MapInputController {
 					configButtonHandler.run();
 				} else if (c != null && c.drawBtn().contains(x, y)) {
 					enterDrawMode();
+				} else if (c != null && c.buttonsPanel().contains(x, y)) {
+					// WP-96: il riquadro dei bottoni fuori dai bottoni (margine e distacchi) non fa nulla
 				} else if ((modifiers & GLFW.GLFW_MOD_SHIFT) != 0) {
 					cancelPolygon(); // WP-84: lo Shift + trascinamento sostituisce il poligono in costruzione
 					selecting = true;
