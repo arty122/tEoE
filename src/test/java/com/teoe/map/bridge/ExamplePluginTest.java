@@ -21,7 +21,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 
-/** L'esempio di {@code docs/API.md} ({@link ExamplePlugin}) sulla facciata pura, con un host finto (WP-49). */
+/** L'esempio di {@code API.md} ({@link ExamplePlugin}) sulla facciata pura, con un host finto (WP-49). */
 class ExamplePluginTest {
 	@TempDir
 	Path root;
@@ -43,7 +43,7 @@ class ExamplePluginTest {
 			assertEquals(1, own.size());
 			assertEquals("Spawn", own.getFirst().name());
 			List<NavAction> ow = api.navigation().tasks(MapDimension.OVERWORLD);
-			assertEquals(List.of("Torna allo spawn"), ow.stream().map(NavAction::label).toList());
+			assertEquals(List.of("Back to spawn"), ow.stream().map(NavAction::label).toList());
 
 			ChunkEvents.classified(DimKey.OVERWORLD, 1, 1, CellState.NEW, true);
 			ChunkEvents.classified(DimKey.OVERWORLD, 2, 1, CellState.OLD, true);
@@ -58,7 +58,7 @@ class ExamplePluginTest {
 			assertEquals(3, plugin.portals());
 			MapPin first = api.pins().own().getFirst();
 			assertEquals("example_mod:textures/pin/portal.png", first.icon());
-			assertEquals("Portale", first.label());
+			assertEquals("Portal", first.label());
 			// Il giocatore toglie un portale dalla mappa: la mod lo sa.
 			PinActions.remove(Objects.requireNonNull(host.pins.get(first.id())), host.pins);
 			assertEquals(2, plugin.portals());
