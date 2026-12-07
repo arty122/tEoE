@@ -1,6 +1,7 @@
 package com.teoe.map.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -9,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.teoe.map.config.ConfigEntries.Action;
 import com.teoe.map.config.ConfigEntries.BoolEntry;
 import com.teoe.map.config.ConfigEntries.Category;
 import com.teoe.map.config.ConfigEntries.ColorEntry;
@@ -196,6 +198,20 @@ class ConfigEntriesTest {
 				assertEquals(Kind.COLOR, e.kind());
 				assertEquals(ConfigEntries.stateName(TeoeMapConfig.STATES.get(j)), e.name());
 			}
+		}
+	}
+
+	@Test
+	void importFromXaeroPlusIsTheLastNodeOfTheMapTab() {
+		// WP-98: un bottone, non una voce: nessun campo della config, nessun valore nella bozza
+		List<Node> nodes = category("map").nodes();
+		Action a = assertInstanceOf(Action.class, nodes.getLast());
+		assertEquals(ConfigEntries.IMPORT_XAEROPLUS, a.id());
+		assertEquals(new Key(ConfigEntries.KEY + "map.import_xaeroplus"), a.title());
+		assertEquals(new Key(ConfigEntries.KEY + "map.import_xaeroplus.tooltip"), a.tooltip());
+		assertEquals(new Key(ConfigEntries.KEY + "map.import_xaeroplus.unavailable"), a.unavailableTooltip());
+		for (Category c : ConfigEntries.categories()) {
+			assertEquals(c.id().equals("map") ? 1 : 0, c.nodes().stream().filter(n -> n instanceof Action).count());
 		}
 	}
 
@@ -792,6 +808,11 @@ class ConfigEntriesTest {
 						collect(g.tooltip(), keys);
 					}
 					case Entry<?> e -> {
+					}
+					case Action a -> {
+						collect(a.title(), keys);
+						collect(a.tooltip(), keys);
+						collect(a.unavailableTooltip(), keys);
 					}
 				}
 			}

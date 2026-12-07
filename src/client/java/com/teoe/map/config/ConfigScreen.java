@@ -3,6 +3,7 @@ package com.teoe.map.config;
 import com.teoe.map.compat.Client;
 import com.teoe.map.compat.GuiCanvas;
 import com.teoe.map.compat.Widgets;
+import com.teoe.map.config.ConfigEntries.Action;
 import com.teoe.map.config.ConfigEntries.BoolEntry;
 import com.teoe.map.config.ConfigEntries.Category;
 import com.teoe.map.config.ConfigEntries.ColorEntry;
@@ -17,6 +18,7 @@ import com.teoe.map.config.ConfigEntries.Node;
 import com.teoe.map.config.ConfigEntries.Note;
 import com.teoe.map.config.ConfigEntries.SliderEntry;
 import com.teoe.map.config.ConfigEntries.TextEntry;
+import com.teoe.map.importer.XaeroImportScreen;
 import com.teoe.map.render.MapTheme;
 import com.teoe.map.view.MapController;
 
@@ -291,7 +293,40 @@ public final class ConfigScreen extends Screen {
 				addEntry(e, y, indent);
 				yield y + ROW;
 			}
+			case Action a -> {
+				addAction(a, y, indent);
+				yield y + ROW;
+			}
 		};
+	}
+
+	/**
+	 * WP-98: la riga di un {@link Action}, un bottone largo quanto la lista. Spento quando l'azione non si può fare
+	 * (l'import di XaeroPlus fuori da un mondo), con il tooltip che dice perché. La schermata aperta torna qui alla
+	 * chiusura: bozza, scheda e scorrimento restano (questa istanza).
+	 */
+	private void addAction(Action a, int y, int indent) {
+		Row row = new Row(y, ROW);
+		boolean available = actionAvailable(a);
+		Button b = Button.builder(text(a.title()), btn -> openAction(a))
+				.tooltip(Tooltip.create(text(available ? a.tooltip() : a.unavailableTooltip())))
+				.bounds(listX + PAD + indent, 0, listW - 2 * PAD - indent, WIDGET).build();
+		b.active = available;
+		row.add(addRenderableWidget(b), 1);
+		rows.add(row);
+	}
+
+	private static boolean actionAvailable(Action a) {
+		return switch (a.id()) {
+			case ConfigEntries.IMPORT_XAEROPLUS -> XaeroImportScreen.available();
+			default -> false;
+		};
+	}
+
+	private void openAction(Action a) {
+		if (ConfigEntries.IMPORT_XAEROPLUS.equals(a.id()) && XaeroImportScreen.available()) {
+			Client.setScreen(XaeroImportScreen.create(this));
+		}
 	}
 
 	private void toggleGroup(Group g) {

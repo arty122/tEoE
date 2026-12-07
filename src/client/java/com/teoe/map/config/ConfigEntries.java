@@ -41,6 +41,8 @@ import java.util.regex.Pattern;
 public final class ConfigEntries {
 	/** Prefisso delle chiavi di traduzione della config. */
 	public static final String KEY = "teoe_map.config.";
+	/** L'{@link Action} che apre l'import di XaeroPlus (WP-98). */
+	public static final String IMPORT_XAEROPLUS = "map.import_xaeroplus";
 
 	private static final Pattern INTEGER = Pattern.compile("-?\\d+");
 	private static final Pattern DECIMAL = Pattern.compile("-?(\\d+([.,]\\d*)?|[.,]\\d+)");
@@ -133,18 +135,29 @@ public final class ConfigEntries {
 					case Group g -> out.addAll(g.entries());
 					case Note note -> {
 					}
+					case Action action -> {
+					}
 				}
 			}
 			return out;
 		}
 	}
 
-	/** Un elemento di una categoria: voce, gruppo o nota. */
-	public sealed interface Node permits Entry, Group, Note {
+	/** Un elemento di una categoria: voce, gruppo, nota o bottone. */
+	public sealed interface Node permits Entry, Group, Note, Action {
 	}
 
 	/** Un testo fisso (come {@code colors.note}). */
 	public record Note(Label text) implements Node {
+	}
+
+	/**
+	 * Un bottone largo quanto la riga che apre un'altra schermata (WP-98: <i>Importa da XaeroPlus…</i>). Non è un campo
+	 * della config: la schermata sa dall'{@code id} cosa apre e quando è attivo.
+	 *
+	 * @param unavailableTooltip il tooltip quando il bottone è spento (es. fuori da un mondo)
+	 */
+	public record Action(String id, Label title, Label tooltip, Label unavailableTooltip) implements Node {
 	}
 
 	/**
@@ -857,7 +870,10 @@ public final class ConfigEntries {
 				toggle("map.screenshot_checkpoints", "screenshotCheckpoints", true, c -> c.screenshotCheckpoints,
 						(c, v) -> c.screenshotCheckpoints = v, d.screenshotCheckpoints),
 				toggle("map.screenshot_pins", "screenshotPins", true, c -> c.screenshotPins,
-						(c, v) -> c.screenshotPins = v, d.screenshotPins))));
+						(c, v) -> c.screenshotPins = v, d.screenshotPins),
+				// WP-98: in fondo alla scheda, l'import dei chunk di XaeroPlus (solo in un mondo)
+				new Action(IMPORT_XAEROPLUS, key(IMPORT_XAEROPLUS), tip(IMPORT_XAEROPLUS),
+						key(IMPORT_XAEROPLUS + ".unavailable")))));
 
 		out.add(new Category("minimap", key("minimap"), List.of(
 				toggle("minimap.enabled", "minimapEnabled", true, c -> c.minimapEnabled,

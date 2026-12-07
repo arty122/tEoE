@@ -157,6 +157,38 @@ checkpoint creato, pin aggiunto o rimosso, azione accodata, goal saltato) e avan
 sopra la hotbar, visibile anche a mappa aperta. Quando *Finisci qui* (o la fine di una trail) disconnette, il
 messaggio va solo nel log del gioco.
 
+### Import da XaeroPlus
+
+In fondo alla scheda Mappa, **Importa da XaeroPlus…** porta nella mappa i chunk che XaeroPlus ha già classificato. Il
+bottone funziona solo in un mondo (dal menu principale è spento): l'import scrive nella mappa del mondo in cui sei.
+Servono i database che XaeroPlus salva con *Save/Load … to Disk* attivo nei suoi moduli, in
+`XaeroWorldMap/<mondo>/` (`Multiplayer_<server>` o il nome del mondo in singleplayer):
+
+| Database di XaeroPlus | Diventa |
+|---|---|
+| `XaeroPlusPaletteNewChunks.db` (Palette NewChunks) | Nuovi |
+| `XaeroPlusPaletteNewChunksInverse.db` (Palette NewChunks, chunk analizzati e non nuovi) | Vecchi |
+| `XaeroPlusOldChunks.db` (OldChunks) | Vecchi (pre-1.12) |
+| `XaeroPlusOldBiomes.db` (OldBiomes: biomi della 1.12.2 col seed di 2b2t, utile solo su 2b2t; solo Overworld) | Vecchi (pre-1.12) |
+
+I database dei liquidi (`XaeroPlusNewChunks*.db`) e `ModernChunks` non si leggono. Un chunk che XaeroPlus dà nuovo e
+di generazione vecchia, o nuovo e non nuovo, si scarta. Le celle che tEoE ha già **non cambiano**: l'import riempie
+solo quelle vuote (vince sempre la prima classificazione). La finestra elenca le cartelle di `XaeroWorldMap` con i
+database e preseleziona quella del server; il campo sotto accetta il percorso di un'altra cartella (per esempio di
+un'altra istanza). Ogni database si può escludere. Durante l'import la finestra mostra l'avanzamento (si può chiudere:
+l'import continua, e riaperta lo mostra) e alla fine il riepilogo per dimensione: celle scritte per stato, celle che
+tEoE aveva già, chunk scartati. *Interrompi* e la disconnessione fermano l'import: quello già importato resta. I
+database di XaeroPlus si leggono soltanto (si possono importare anche con XaeroPlus aperto sullo stesso mondo, ma i
+chunk che aggiunge nel frattempo potrebbero mancare: per un import completo meglio a XaeroPlus spento).
+
+**Backup** (*Copia di backup*, attiva di default): prima di scrivere, la mod copia la mappa di tEoE delle dimensioni
+che l'import tocca in `teoe_map/<mondo>/backup/pre-import-<data>-<ora>/<dimensione>/` (`minecraft_overworld`,
+`minecraft_the_nether`, `minecraft_the_end`). Per **tornare a prima dell'import**, a gioco chiuso: cancella la cartella
+della dimensione in `teoe_map/<mondo>/` e mettici al suo posto quella del backup (con lo stesso nome). Il backup ha
+solo i tile e `index.bin`: il registro del trail follower (`trail-log.bin`) della cartella attuale va copiato a parte
+se lo vuoi tenere. Una cartella vuota nel backup vuol dire che quella dimensione non aveva dati. I backup non si
+cancellano da soli.
+
 ### Navigazione
 
 - **Raggio di arrivo con l'elytra** e **raggio di arrivo dei goal in OW e nell'End**: un goal è raggiunto quando la
