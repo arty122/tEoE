@@ -9,7 +9,8 @@ import org.lwjgl.glfw.GLFW;
 
 /**
  * L'inerzia del pan nell'input della mappa (WP-70): la mappa scivola dopo un trascinamento veloce; un click, il blocco
- * della camera e {@code reset} la fermano; il pan del trascinamento resta quello di prima.
+ * della camera e {@code reset} la fermano; il pan del trascinamento resta quello di prima. WP-100: attrito di 0,22 s, la
+ * scivolata continua durante lo zoom fluido.
  */
 class MapInputInertiaTest {
 	private static final double EPS = 1e-9;
@@ -98,5 +99,34 @@ class MapInputInertiaTest {
 		double x = camera.centerX();
 		frame();
 		assertTrue(camera.centerX() < x);
+		assertTrue(camera.pixelsPerChunk() > 4); // WP-100: lo zoom fluido va avanti insieme alla scivolata
+		for (int i = 0; i < 100; i++) {
+			frame();
+		}
+		assertEquals(4 * MapInputController.ZOOM_STEP, camera.pixelsPerChunk(), 0);
+	}
+
+	@Test
+	void glideWithTheShorterFriction() {
+		assertEquals(0.22, PanInertia.FRICTION_SEC, 0); // WP-100: da 0,3
+		fastDrag();
+		double start = camera.centerX();
+		long t0 = now;
+		double prev = start;
+		while (true) {
+			frame();
+			if (camera.centerX() == prev) {
+				break;
+			}
+			prev = camera.centerX();
+			assertTrue(now - t0 < 2_000_000_000L);
+		}
+		double travelPx = (start - camera.centerX()) * 4;
+		// Strada al massimo v₀ · attrito (1250 px/s · 0,22 s = 275 px, con la 0,3 sarebbero 375 px); la velocità
+		// stimata è poco sotto i 1250 px/s e la scivolata finisce sotto i 10 px/s.
+		assertTrue(travelPx < 1250 * 0.22, "strada " + travelPx);
+		assertTrue(travelPx > 0.9 * 1250 * 0.22, "strada " + travelPx);
+		// Durata attrito · ln(v₀ / 10): circa 1,06 s (con la 0,3 erano 1,45 s).
+		assertTrue(now - t0 < 1_200_000_000L, "durata " + (now - t0));
 	}
 }

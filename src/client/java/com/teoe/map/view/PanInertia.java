@@ -18,8 +18,8 @@ import org.jetbrains.annotations.Nullable;
 final class PanInertia {
 	/** Costante di tempo della media della velocità durante il trascinamento. */
 	static final double SMOOTHING_SEC = 0.05;
-	/** Costante di tempo dell'attrito: la velocità si riduce di {@code e} volte ogni {@value} s. */
-	static final double FRICTION_SEC = 0.3;
+	/** Costante di tempo dell'attrito: la velocità si riduce di {@code e} volte ogni {@value} s (WP-100: prima 0,3). */
+	static final double FRICTION_SEC = 0.22;
 	/** Velocità minima al rilascio per scivolare, in pixel della GUI al secondo. */
 	static final double MIN_START_PX_PER_SEC = 120;
 	/** Sotto questa velocità la scivolata finisce. */

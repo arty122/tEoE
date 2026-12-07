@@ -41,6 +41,12 @@ import java.util.function.Supplier;
  * <b>Inerzia (WP-70, {@link PanInertia}):</b> lasciato il trascinamento la mappa continua a scivolare e rallenta. Un
  * tasto qualsiasi premuto, il blocco della camera e {@link #reset()} fermano la scivolata; la rotellina no.
  * <p>
+ * <b>Zoom fluido (WP-100, {@link ZoomGlide}):</b> uno scatto della rotellina sposta lo zoom bersaglio di
+ * {@link #ZOOM_STEP} (partendo dal bersaglio se lo zoom sta ancora andando, quindi N scatti danno sempre
+ * {@code ZOOM_STEP^N}) e {@link #onFrame} porta lo zoom fin lì in un paio di decimi di secondo, tenendo fermo il punto
+ * dell'ultimo scatto (il cursore, o il centro del viewport finché la camera segue il giocatore). Pan, scivolata e
+ * scorrimento al bordo continuano durante lo zoom. {@link #reset()} completa lo zoom sulla camera su cui stava andando.
+ * <p>
  * <b>Selezione grande (WP-78):</b> il primo angolo della selezione si salva nello spazio della vista (chunk), non in
  * pixel: durante uno {@code Shift} + trascinamento si può zoomare con la rotellina (sempre sul cursore, anche col
  * lucchetto: la camera è libera finché dura la selezione) e, con il cursore vicino a un bordo del viewport, la mappa
@@ -131,6 +137,7 @@ public final class MapInputController {
 	private final EdgePan edgePan = new EdgePan();
 	private final PolygonSelection polygon = new PolygonSelection();
 	private final DrawMode draw = new DrawMode();
+	private final ZoomGlide zoom = new ZoomGlide();
 	private RightClickHandler rightClickHandler = (x, y) -> {
 	};
 	private AreaSelectionHandler areaSelectionHandler = rect -> {
@@ -366,17 +373,16 @@ public final class MapInputController {
 			if (p != null && p.isOpen()) {
 				p.close();
 			}
-			Camera cam = camera.get();
 			// WP-62: col lucchetto lo zoom resta sul giocatore, al centro del viewport; durante una selezione (WP-78) la
-			// camera non segue e lo zoom è sul cursore, così l'angolo sotto il cursore resta dov'è.
-			boolean center = followsPlayer();
-			cam.zoomAt(Math.pow(ZOOM_STEP, amount), center ? cam.width() / 2.0 : x, center ? cam.height() / 2.0 : y);
+			// camera non segue e lo zoom è sul cursore, così l'angolo sotto il cursore resta dov'è. WP-100: lo scatto
+			// cambia il bersaglio, lo zoom ci arriva nei frame dopo (onFrame).
+			zoom.scroll(camera.get(), Math.pow(ZOOM_STEP, amount), x, y, followsPlayer(), clock.getAsLong());
 		}
 	}
 
 	/**
-	 * A ogni frame, con la posizione del cursore: applica il pan del trascinamento o la scivolata (WP-70) e, durante una
-	 * selezione, lo scorrimento al bordo (WP-78).
+	 * A ogni frame, con la posizione del cursore: applica il pan del trascinamento o la scivolata (WP-70), durante una
+	 * selezione lo scorrimento al bordo (WP-78) e poi il passo dello zoom fluido (WP-100).
 	 */
 	void onFrame(double x, double y) {
 		if (drawPress && (Math.abs(x - drawPressX) > CLICK_SLOP_PX || Math.abs(y - drawPressY) > CLICK_SLOP_PX)) {
@@ -404,6 +410,8 @@ public final class MapInputController {
 				}
 			}
 		}
+		// WP-100: dopo il pan, così il punto fermo dello zoom resta dov'è anche durante un trascinamento
+		zoom.step(camera.get(), followsPlayer(), clock.getAsLong());
 		lastX = x;
 		lastY = y;
 		mouseX = x;
@@ -591,9 +599,12 @@ public final class MapInputController {
 
 	/**
 	 * Annulla trascinamenti, selezioni, poligoni e forme in costruzione e scivolate in corso (alla chiusura della mappa
-	 * o al cambio di vista). La modalità disegno resta accesa (WP-95: la spegne {@link #exitDrawMode()}).
+	 * o al cambio di vista). La modalità disegno resta accesa (WP-95: la spegne {@link #exitDrawMode()}). Lo zoom fluido
+	 * (WP-100) arriva subito al bersaglio sulla camera su cui stava andando, anche se {@link MapController#setView} ha
+	 * già cambiato la camera della vista: uno scatto non si perde a metà.
 	 */
 	void reset() {
+		zoom.finish(followsPlayer());
 		panning = false;
 		selecting = false;
 		inertia.cancel();
@@ -602,6 +613,11 @@ public final class MapInputController {
 		ctrlPress = false;
 		draw.cancel();
 		drawPress = false;
+	}
+
+	/** {@code true} mentre lo zoom fluido va verso il bersaglio (WP-100). */
+	boolean isZooming() {
+		return zoom.active();
 	}
 
 	/** {@code true} durante un trascinamento (pan o selezione): ferma lo spostamento animato della camera (WP-70). */
