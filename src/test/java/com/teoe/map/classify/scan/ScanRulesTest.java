@@ -5,7 +5,9 @@ import static com.teoe.map.classify.scan.ScanTestData.BASALT;
 import static com.teoe.map.classify.scan.ScanTestData.BEDROCK;
 import static com.teoe.map.classify.scan.ScanTestData.COAL_ORE;
 import static com.teoe.map.classify.scan.ScanTestData.DEEPSLATE;
+import static com.teoe.map.classify.scan.ScanTestData.DIRT;
 import static com.teoe.map.classify.scan.ScanTestData.END_STONE;
+import static com.teoe.map.classify.scan.ScanTestData.FOREST;
 import static com.teoe.map.classify.scan.ScanTestData.IRON_CHAIN;
 import static com.teoe.map.classify.scan.ScanTestData.LAVA;
 import static com.teoe.map.classify.scan.ScanTestData.LAVA_FLOWING;
@@ -18,6 +20,8 @@ import static com.teoe.map.classify.scan.ScanTestData.WATER_FLOWING;
 import static com.teoe.map.classify.scan.ScanTestData.concat;
 import static com.teoe.map.classify.scan.ScanTestData.emptySection;
 import static com.teoe.map.classify.scan.ScanTestData.end;
+import static com.teoe.map.classify.scan.ScanTestData.freshBiomeSection;
+import static com.teoe.map.classify.scan.ScanTestData.freshBlockSection;
 import static com.teoe.map.classify.scan.ScanTestData.global;
 import static com.teoe.map.classify.scan.ScanTestData.hash;
 import static com.teoe.map.classify.scan.ScanTestData.linear;
@@ -199,7 +203,9 @@ class ScanRulesTest {
 			assertFalse(ScanRules.paletteNew(overworld(mix(50, 50))), "50%: appena sotto");
 			assertTrue(ScanRules.paletteNew(overworld(mix(52, 48))), "52%: appena sopra");
 			assertEquals(CellState.NEW, ScanRules.classify(overworld(mix(51, 49))));
-			assertEquals(CellState.OLD, ScanRules.classify(overworld(mix(50, 50))));
+			// Le sezioni hash con voci inutilizzate sono anche non compattate (WP-101): la riga 4 si vede con C spento.
+			assertEquals(CellState.OLD, ScanRules.classify(overworld(mix(50, 50)), false));
+			assertEquals(CellState.NEW, ScanRules.classify(overworld(mix(50, 50))), "C: 50 sezioni fresche");
 		}
 
 		@Test
@@ -501,6 +507,136 @@ class ScanRulesTest {
 		void netherWastesBiomeIsIrrelevantOutsideTheEnd() {
 			ScanChunk chunk = nether(single(NETHERRACK).biomes(NETHER_WASTES).build());
 			assertEquals(CellState.OLD_GEN, ScanRules.classify(chunk));
+		}
+	}
+
+	/** Segnale C, palette non compattati (WP-101): cambia solo la riga 4 fuori dall'End. */
+	@Nested
+	class Compacted {
+		private static final String END_HIGHLANDS = "minecraft:end_highlands";
+
+		/** Sezione del Nether fresca per i biomi: {@code [plains, nether_wastes]} tutto {@code nether_wastes}. */
+		private static ScanSection freshNetherSection() {
+			return single(NETHERRACK).biomes(PLAINS, NETHER_WASTES).biomeCells(1).build();
+		}
+
+		/** Sezione del Nether compattata con un blocco nuovo (basalt): G falso. */
+		private static ScanSection basaltSection() {
+			return linear(NETHERRACK, BASALT).at(0, 0, 0, 1).build();
+		}
+
+		private void assertTurnsNew(ScanChunk chunk) {
+			assertFalse(ScanRules.paletteNew(chunk));
+			assertFalse(ScanRules.beingUpdated(chunk));
+			assertFalse(ScanRules.oldGeneration(chunk));
+			assertTrue(ScanRules.compactedFresh(chunk));
+			assertEquals(CellState.NEW, ScanRules.classify(chunk));
+			assertEquals(CellState.OLD, ScanRules.classify(chunk, false), "C spento: riga 4 del WP-71");
+			ScanRules.Outcome outcome = ScanRules.evaluate(chunk);
+			assertEquals(CellState.OLD, outcome.withoutCompacted());
+			assertTrue(outcome.compactedNew());
+		}
+
+		@Test
+		void overworldRow4BecomesNew() {
+			assertTurnsNew(overworld(freshBiomeSection(), freshBiomeSection(), freshBiomeSection(), stoneSection(),
+					stoneSection()));
+			ScanChunk blocks = overworld(freshBlockSection(), freshBlockSection(), freshBlockSection());
+			assertTurnsNew(blocks);
+			assertEquals(new ScanRules.FreshCount(3, 3, 3, 0), ScanRules.freshCount(blocks));
+		}
+
+		@Test
+		void netherRow4BecomesNew() {
+			assertTurnsNew(nether(basaltSection(), freshNetherSection(), freshNetherSection(), freshNetherSection()));
+		}
+
+		@Test
+		void customRow4BecomesNew() {
+			assertTurnsNew(ScanTestData.custom(freshBiomeSection(), freshBiomeSection(), freshBiomeSection()));
+		}
+
+		@Test
+		void thresholdIsThreeFreshSections() {
+			ScanChunk two = overworld(freshBiomeSection(), freshBiomeSection(), stoneSection());
+			assertFalse(ScanRules.compactedFresh(two));
+			assertEquals(CellState.OLD, ScanRules.classify(two));
+			assertFalse(ScanRules.evaluate(two).compactedNew());
+			ScanChunk three = overworld(freshBiomeSection(), freshBiomeSection(), freshBlockSection(), stoneSection());
+			assertEquals(new ScanRules.FreshCount(3, 4, 1, 2), ScanRules.freshCount(three));
+			assertEquals(CellState.NEW, ScanRules.classify(three));
+		}
+
+		@Test
+		void sectionFreshForBothPalettesCountsOnce() {
+			ScanSection both = linear(STONE, DIRT).at(0, 0, 0, 1).biomes(PLAINS, FOREST).biomeCells(1).build();
+			ScanChunk chunk = overworld(both, both, stoneSection());
+			assertEquals(new ScanRules.FreshCount(2, 3, 2, 2), ScanRules.freshCount(chunk));
+			assertEquals(CellState.OLD, ScanRules.classify(chunk));
+		}
+
+		@Test
+		void emptyFreshSectionsDoNotCount() {
+			ScanSection emptyFresh = single(AIR).empty().biomes(PLAINS, FOREST).biomeCells(1).build();
+			ScanChunk chunk = overworld(stoneSection(), freshBiomeSection(), freshBiomeSection(), emptyFresh,
+					emptyFresh, emptyFresh);
+			assertEquals(new ScanRules.FreshCount(2, 3, 0, 2), ScanRules.freshCount(chunk));
+			assertEquals(CellState.OLD, ScanRules.classify(chunk));
+		}
+
+		@Test
+		void oldGenerationWinsOverC() {
+			ScanChunk overworld = overworld(oreSection(), freshBiomeSection(), freshBiomeSection(),
+					freshBiomeSection());
+			assertTrue(ScanRules.oldGeneration(overworld));
+			assertEquals(CellState.OLD_GEN, ScanRules.classify(overworld));
+			ScanChunk nether = nether(freshNetherSection(), freshNetherSection(), freshNetherSection());
+			assertTrue(ScanRules.oldGeneration(nether));
+			assertEquals(CellState.OLD_GEN, ScanRules.classify(nether));
+			assertFalse(ScanRules.evaluate(nether).compactedNew());
+		}
+
+		@Test
+		void beingUpdatedWinsOverC() {
+			ScanChunk overworld = overworld(freshBiomeSection(), freshBiomeSection(), freshBiomeSection(),
+					freshBiomeSection(), unusedBedrockSection());
+			assertTrue(ScanRules.beingUpdated(overworld));
+			assertTrue(ScanRules.compactedFresh(overworld));
+			assertEquals(CellState.OLD, ScanRules.classify(overworld));
+			assertFalse(ScanRules.evaluate(overworld).compactedNew());
+
+			ScanSection updating = linear(NETHERRACK, AIR, AIR).build();
+			ScanChunk nether = nether(updating, basaltSection(), freshNetherSection(), freshNetherSection());
+			assertFalse(ScanRules.paletteNew(nether));
+			assertTrue(ScanRules.beingUpdated(nether), "1 su 4 = 25%");
+			assertTrue(ScanRules.compactedFresh(nether), "la sezione con le due air e le due fresche");
+			assertEquals(CellState.OLD, ScanRules.classify(nether));
+		}
+
+		@Test
+		void newFromPaletteIsUnchanged() {
+			ScanChunk chunk = overworld(newSection(), freshBiomeSection(), freshBiomeSection(), freshBiomeSection());
+			assertTrue(ScanRules.paletteNew(chunk));
+			assertEquals(CellState.NEW, ScanRules.classify(chunk));
+			assertEquals(CellState.NEW, ScanRules.classify(chunk, false));
+			assertFalse(ScanRules.evaluate(chunk).compactedNew());
+		}
+
+		@Test
+		void endIsUnchanged() {
+			ScanSection fresh = single(END_STONE).biomes(END_HIGHLANDS, "minecraft:end_midlands").biomeCells(1)
+					.build();
+			ScanChunk chunk = end(fresh, fresh, fresh, fresh);
+			assertFalse(ScanRules.compactedFresh(chunk), "C non si calcola nell'End");
+			assertEquals(CellState.OLD, ScanRules.classify(chunk));
+			assertFalse(ScanRules.evaluate(chunk).compactedNew());
+		}
+
+		@Test
+		void outcomeStateWithAndWithoutC() {
+			assertEquals(CellState.NEW, new ScanRules.Outcome(CellState.OLD, true).state(true));
+			assertEquals(CellState.OLD, new ScanRules.Outcome(CellState.OLD, true).state(false));
+			assertNull(new ScanRules.Outcome(null, false).state(true));
 		}
 	}
 }

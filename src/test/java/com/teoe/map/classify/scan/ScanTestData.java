@@ -39,6 +39,7 @@ final class ScanTestData {
 
 	static final String FOREST = "minecraft:forest";
 	static final String NETHER_WASTES = "minecraft:nether_wastes";
+	static final String PLAINS = ScanRules.BIOME_PLAINS;
 
 	private ScanTestData() {
 	}
@@ -95,6 +96,22 @@ final class ScanTestData {
 		return hash(STONE, GRANITE, CAVE_AIR, END_STONE, NETHERRACK).fill(0).at(0, 0, 0, 1).build();
 	}
 
+	/**
+	 * Sezione di pietra fresca solo per i biomi (WP-101): palette lineare {@code [plains, forest]} con tutte le celle
+	 * {@code forest}; voce 0 {@code stone}, punteggio 0, nessun minerale.
+	 */
+	static ScanSection freshBiomeSection() {
+		return single(STONE).biomes(PLAINS, FOREST).biomeCells(1).build();
+	}
+
+	/**
+	 * Sezione fresca solo per i blocchi (WP-101): palette lineare {@code [stone, dirt]} con {@code dirt} per primo;
+	 * voce 0 {@code stone}, punteggio 0.
+	 */
+	static ScanSection freshBlockSection() {
+		return linear(STONE, DIRT).at(0, 0, 0, 1).build();
+	}
+
 	static ScanChunk chunk(ScanDimension dimension, int minY, int maxY, List<ScanSection> sections) {
 		return new ScanChunk(dimension, minY, maxY, TABLE, sections);
 	}
@@ -140,6 +157,7 @@ final class ScanTestData {
 		private final int[] indexes = new int[ScanSectionBuilder.POSITIONS];
 		private boolean nonEmpty = true;
 		private String[] biomes = {FOREST};
+		private int[] biomeIndexes;
 
 		private Sec(ScanSection.PaletteKind kind, int[] palette) {
 			this.kind = kind;
@@ -168,8 +186,22 @@ final class ScanTestData {
 			return this;
 		}
 
+		/** Palette dei biomi lineare (WP-101): tutte le 64 celle con l'indice {@code index}. */
+		Sec biomeCells(int index) {
+			biomeIndexes = new int[ScanSectionBuilder.BIOME_CELLS];
+			Arrays.fill(biomeIndexes, index);
+			return this;
+		}
+
+		/** Cella dei biomi {@code (x, y, z)} (0..3) con l'indice {@code index}; dopo {@link #biomeCells}. */
+		Sec biomeAt(int x, int y, int z, int index) {
+			biomeIndexes[(y << 4) | (z << 2) | x] = index;
+			return this;
+		}
+
 		ScanSection build() {
-			return new ScanSectionBuilder(TABLE).build(nonEmpty, kind, palette, indexes.clone(), biomes);
+			return new ScanSectionBuilder(TABLE).build(nonEmpty, kind, palette, indexes.clone(), biomes,
+					biomeIndexes == null ? null : biomeIndexes.clone());
 		}
 	}
 }

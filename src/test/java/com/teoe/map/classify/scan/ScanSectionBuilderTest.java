@@ -4,7 +4,9 @@ import static com.teoe.map.classify.scan.ScanTestData.AIR;
 import static com.teoe.map.classify.scan.ScanTestData.BEDROCK;
 import static com.teoe.map.classify.scan.ScanTestData.COAL_ORE;
 import static com.teoe.map.classify.scan.ScanTestData.DIRT;
+import static com.teoe.map.classify.scan.ScanTestData.FOREST;
 import static com.teoe.map.classify.scan.ScanTestData.GRANITE;
+import static com.teoe.map.classify.scan.ScanTestData.PLAINS;
 import static com.teoe.map.classify.scan.ScanTestData.STONE;
 import static com.teoe.map.classify.scan.ScanTestData.TABLE;
 import static com.teoe.map.classify.scan.ScanTestData.WATER_FLOWING;
@@ -135,5 +137,113 @@ class ScanSectionBuilderTest {
 	void singleWithUnknownStateHasNothingPresent() {
 		ScanSection section = single(999).build();
 		assertEquals(0, section.distinctStates());
+	}
+
+	// ------------------------------------------------------------------ palette compattati (WP-101)
+
+	@Test
+	void linearBlocksUsedInOrderAreCompacted() {
+		ScanSection section = linear(STONE, DIRT).at(1, 0, 0, 1).build();
+		assertFalse(section.blocksUncompacted(), "stone in posizione 0, poi dirt");
+		assertFalse(section.fresh());
+		assertFalse(linear(STONE, DIRT, GRANITE).at(15, 15, 15, 2).at(3, 0, 0, 1).build().blocksUncompacted(),
+				"conta la prima comparsa, non le altre");
+	}
+
+	@Test
+	void linearBlocksOutOfOrderAreNotCompacted() {
+		ScanSection section = linear(AIR, STONE).fill(1).at(5, 5, 5, 0).build();
+		assertTrue(section.blocksUncompacted(), "[air, stone] con stone per primo");
+		assertTrue(section.fresh());
+		assertFalse(section.biomesUncompacted());
+	}
+
+	@Test
+	void unusedLinearEntriesAreNotCompacted() {
+		assertTrue(linear(STONE, DIRT, AIR).at(1, 0, 0, 1).build().blocksUncompacted(), "voce inutilizzata in fondo");
+		assertTrue(linear(STONE, AIR, DIRT).at(1, 0, 0, 2).build().blocksUncompacted(),
+				"voce inutilizzata in mezzo");
+		assertTrue(linear(AIR, STONE).fill(1).build().blocksUncompacted(), "air della generazione riempita");
+	}
+
+	@Test
+	void repeatedEntriesAreNotCompacted() {
+		assertTrue(linear(STONE, DIRT, STONE).at(1, 0, 0, 1).build().blocksUncompacted(),
+				"la seconda stone non è usata");
+	}
+
+	@Test
+	void hashBlocksCompactedAndNot() {
+		assertFalse(hash(STONE, GRANITE, DIRT).at(1, 0, 0, 1).at(2, 0, 0, 2).build().blocksUncompacted());
+		assertTrue(hash(STONE, GRANITE, DIRT).at(1, 0, 0, 2).at(2, 0, 0, 1).build().blocksUncompacted(),
+				"fuori ordine");
+		assertTrue(hash(STONE, GRANITE, DIRT).at(1, 0, 0, 1).build().blocksUncompacted(), "voce inutilizzata");
+	}
+
+	@Test
+	void singleAndGlobalBlocksAreNeverNotCompacted() {
+		assertFalse(single(STONE).build().blocksUncompacted());
+		assertFalse(global().fill(STONE).at(0, 0, 0, DIRT).build().blocksUncompacted());
+		assertFalse(global().fill(DIRT).build().blocksUncompacted(), "il globale non ha voci inutilizzate");
+	}
+
+	@Test
+	void linearWithoutIndexesIsCompactedOnlyWithOneEntry() {
+		ScanSectionBuilder builder = new ScanSectionBuilder(TABLE);
+		assertTrue(builder.build(true, ScanSection.PaletteKind.LINEAR, new int[] {STONE, DIRT}, null, new String[0])
+				.blocksUncompacted(), "tutte le posizioni sulla voce 0: dirt inutilizzata");
+		assertFalse(builder.build(true, ScanSection.PaletteKind.LINEAR, new int[] {STONE}, null, new String[0])
+				.blocksUncompacted());
+	}
+
+	@Test
+	void blockIndexesOutsideThePaletteAreIgnoredForCompaction() {
+		assertFalse(linear(STONE, DIRT).fill(7).at(0, 0, 0, 0).at(1, 0, 0, 1).build().blocksUncompacted());
+		assertTrue(linear(STONE, DIRT).fill(7).at(0, 0, 0, 1).at(1, 0, 0, 0).build().blocksUncompacted());
+	}
+
+	@Test
+	void biomesPlainsReplacedByForestAreNotCompacted() {
+		ScanSection section = single(STONE).biomes(PLAINS, FOREST).biomeCells(1).build();
+		assertTrue(section.biomesUncompacted(), "[plains, forest] tutto forest");
+		assertFalse(section.blocksUncompacted());
+		assertTrue(section.fresh());
+	}
+
+	@Test
+	void biomesSingleValueIsNeverNotCompacted() {
+		assertFalse(single(STONE).biomes(FOREST).build().biomesUncompacted(), "valore unico: niente indici");
+	}
+
+	@Test
+	void biomesInOrderAreCompactedOutOfOrderAreNot() {
+		assertFalse(single(STONE).biomes(FOREST, PLAINS).biomeCells(1).biomeAt(0, 0, 0, 0).build()
+				.biomesUncompacted(), "forest nella cella 0, plains dopo");
+		assertTrue(single(STONE).biomes(FOREST, PLAINS).biomeCells(0).biomeAt(0, 0, 0, 1).build()
+				.biomesUncompacted(), "plains nella cella 0, forest dopo");
+		assertFalse(single(STONE).biomes(FOREST, PLAINS).biomeCells(5).biomeAt(0, 1, 0, 0).biomeAt(3, 3, 3, 1)
+				.build().biomesUncompacted(), "indici fuori dal palette ignorati");
+	}
+
+	@Test
+	void biomeCompactionChecksLengthAndLargePalettes() {
+		assertThrows(IllegalArgumentException.class, () -> ScanSectionBuilder.biomesUncompacted(2, new int[10]));
+		int[] cells = new int[ScanSectionBuilder.BIOME_CELLS];
+		for (int i = 0; i < cells.length; i++) {
+			cells[i] = i;
+		}
+		assertFalse(ScanSectionBuilder.biomesUncompacted(64, cells), "64 voci, tutte in ordine");
+		assertTrue(ScanSectionBuilder.biomesUncompacted(65, cells), "più voci che celle");
+	}
+
+	@Test
+	void emptySectionsAreNeverFresh() {
+		ScanSection empty = linear(AIR, STONE).fill(1).empty().biomes(PLAINS, FOREST).biomeCells(1).build();
+		assertTrue(empty.blocksUncompacted());
+		assertTrue(empty.biomesUncompacted());
+		assertFalse(empty.fresh(), "contatore a zero");
+		assertFalse(ScanSection.MISSING.fresh());
+		assertFalse(ScanSection.MISSING.blocksUncompacted());
+		assertFalse(ScanSection.MISSING.biomesUncompacted());
 	}
 }

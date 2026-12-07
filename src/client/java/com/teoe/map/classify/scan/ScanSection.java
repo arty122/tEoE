@@ -7,6 +7,11 @@ import java.util.Objects;
  * dei blocchi e dei biomi nell'ordine del pacchetto, stati presenti con gli strati in cui compaiono. Immutabile; la
  * costruisce {@link ScanSectionBuilder}.
  * <p>
+ * WP-101: un palette è <b>non compattato</b> se la sequenza dei suoi indici nell'ordine della prima comparsa
+ * (posizioni da 0 a 4095, o le 64 celle dei biomi) non è esattamente {@code 0, 1, …, n − 1}: voci inutilizzate o fuori
+ * dall'ordine. Il server compatta i palette quando salva un chunk; una sezione non vuota con un palette non compattato
+ * è <b>fresca</b> ({@link #fresh()}), cioè mai salvata.
+ * <p>
  * Gli stati dei blocchi sono id del registro globale degli stati, da leggere con una {@link StateTable}. Il palette
  * globale non ha un elenco: le sue voci sono tutto il registro in ordine di id (voce {@code i} = stato {@code i}).
  */
@@ -30,7 +35,7 @@ public final class ScanSection {
 	 * Sezione che il pacchetto non ha (decodifica interrotta): vuota, sola aria, senza voci né biomi né stati presenti.
 	 */
 	public static final ScanSection MISSING = new ScanSection(false, PaletteKind.SINGLE, new int[0], 0, new int[0],
-			new int[0], new String[0]);
+			new int[0], new String[0], false, false);
 
 	private final boolean nonEmpty;
 	private final PaletteKind kind;
@@ -39,6 +44,8 @@ public final class ScanSection {
 	private final int[] presentStates;
 	private final int[] presentLayers;
 	private final String[] biomePalette;
+	private final boolean blocksUncompacted;
+	private final boolean biomesUncompacted;
 
 	/**
 	 * Uso interno ({@link ScanSectionBuilder} e test): gli array non vengono copiati e non vanno modificati dopo.
@@ -49,9 +56,11 @@ public final class ScanSection {
 	 * @param presentLayers per ogni stato di {@code presentStates}, bit {@code y} = presente nello strato locale y
 	 * @param biomePalette voci del palette dei biomi in ordine, come id ({@code minecraft:plains}); {@code null} per un
 	 * bioma senza chiave di registro
+	 * @param blocksUncompacted palette dei blocchi lineare o hash non compattato (WP-101)
+	 * @param biomesUncompacted palette lineare dei biomi non compattato (WP-101)
 	 */
 	ScanSection(boolean nonEmpty, PaletteKind kind, int[] palette, int paletteSize, int[] presentStates,
-			int[] presentLayers, String[] biomePalette) {
+			int[] presentLayers, String[] biomePalette, boolean blocksUncompacted, boolean biomesUncompacted) {
 		this.nonEmpty = nonEmpty;
 		this.kind = Objects.requireNonNull(kind, "kind");
 		if (kind == PaletteKind.GLOBAL ? palette != null : palette == null || palette.length != paletteSize) {
@@ -65,6 +74,8 @@ public final class ScanSection {
 		this.presentStates = presentStates;
 		this.presentLayers = presentLayers;
 		this.biomePalette = Objects.requireNonNull(biomePalette, "biomePalette");
+		this.blocksUncompacted = blocksUncompacted;
+		this.biomesUncompacted = biomesUncompacted;
 	}
 
 	/** La sezione ha almeno un blocco che non è aria secondo il suo contatore. */
@@ -151,5 +162,20 @@ public final class ScanSection {
 			}
 		}
 		return false;
+	}
+
+	/** Il palette dei blocchi (lineare o hash) non è compattato (WP-101); mai per valore unico e globale. */
+	public boolean blocksUncompacted() {
+		return blocksUncompacted;
+	}
+
+	/** Il palette dei biomi (lineare) non è compattato (WP-101); mai per valore unico e globale. */
+	public boolean biomesUncompacted() {
+		return biomesUncompacted;
+	}
+
+	/** Sezione non vuota con almeno uno dei due palette non compattato (WP-101): mai salvata dal server. */
+	public boolean fresh() {
+		return nonEmpty && (blocksUncompacted || biomesUncompacted);
 	}
 }

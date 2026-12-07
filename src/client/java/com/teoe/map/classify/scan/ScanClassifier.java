@@ -19,6 +19,9 @@ import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.material.FluidState;
 
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicLong;
+
 /**
  * Classificatore dei chunk della mod (WP-71, GUIDE §6): NEW, OLD, OLD_GEN o nessun esito dalle regole di
  * {@link ScanRules}, più il segnale "caricato da poco" del Nether.
@@ -32,10 +35,21 @@ import net.minecraft.world.level.material.FluidState;
  *   <li>Block update e section update, solo nel Nether: un fluido che scorre che passa {@link SoftOldFilter#signals}
  *   dà {@code sink.softOld} (al più uno per pacchetto). Non danno mai altri esiti.</li>
  * </ul>
- * Ogni {@value ScanTimings#WINDOW} chunk il log di debug riporta i tempi ({@link ScanTimings}).
+ * Ogni {@value ScanTimings#WINDOW} chunk il log di debug riporta i tempi ({@link ScanTimings}) e quanti esiti ha
+ * cambiato il segnale C.
+ * <p>
+ * Segnale C (WP-101, palette non compattati): acceso salvo {@code -D}{@value #COMPACTED_PROPERTY}{@code =off}, letta
+ * una volta. Ogni esito che C cambia (OLD → NEW) dà una riga INFO con le sezioni fresche; con C spento la riga si
+ * scrive lo stesso (prefisso {@code scan: C (spento)}) e l'esito resta quello del WP-71.
  */
 public final class ScanClassifier implements ChunkClassifier {
+	/** Proprietà di sistema del segnale C: {@code on} (default, anche per un valore sconosciuto) oppure {@code off}. */
+	public static final String COMPACTED_PROPERTY = "teoe_map.scan.compacted";
+	private static final boolean COMPACTED = compactedEnabled(System.getProperty(COMPACTED_PROPERTY));
+
 	private final ScanTimings timings = new ScanTimings();
+	/** Esiti cambiati da C dall'avvio (anche con C spento: quelli che cambierebbe). */
+	private final AtomicLong compactedChanges = new AtomicLong();
 	/** Un lettore per thread del worker: la tabella degli stati si costruisce alla prima analisi. */
 	private final ThreadLocal<PacketChunkReader> readers = ThreadLocal.withInitial(PacketChunkReader::new);
 
@@ -48,6 +62,8 @@ public final class ScanClassifier implements ChunkClassifier {
 			ScanTimings.Report report = timings.recordMain(System.nanoTime() - start);
 			if (report != null && TeoeMapClient.LOGGER.isDebugEnabled()) {
 				TeoeMapClient.LOGGER.debug(report.format());
+				TeoeMapClient.LOGGER.debug("scan: C{} ha cambiato {} esiti OLD→NEW su {} chunk analizzati",
+						COMPACTED ? "" : " (spento)", compactedChanges.get(), report.workerChunks());
 			}
 		}
 	}
@@ -77,7 +93,12 @@ public final class ScanClassifier implements ChunkClassifier {
 		CellState state;
 		try {
 			ScanChunk chunk = readers.get().read(data, factory, sectionCount, dimension, minY, maxY, cx, cz);
-			state = ScanRules.classify(chunk);
+			ScanRules.Outcome outcome = ScanRules.evaluate(chunk);
+			if (outcome.compactedNew()) {
+				compactedChanges.incrementAndGet();
+				logCompacted(ScanRules.freshCount(chunk), dim, cx, cz);
+			}
+			state = outcome.state(COMPACTED);
 		} catch (RuntimeException e) {
 			TeoeMapClient.LOGGER.error("scan: errore nell'analisi del chunk {}, {} in {}", cx, cz, dim.id(), e);
 			return;
@@ -87,6 +108,18 @@ public final class ScanClassifier implements ChunkClassifier {
 		if (state != null) {
 			sink.initial(dim, cx, cz, state);
 		}
+	}
+
+	/** Riga INFO di un esito cambiato da C (WP-101). */
+	private static void logCompacted(ScanRules.FreshCount count, DimKey dim, int cx, int cz) {
+		TeoeMapClient.LOGGER.info("scan: C{} {} {}, {}: fresche {}/{} (blocchi {}, biomi {})",
+				COMPACTED ? " OLD→NEW" : " (spento)", dim.id(), cx, cz, count.fresh(), count.nonEmpty(),
+				count.blocks(), count.biomes());
+	}
+
+	/** Valore di {@value #COMPACTED_PROPERTY}: spento solo con {@code off}; {@code null} o altro = acceso. */
+	static boolean compactedEnabled(String value) {
+		return value == null || !value.strip().toLowerCase(Locale.ROOT).equals("off");
 	}
 
 	@Override
@@ -130,6 +163,6 @@ public final class ScanClassifier implements ChunkClassifier {
 
 	@Override
 	public String toString() {
-		return "scan";
+		return COMPACTED ? "scan" : "scan (segnale C spento)";
 	}
 }
