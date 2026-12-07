@@ -162,9 +162,9 @@ messaggio va solo nel log del gioco.
 In fondo alla scheda Mappa, **Importa da XaeroPlus…** porta nella mappa i chunk che XaeroPlus ha già classificato. Il
 bottone funziona solo in un mondo (dal menu principale è spento): l'import scrive nella mappa del mondo in cui sei.
 Servono i database che XaeroPlus salva con *Save/Load … to Disk* attivo nei suoi moduli, nella cartella del mondo di
-Xaero: `xaero/world-map/<mondo>/` nella cartella del gioco con Xaero's World Map recente, `XaeroWorldMap/<mondo>/` con le
-versioni vecchie (`<mondo>` è `Multiplayer_<server>`, per esempio `Multiplayer_2b2t.org`, o il nome del mondo in
-singleplayer). Si leggono sempre **tutti** i database che ci sono, nello stesso modo per ogni server (un database c'è
+Xaero: `minecraft/xaero/world-map/<mondo>/` (`<mondo>` è `Multiplayer_<server>`, per esempio `Multiplayer_2b2t.org`, o
+il nome del mondo in singleplayer; con le versioni vecchie di Xaero's World Map era `XaeroWorldMap/<mondo>/`, che si
+può scegliere a mano). Si leggono sempre **tutti** i database che ci sono, nello stesso modo per ogni server (un database c'è
 solo se il suo modulo di XaeroPlus era attivo):
 
 | Database di XaeroPlus | Diventa |
@@ -176,12 +176,11 @@ solo se il suo modulo di XaeroPlus era attivo):
 
 I database dei liquidi (`XaeroPlusNewChunks*.db`) e `ModernChunks` non si leggono. Un chunk che XaeroPlus dà nuovo e
 di generazione vecchia, o nuovo e non nuovo, si scarta. Le celle che tEoE ha già **non cambiano**: l'import riempie
-solo quelle vuote (vince sempre la prima classificazione). La finestra elenca le cartelle di `xaero/world-map` e di
-`XaeroWorldMap` con i database (quelle di `XaeroWorldMap` con il segno *(vecchia)*; il percorso è nel tooltip) e
-preseleziona quella del server; il campo sotto accetta il percorso di un'altra cartella (per esempio di un'altra
-istanza), e **Sfoglia…** la sceglie con la finestra di selezione del sistema (su Linux serve `zenity` o `kdialog`: se
-mancano non si apre niente e resta il campo). Sotto il campo ci sono i database trovati nella cartella scelta, con la
-loro grandezza. Durante l'import la finestra mostra l'avanzamento (si può chiudere:
+solo quelle vuote (vince sempre la prima classificazione). Nella finestra si scrive il percorso della cartella del
+mondo (all'apertura c'è già quella del server attuale, se in `xaero/world-map` ce n'è una col suo nome), oppure la si
+sceglie con **Sfoglia…** e la finestra di selezione del sistema. Su Linux Sfoglia… vuole `zenity` o `kdialog`
+installati (su GNOME: il pacchetto `zenity`); senza, la finestra lo dice e resta il campo. Sotto il campo ci sono i
+database trovati nella cartella, con la loro grandezza. Durante l'import la finestra mostra l'avanzamento (si può chiudere:
 l'import continua, e riaperta lo mostra) e alla fine il riepilogo per dimensione: celle scritte per stato, celle che
 tEoE aveva già, chunk scartati. *Interrompi* e la disconnessione fermano l'import: quello già importato resta. I
 database di XaeroPlus si leggono soltanto (si possono importare anche con XaeroPlus aperto sullo stesso mondo, ma i
