@@ -10,7 +10,9 @@ import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.CoordText;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.DimTransform;
+import com.teoe.map.draw.Drawing;
 import com.teoe.map.draw.DrawingLayer;
+import com.teoe.map.draw.Drawings;
 import com.teoe.map.nav.NavLayer;
 import com.teoe.map.nav.NavQueues;
 import com.teoe.map.nav.Navigation;
@@ -61,7 +63,8 @@ import java.util.Set;
  * <b>Modalità disegno (WP-95):</b> legenda e bottoni lasciano il posto alla colonna degli strumenti
  * ({@link MapDrawToolbar}, dal WP-96 nella posizione della minimappa, nel suo riquadro); sopra i layer l'anteprima
  * della forma in costruzione ({@link DrawingLayer#renderPreview}) e, con uno strumento scelto, l'aiuto vicino al
- * cursore.
+ * cursore. Senza forma in costruzione la forma che il tasto destro aprirebbe ha il bordo d'accento (WP-97,
+ * {@link #highlightsDrawing}, {@link DrawingLayer#renderHighlight}).
  * <p>
  * A ogni frame: viewport della camera, spostamento animato verso il giocatore (WP-70) o centro sul giocatore col blocco
  * (WP-62), pan del trascinamento o scivolata (WP-70),
@@ -84,6 +87,8 @@ final class MapHud {
 	private final MapPerfLog perf = new MapPerfLog();
 	private final Set<String> failedLayers = new HashSet<>();
 	private @Nullable MapControlsLayout controls;
+	/** Il blocco dei controlli del frame prima (WP-97: la colonna degli strumenti per l'evidenziazione delle forme). */
+	private @Nullable MapControlsLayout previousControls;
 
 	MapHud(MapController controller) {
 		this.controller = controller;
@@ -107,6 +112,7 @@ final class MapHud {
 	}
 
 	void render(GuiCanvas g, DeltaTracker delta) {
+		previousControls = controls;
 		controls = null;
 		if (!controller.isOpen()) {
 			return;
@@ -195,6 +201,15 @@ final class MapHud {
 			DrawingLayer.renderPreview(g, preview.kind(), preview.dim(), preview.cell(), preview.x1(), preview.z1(),
 					preview.x2(), preview.z2(), view, cam, w, h); // WP-95
 		}
+		// WP-97: la forma che il tasto destro aprirebbe, col bordo d'accento; il riquadro della colonna (WP-96) è
+		// quello dell'ultimo frame (questo frame lo calcola dopo, sopra i layer), come per i click
+		if (highlightsDrawing(input.isDrawMode(), input.isBuildingDrawing(), popupOpen,
+				previousControls == null ? null : previousControls.toolbar().panel(), mx, my)) {
+			Drawing hovered = Drawings.at(view, cam, mx, my);
+			if (hovered != null) {
+				DrawingLayer.renderHighlight(g, hovered, view, cam, w, h);
+			}
+		}
 
 		drawInfoBar(g, mc.font, cam, view, level, mx, my, w, h);
 		drawNavStatus(g, mc.font, view, h);
@@ -277,6 +292,18 @@ final class MapHud {
 		}
 		return building ? DRAW_HELP_SECOND : DRAW_HELP_FIRST;
 	}
+
+	/**
+	 * {@code true} se la forma sotto il cursore va evidenziata (WP-97): modalità disegno accesa, nessuna forma in
+	 * costruzione, nessun popup aperto e il cursore fuori da {@code excluded} (il riquadro della colonna degli strumenti,
+	 * WP-96; {@code null}
+	 * = nessuna zona esclusa). Vale anche con uno strumento scelto. Solo mappa aperta: la minimappa non la chiama.
+	 */
+	static boolean highlightsDrawing(boolean drawMode, boolean building, boolean popupOpen,
+			MapControlsLayout.@Nullable Rect excluded, double mx, double my) {
+		return drawMode && !building && !popupOpen && (excluded == null || !excluded.contains(mx, my));
+	}
+
 
 	/**
 	 * L'indice dell'ultimo {@link ChunkLayer} (o {@link TrailFillLayer}, WP-27) della vista, o della griglia se non ce

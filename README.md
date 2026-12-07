@@ -130,15 +130,18 @@ azione stanno nel menu del goal e sul click della rotellina, i pin si mettono co
   trascinamento sposta la mappa (anche col lucchetto); durante il disegno no, e la mappa scorre portando il cursore
   vicino a un bordo; la rotellina zooma sempre. In modalità disegno si disegna soltanto: niente selezioni d'area,
   poligoni, menu, goal o pin. Il **tasto destro su una forma** apre *Modifica…* (colore e spessore di segmenti e
-  rette, riempimento di rettangoli e cerchi, con la trasparenza) ed *Elimina*. Click destro o ESC annullano la forma
+  rette, riempimento di rettangoli e cerchi, con la trasparenza) ed *Elimina*; passando sopra una forma (senza una
+  forma a metà) si vede in azzurro quella che il tasto destro aprirebbe: il bordo di rettangoli e cerchi, un contorno
+  attorno a segmenti e rette. Rettangoli e cerchi hanno sempre un bordo di 1 px del loro colore, opaco, anche con un
+  riempimento quasi trasparente (il cerchio a scalini, come le celle). Click destro o ESC annullano la forma
   a metà; ESC poi esce dalla modalità, che si spegne anche chiudendo la mappa. Una forma va nella dimensione della
   vista; nell'overlay si disegna sempre sui chunk dell'Overworld e la forma va nella dimensione in cui sei: dal Nether
   è una forma del Nether con celle di 2 × 2 blocchi (il chunk dell'Overworld portato nel Nether), che nella vista
   Nether si vede a quella precisione e nell'overlay torna esattamente sui chunk dell'Overworld; dall'End non si può.
   Le forme si salvano per mondo (`teoe_map/<mondo>/drawings.json`) e si vedono in tutte le viste giuste, nell'overlay
-  (quelle del Nether ×8) e nella minimappa. Gruppo *Disegni* della categoria Mappa (chiuso di default): *Mostra i
-  disegni* (spento le nasconde e il tasto destro non le prende), *Colore delle linee nuove*, *Spessore delle linee
-  nuove* (in pixel, uguale a ogni zoom) e *Riempimento delle forme nuove*; le forme già fatte tengono il loro stile.
+  (quelle del Nether ×8) e nella minimappa, sempre. Gruppo *Disegni* della categoria Mappa (chiuso di default), lo
+  stile delle forme nuove: *Colore di default delle linee*, *Spessore di default delle linee* (in pixel, uguale a ogni
+  zoom) e *Riempimento di default delle forme*; le forme già fatte tengono il loro stile (si cambia col tasto destro).
 - **Colori**: ARGB (l'alpha è la trasparenza) per dimensione e stato; le dimensioni custom usano i colori
   dell'Overworld.
 - **Nascondi coordinate** (spenta di default): per giocare o registrare senza mostrare dove sei. Tutti i testi della

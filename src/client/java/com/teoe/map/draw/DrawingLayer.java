@@ -9,6 +9,8 @@ import com.teoe.map.render.MapTheme;
 import com.teoe.map.view.Camera;
 import com.teoe.map.view.MapView;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.List;
 
 /**
@@ -17,8 +19,12 @@ import java.util.List;
  * schermo o mouse, come l'{@code HighwayLayer}). Ogni forma si disegna nelle viste che mostrano la sua dimensione
  * (nell'overlay quelle dell'Overworld e quelle del Nether ×8), in ordine di inserimento: la più recente sopra.
  * Segmento e retta: linea dello spessore della forma in pixel della GUI ({@link MapTheme#line(GuiCanvas, double,
- * double, double, double, double, int)}); rettangolo: un riempimento; cerchio: strisce per riga. La geometria è in
- * {@link DrawingGeometry}. Spento con {@code showDrawings}.
+ * double, double, double, double, int)}); rettangolo: un riempimento; cerchio: strisce per riga. Rettangolo e cerchio
+ * hanno un bordo di 1 px dentro la forma, del colore della forma reso opaco (WP-97, {@link #borderArgb}: nessun campo
+ * nel file). La geometria è in {@link DrawingGeometry}. Sempre acceso (WP-97: l'opzione {@code showDrawings} è tolta).
+ * <p>
+ * Con la modalità disegno accesa {@code MapHud} disegna sopra i layer l'anteprima della forma in costruzione
+ * ({@link #renderPreview}) o l'evidenziazione della forma sotto il cursore ({@link #renderHighlight}, WP-97).
  */
 public final class DrawingLayer implements MapLayer {
 	public static final String ID = "teoe_map:drawings";
@@ -28,10 +34,10 @@ public final class DrawingLayer implements MapLayer {
 		return ID;
 	}
 
-	/** Si accende e si spegne dalla config ({@code showDrawings}). */
+	/** Sempre acceso (WP-97: le forme si vedono sempre). */
 	@Override
 	public boolean isEnabled() {
-		return TeoeMapConfig.get().showDrawings;
+		return true;
 	}
 
 	@Override
@@ -49,13 +55,41 @@ public final class DrawingLayer implements MapLayer {
 
 	/**
 	 * L'anteprima della forma in costruzione (disegnata da {@code MapHud} sopra i layer), con lo stile delle forme
-	 * nuove dalla config.
+	 * nuove dalla config (WP-97: col bordo opaco, come le forme finite).
 	 */
 	public static void renderPreview(GuiCanvas g, DrawingKind kind, DimKey dim, int cell, int x1, int z1, int x2,
 			int z2, MapView view, Camera cam, int w, int h) {
 		TeoeMapConfig c = TeoeMapConfig.get();
 		int argb = kind.isLine() ? c.drawingLineArgb() : c.drawingFillArgb();
 		draw(g, kind, dim, cell, x1, z1, x2, z2, argb, c.drawingLineWidth, view, cam, w, h);
+	}
+
+	/**
+	 * L'evidenziazione della forma sotto il cursore in modalità disegno (WP-97, disegnata da {@code MapHud} sopra i
+	 * layer): il bordo di rettangolo e cerchio nel colore d'accento ({@link MapTheme#ACCENT}, gli stessi pixel del
+	 * bordo); per segmento e retta un contorno d'accento di 1 px attorno alla linea ({@link DrawingGeometry#outline}).
+	 */
+	public static void renderHighlight(GuiCanvas g, Drawing d, MapView view, Camera cam, int w, int h) {
+		double k = DrawingGeometry.scale(d, view);
+		if (k <= 0) {
+			return;
+		}
+		if (d.kind().isLine()) {
+			for (DrawingGeometry.Line l : DrawingGeometry.outline(d.kind(), k, d.x1(), d.z1(), d.x2(), d.z2(),
+					d.width(), cam, w, h)) {
+				MapTheme.line(g, l.x0(), l.y0(), l.x1(), l.y1(), MapTheme.ACCENT);
+			}
+			return;
+		}
+		DrawingGeometry.Area area = area(d.kind(), k, d.x1(), d.z1(), d.x2(), d.z2(), cam, w, h);
+		if (area != null) {
+			fill(g, area.border(), MapTheme.ACCENT);
+		}
+	}
+
+	/** Il colore del bordo di rettangoli e cerchi (WP-97): il colore della forma con alpha {@code 0xFF}. */
+	public static int borderArgb(int argb) {
+		return argb | 0xFF000000;
 	}
 
 	/** Disegna una forma nella vista, se la vista mostra la sua dimensione. */
@@ -65,24 +99,30 @@ public final class DrawingLayer implements MapLayer {
 		if (k <= 0) {
 			return;
 		}
-		switch (kind) {
-			case SEGMENT, LINE -> {
-				DrawingGeometry.Line l = DrawingGeometry.line(kind, k, x1, z1, x2, z2, width, cam, w, h);
-				if (l != null) {
-					MapTheme.line(g, l.x0(), l.y0(), l.x1(), l.y1(), width, argb);
-				}
+		if (kind.isLine()) {
+			DrawingGeometry.Line l = DrawingGeometry.line(kind, k, x1, z1, x2, z2, width, cam, w, h);
+			if (l != null) {
+				MapTheme.line(g, l.x0(), l.y0(), l.x1(), l.y1(), width, argb);
 			}
-			case RECT -> {
-				int[] r = DrawingGeometry.rect(k, x1, z1, x2, z2, cam, w, h);
-				if (r != null) {
-					g.fill(r[0], r[1], r[2], r[3], argb);
-				}
-			}
-			case CIRCLE -> {
-				for (int[] r : DrawingGeometry.circleStrips(k, x1, z1, x2, z2, cam, w, h)) {
-					g.fill(r[0], r[1], r[2], r[3], argb);
-				}
-			}
+			return;
+		}
+		DrawingGeometry.Area area = area(kind, k, x1, z1, x2, z2, cam, w, h);
+		if (area != null) {
+			fill(g, area.fill(), argb); // prima il riempimento, poi il bordo sopra (WP-97)
+			fill(g, area.border(), borderArgb(argb));
+		}
+	}
+
+	/** Riempimento e bordo del rettangolo o del cerchio; {@code null} se il rettangolo è fuori dallo schermo. */
+	private static DrawingGeometry.@Nullable Area area(DrawingKind kind, double k, int x1, int z1, int x2, int z2,
+			Camera cam, int w, int h) {
+		return kind == DrawingKind.RECT ? DrawingGeometry.rectArea(k, x1, z1, x2, z2, cam, w, h)
+				: DrawingGeometry.circleArea(k, x1, z1, x2, z2, cam, w, h);
+	}
+
+	private static void fill(GuiCanvas g, List<int[]> rects, int argb) {
+		for (int[] r : rects) {
+			g.fill(r[0], r[1], r[2], r[3], argb);
 		}
 	}
 }

@@ -175,16 +175,20 @@ public final class TeoeMapConfig {
 	 * nel file; non valido → default. Letto a ogni uso ({@link #highwayArgb()}).
 	 */
 	public String highwayColor = formatColor(DEFAULT_HIGHWAY_COLOR);
+	// WP-97: tolto showDrawings (Mostra i disegni, WP-95), le forme si vedono sempre; il campo rimasto in una config
+	// salvata si ignora e sparisce al salvataggio, come le altre opzioni tolte.
 	/**
-	 * <i>Mostra i disegni</i> (WP-95): spento, le forme della modalità disegno non si disegnano (mappa e minimappa) e
-	 * il tasto destro non le colpisce. Letto a ogni uso.
+	 * WP-95: colore di default delle linee (segmenti e rette nuovi), {@code "#AARRGGBB"}; non valido → default.
 	 */
-	public boolean showDrawings = true;
-	/** WP-95: colore delle linee nuove (segmenti e rette), {@code "#AARRGGBB"}; non valido → default. */
 	public String drawingLineColor = formatColor(DEFAULT_DRAWING_LINE_COLOR);
-	/** WP-95: spessore delle linee nuove in pixel della GUI, {@value #MIN_DRAWING_LINE_WIDTH}..{@value #MAX_DRAWING_LINE_WIDTH}. */
+	/**
+	 * WP-95: spessore di default delle linee nuove in pixel della GUI,
+	 * {@value #MIN_DRAWING_LINE_WIDTH}..{@value #MAX_DRAWING_LINE_WIDTH}.
+	 */
 	public int drawingLineWidth = DEFAULT_DRAWING_LINE_WIDTH;
-	/** WP-95: riempimento delle forme nuove (rettangoli e cerchi), {@code "#AARRGGBB"}; non valido → default. */
+	/**
+	 * WP-95: riempimento di default delle forme nuove (rettangoli e cerchi), {@code "#AARRGGBB"}; non valido → default.
+	 */
 	public String drawingFillColor = formatColor(DEFAULT_DRAWING_FILL_COLOR);
 	/**
 	 * <i>Nascondi coordinate</i> (WP-50): i testi della mappa mostrano {@code ???} al posto delle coordinate di blocchi

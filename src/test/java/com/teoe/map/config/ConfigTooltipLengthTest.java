@@ -25,17 +25,21 @@ import org.junit.jupiter.api.Test;
  * dei colori ({@code colors.note}, sempre visibile) sta in {@value #MAX_EN} caratteri in inglese e {@value #MAX_IT} in
  * italiano, intervallo {@code (%s–%s …)} compreso: ogni {@code %s} conta {@value #PLACEHOLDER_CHARS} caratteri (il
  * valore più lungo che la schermata ci mette è 1024). Le chiavi della config sono le stesse nei due file e quelle delle
- * voci tolte (WP-45, WP-54, WP-64, WP-66) non ci sono più.
+ * voci tolte (WP-45, WP-54, WP-64, WP-66, WP-97) non ci sono più.
  */
 class ConfigTooltipLengthTest {
 	static final int MAX_EN = 100;
 	static final int MAX_IT = 120;
 	static final int PLACEHOLDER_CHARS = 4;
 	private static final String PREFIX = "teoe_map.config.";
-	/** Voci e categorie tolte nel WP-45, la modalità di volo del WP-54, il metodo del WP-64, il raggio del WP-66 (prefissi). */
+	/**
+	 * Voci e categorie tolte nel WP-45, la modalità di volo del WP-54, il metodo del WP-64, il raggio del WP-66,
+	 * <i>Mostra i disegni</i> del WP-97 (prefissi).
+	 */
 	private static final List<String> REMOVED = List.of("priority", "map.hover_highlight", "performance", "screenshot",
 			"classify", "elytra.free_look", "elytra.minimum_avoidance", "elytra.render_ignore_depth",
-			"elytra.flight_mode.meteor_packet", "nav.trail_method", "nav.trail_skip_loaded_radius");
+			"elytra.flight_mode.meteor_packet", "nav.trail_method", "nav.trail_skip_loaded_radius",
+			"map.show_drawings");
 
 	@Test
 	void tooltipsAreShort() throws IOException {
