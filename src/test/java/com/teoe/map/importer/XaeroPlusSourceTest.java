@@ -1,6 +1,7 @@
 package com.teoe.map.importer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -18,7 +19,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Cartelle e database di XaeroPlus (WP-98): elenco, validazione, cartella del mondo attuale, versioni dello schema. */
+/** Cartelle e database di XaeroPlus (WP-98, WP-99): elenco nelle due radici, validazione, cartella del mondo attuale, versioni dello schema. */
 class XaeroPlusSourceTest {
 	@TempDir
 	Path tmp;
@@ -33,13 +34,13 @@ class XaeroPlusSourceTest {
 
 	@Test
 	void listsOnlyFoldersWithDatabases() throws Exception {
-		Path xaero = tmp.resolve(XaeroPlusSource.XAERO_FOLDER);
+		Path xaero = tmp.resolve(XaeroPlusSource.LEGACY_FOLDER);
 		db(xaero.resolve("Multiplayer_2b2t.org"), Database.PALETTE_NEW, 2);
 		db(xaero.resolve("Multiplayer_2b2t.org"), Database.OLD_CHUNKS, 2);
 		db(xaero.resolve("Nuovo mondo"), Database.OLD_BIOMES, 2);
 		Files.createDirectories(xaero.resolve("Multiplayer_vuoto").resolve("null"));
 		Files.writeString(xaero.resolve("Multiplayer_altro.db"), "un file, non una cartella");
-		List<XaeroPlusSource.Folder> list = XaeroPlusSource.list(xaero);
+		List<XaeroPlusSource.Folder> list = XaeroPlusSource.list(tmp);
 		assertEquals(List.of("Multiplayer_2b2t.org", "Nuovo mondo"), list.stream().map(XaeroPlusSource.Folder::name).toList());
 		XaeroPlusSource.Folder f = list.getFirst();
 		assertTrue(f.has(Database.PALETTE_NEW));
@@ -50,6 +51,51 @@ class XaeroPlusSourceTest {
 		assertNull(XaeroPlusSource.inspect(tmp.resolve("non esiste")));
 		assertNotNull(XaeroPlusSource.inspect(xaero.resolve("Nuovo mondo")));
 		assertTrue(XaeroPlusSource.list(tmp.resolve("manca")).isEmpty());
+		assertTrue(f.legacy(), "XaeroWorldMap è la radice vecchia");
+	}
+
+	@Test
+	void listsBothRootsAndPrefersTheRecentOne() throws Exception {
+		// WP-99: Xaero recente in xaero/world-map, le versioni vecchie in XaeroWorldMap
+		Path recent = tmp.resolve("xaero").resolve("world-map");
+		Path legacy = tmp.resolve("XaeroWorldMap");
+		db(legacy.resolve("Multiplayer_2b2t.org"), Database.OLD_CHUNKS, 2);
+		db(legacy.resolve("Multiplayer_constantiam.net"), Database.PALETTE_NEW, 2);
+		db(recent.resolve("Multiplayer_2b2t.org"), Database.PALETTE_NEW, 2);
+		db(recent.resolve("Multiplayer_9b9t.com"), Database.PALETTE_INVERSE, 2);
+		Files.createDirectories(recent.resolve("Multiplayer_vuoto"));
+		List<XaeroPlusSource.Folder> list = XaeroPlusSource.list(tmp);
+		assertEquals(List.of("Multiplayer_2b2t.org", "Multiplayer_2b2t.org", "Multiplayer_9b9t.com",
+				"Multiplayer_constantiam.net"), list.stream().map(XaeroPlusSource.Folder::name).toList());
+		assertEquals(List.of(false, true, false, true), list.stream().map(XaeroPlusSource.Folder::legacy).toList(),
+				"lo stesso nome due volte, prima la radice recente");
+		assertEquals(recent.resolve("Multiplayer_2b2t.org"), list.get(0).path());
+		assertEquals(legacy.resolve("Multiplayer_2b2t.org"), list.get(1).path());
+		assertTrue(list.get(1).has(Database.OLD_CHUNKS));
+
+		// preselezione: a pari nome vince xaero/world-map, in qualsiasi ordine arrivi la lista
+		XaeroPlusSource.Folder best = XaeroPlusSource.bestFolder(list, "2b2t.org_25565", null);
+		assertNotNull(best);
+		assertFalse(best.legacy());
+		best = XaeroPlusSource.bestFolder(List.of(list.get(1), list.get(0)), "connect.2b2t.org_25565", null);
+		assertNotNull(best);
+		assertFalse(best.legacy());
+		// una cartella solo nella radice vecchia si preseleziona lo stesso
+		best = XaeroPlusSource.bestFolder(list, "constantiam.net_25565", null);
+		assertNotNull(best);
+		assertTrue(best.legacy());
+		// una corrispondenza più forte nella radice vecchia vince su una più debole in quella recente
+		db(recent.resolve("Multiplayer_Il server"), Database.PALETTE_NEW, 2);
+		db(legacy.resolve("Multiplayer_10.0.0.5"), Database.PALETTE_NEW, 2);
+		best = XaeroPlusSource.bestFolder(XaeroPlusSource.list(tmp), "10.0.0.5_25565", "Il server");
+		assertNotNull(best);
+		assertEquals("Multiplayer_10.0.0.5", best.name());
+		assertNull(XaeroPlusSource.bestFolder(list, "sp_mondo", null));
+
+		// solo la radice recente (l'istanza dell'operatore)
+		Path only = tmp.resolve("solo-recente");
+		db(only.resolve("xaero").resolve("world-map").resolve("Multiplayer_constantiam.net"), Database.PALETTE_NEW, 2);
+		assertEquals(1, XaeroPlusSource.list(only).size());
 	}
 
 	@Test

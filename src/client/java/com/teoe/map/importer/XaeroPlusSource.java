@@ -25,11 +25,13 @@ import java.util.regex.Pattern;
 /**
  * I database di XaeroPlus (WP-98), in sola lettura. Java puro.
  * <p>
- * <b>Dove stanno:</b> {@code <gameDir>/XaeroWorldMap/<id del mondo di Xaero>/XaeroPlus<Nome>.db} (più {@code -wal} e
- * {@code -shm}: XaeroPlus li apre in modalità WAL). L'id del mondo lo decide Xaero's World Map ({@code Multiplayer_<ip>}
+ * <b>Dove stanno:</b> {@code <gameDir>/xaero/world-map/<id del mondo di Xaero>/XaeroPlus<Nome>.db} con Xaero's World
+ * Map recente, {@code <gameDir>/XaeroWorldMap/<id del mondo>/} con le versioni vecchie (WP-99: si cercano tutte e due,
+ * {@link #ROOTS}), più {@code -wal} e {@code -shm} (XaeroPlus li apre in modalità WAL). L'id del mondo lo decide Xaero's
+ * World Map ({@code Multiplayer_<ip>}
  * per un server, il nome della cartella del mondo in singleplayer) o, con l'opzione <i>Data Folder Resolution Mode</i>
  * di XaeroPlus, {@code Multiplayer_<nome del server nella lista>} o {@code Multiplayer_<dominio base>}: la cartella del
- * server attuale si indovina dal nome ({@link #bestMatch}), il giocatore può sceglierne un'altra.
+ * server attuale si indovina dal nome ({@link #bestFolder}), il giocatore può sceglierne un'altra.
  * <p>
  * <b>Schema</b> (versione in {@code metadata(id INTEGER PRIMARY KEY, version INTEGER)}, riga 0): una tabella per
  * dimensione chiamata con l'id della dimensione ({@code minecraft:overworld}, ...). Versione 2:
@@ -40,8 +42,12 @@ import java.util.regex.Pattern;
  * XaeroPlus lo aggiorna da solo alla prima apertura. Le dimensioni custom si ignorano.
  */
 public final class XaeroPlusSource {
-	/** La cartella dei dati di Xaero's World Map nella cartella del gioco. */
-	public static final String XAERO_FOLDER = "XaeroWorldMap";
+	/** La cartella dei dati di Xaero's World Map recente nella cartella del gioco. */
+	public static final Path XAERO_FOLDER = Path.of("xaero", "world-map");
+	/** La cartella dei dati delle versioni vecchie di Xaero's World Map. */
+	public static final Path LEGACY_FOLDER = Path.of("XaeroWorldMap");
+	/** Le radici in cui si cercano le cartelle dei mondi, nell'ordine (WP-99): prima la recente. */
+	public static final List<Path> ROOTS = List.of(XAERO_FOLDER, LEGACY_FOLDER);
 	/** Versioni dello schema lette ({@code ChunkHighlightDatabase.DATABASE_VERSION} = 2 e la precedente). */
 	public static final Set<Integer> KNOWN_VERSIONS = Set.of(1, 2);
 	/** Le dimensioni importate, nell'ordine dell'import. */
@@ -103,9 +109,10 @@ public final class XaeroPlusSource {
 	/**
 	 * Una cartella con almeno uno dei quattro database.
 	 *
-	 * @param sizes byte di ogni database presente (file principale più {@code -wal}), nell'ordine di {@link Database}
+	 * @param sizes  byte di ogni database presente (file principale più {@code -wal}), nell'ordine di {@link Database}
+	 * @param legacy se sta in {@link #LEGACY_FOLDER} (Xaero vecchio)
 	 */
-	public record Folder(Path path, String name, Map<Database, Long> sizes) {
+	public record Folder(Path path, String name, Map<Database, Long> sizes, boolean legacy) {
 		public Folder {
 			sizes = Map.copyOf(sizes);
 		}
@@ -120,6 +127,10 @@ public final class XaeroPlusSource {
 	 * o non è una cartella). Fa IO: thread di IO.
 	 */
 	public static @Nullable Folder inspect(Path dir) {
+		return inspect(dir, false);
+	}
+
+	private static @Nullable Folder inspect(Path dir, boolean legacy) {
 		if (!Files.isDirectory(dir)) {
 			return null;
 		}
@@ -134,30 +145,41 @@ public final class XaeroPlusSource {
 			return null;
 		}
 		Path name = dir.toAbsolutePath().normalize().getFileName();
-		return new Folder(dir, name != null ? name.toString() : dir.toString(), sizes);
+		return new Folder(dir, name != null ? name.toString() : dir.toString(), sizes, legacy);
 	}
 
 	/**
-	 * Le sottocartelle di {@code xaeroDir} (di solito {@code <gameDir>/XaeroWorldMap}) con almeno un database, in ordine
-	 * di nome; vuota se la cartella non c'è. Fa IO: thread di IO.
+	 * Le cartelle dei mondi con almeno un database nelle due radici di {@code gameDir} ({@link #ROOTS}), in ordine di
+	 * nome; una cartella con lo stesso nome nelle due radici c'è due volte, prima quella recente. Vuota se non ci sono le
+	 * radici. Fa IO: thread di IO.
 	 */
-	public static List<Folder> list(Path xaeroDir) {
+	public static List<Folder> list(Path gameDir) {
 		List<Folder> out = new ArrayList<>();
-		if (!Files.isDirectory(xaeroDir)) {
-			return out;
+		for (Path root : ROOTS) {
+			addFolders(gameDir.resolve(root), root.equals(LEGACY_FOLDER), out);
 		}
-		try (DirectoryStream<Path> ds = Files.newDirectoryStream(xaeroDir, Files::isDirectory)) {
+		// ordinamento stabile: a parità di nome resta prima la radice recente
+		out.sort(Comparator.comparing(f -> f.name().toLowerCase(Locale.ROOT)));
+		return out;
+	}
+
+	/** Le sottocartelle di {@code root} con almeno un database; niente se la radice non c'è o non si legge. */
+	private static void addFolders(Path root, boolean legacy, List<Folder> out) {
+		if (!Files.isDirectory(root)) {
+			return;
+		}
+		List<Folder> found = new ArrayList<>();
+		try (DirectoryStream<Path> ds = Files.newDirectoryStream(root, Files::isDirectory)) {
 			for (Path p : ds) {
-				Folder f = inspect(p);
+				Folder f = inspect(p, legacy);
 				if (f != null) {
-					out.add(f);
+					found.add(f);
 				}
 			}
 		} catch (IOException e) {
-			return out;
+			return;
 		}
-		out.sort(Comparator.comparing(f -> f.name().toLowerCase(Locale.ROOT)));
-		return out;
+		out.addAll(found);
 	}
 
 	private static long size(Path f) {
@@ -169,7 +191,19 @@ public final class XaeroPlusSource {
 	}
 
 	/**
-	 * La cartella del mondo attuale tra {@code folders}, dal nome; {@code null} se nessuna corrisponde.
+	 * La cartella del mondo attuale tra {@code folders} ({@link #bestMatch} sui nomi); a pari corrispondenza vince quella
+	 * di Xaero recente ({@link Folder#legacy()} falso). {@code null} se nessuna corrisponde.
+	 */
+	public static @Nullable Folder bestFolder(List<Folder> folders, String worldId, @Nullable String serverName) {
+		List<Folder> ordered = new ArrayList<>(folders);
+		ordered.sort(Comparator.comparing(Folder::legacy)); // stabile: prima le recenti
+		int i = bestIndex(ordered.stream().map(Folder::name).toList(), worldId, serverName);
+		return i < 0 ? null : ordered.get(i);
+	}
+
+	/**
+	 * La cartella del mondo attuale tra {@code folders}, dal nome; {@code null} se nessuna corrisponde (a pari
+	 * corrispondenza la prima).
 	 * Corrispondenze, dalla più forte: indirizzo del server ({@code Multiplayer_<ip>}, porta 25565 facoltativa), nome del
 	 * server nella lista ({@code Multiplayer_<nome>}), dominio base ({@code Multiplayer_2b2t.org} per
 	 * {@code connect.2b2t.org}); in singleplayer il nome della cartella del mondo. Confronto senza maiuscole, con i
@@ -179,6 +213,11 @@ public final class XaeroPlusSource {
 	 * @param serverName il nome del server nella lista, se c'è
 	 */
 	public static @Nullable String bestMatch(List<String> folders, String worldId, @Nullable String serverName) {
+		int i = bestIndex(folders, worldId, serverName);
+		return i < 0 ? null : folders.get(i);
+	}
+
+	private static int bestIndex(List<String> folders, String worldId, @Nullable String serverName) {
 		Map<String, Integer> wanted = new LinkedHashMap<>();
 		if (worldId.startsWith("sp_")) {
 			wanted.put(worldId.substring(3), 4);
@@ -194,10 +233,10 @@ public final class XaeroPlusSource {
 				wanted.putIfAbsent(base, 2);
 			}
 		}
-		String best = null;
+		int best = -1;
 		int bestScore = 0;
-		for (String f : folders) {
-			String key = sanitize(f);
+		for (int i = 0; i < folders.size(); i++) {
+			String key = sanitize(folders.get(i));
 			boolean multiplayer = key.startsWith(MULTIPLAYER);
 			if (multiplayer) {
 				key = key.substring(MULTIPLAYER.length());
@@ -207,7 +246,7 @@ public final class XaeroPlusSource {
 			}
 			int score = wanted.getOrDefault(key, 0);
 			if (score > bestScore) {
-				best = f;
+				best = i;
 				bestScore = score;
 			}
 		}

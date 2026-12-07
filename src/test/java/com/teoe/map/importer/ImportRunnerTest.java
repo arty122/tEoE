@@ -21,12 +21,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.time.LocalDateTime;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
@@ -45,7 +43,6 @@ class ImportRunnerTest {
 	private static final String NETHER = DimKey.NETHER.id();
 	private static final String END = DimKey.END.id();
 	private static final LocalDateTime TIME = LocalDateTime.of(2026, 12, 7, 15, 30, 45);
-	private static final Set<Database> ALL = EnumSet.allOf(Database.class);
 
 	@TempDir
 	Path tmp;
@@ -85,8 +82,8 @@ class ImportRunnerTest {
 		}
 	}
 
-	private Result run(MapStorage storage, Set<Database> dbs, boolean backup) throws Exception {
-		ImportRunner r = ImportRunner.start(storage, io, new ImportRunner.Options(xaero, dbs, backup), TIME);
+	private Result run(MapStorage storage) throws Exception {
+		ImportRunner r = ImportRunner.start(storage, io, new ImportRunner.Options(xaero), TIME);
 		return r.future().get(120, TimeUnit.SECONDS);
 	}
 
@@ -117,7 +114,7 @@ class ImportRunnerTest {
 		Result r;
 		try (Closing c = storage()) {
 			MapStorage s = c.s();
-			r = run(s, ALL, false);
+			r = run(s);
 		}
 		assertEquals(Phase.DONE, r.phase(), String.valueOf(r.error()));
 		assertEquals(CellState.NEW, onDisk(DimKey.OVERWORLD, 0, 0));
@@ -136,7 +133,7 @@ class ImportRunnerTest {
 		assertEquals(1, ow.discardedNewInverse());
 		assertEquals(0, ow.alreadyPresent());
 		assertEquals(13, ow.rows());
-		assertNull(r.backup());
+		assertNotNull(r.backup(), "backup sempre (WP-99)");
 		for (int i = 0; i < files.length; i++) {
 			assertEquals(before[i], TestDbs.hash(files[i]), "il database " + files[i].getFileName() + " non cambia");
 		}
@@ -150,7 +147,7 @@ class ImportRunnerTest {
 		Result r;
 		try (Closing c = storage()) {
 			MapStorage s = c.s();
-			r = run(s, ALL, false);
+			r = run(s);
 		}
 		assertEquals(Phase.DONE, r.phase());
 		assertEquals(CellState.EMPTY, onDisk(DimKey.NETHER, 1, 1));
@@ -173,7 +170,7 @@ class ImportRunnerTest {
 		Result r;
 		try (Closing c = storage()) { // storage nuovo: le celle sono solo sul disco
 			MapStorage s = c.s();
-			r = run(s, ALL, false);
+			r = run(s);
 			// le celle importate non sono upgradeable: niente SOFT_OLD dalla sessione
 			assertFalse(s.dimension(DimKey.NETHER).reportSoftOld(-300, 6));
 		}
@@ -217,7 +214,7 @@ class ImportRunnerTest {
 		Result r;
 		try (Closing c = storage()) {
 			MapStorage s = c.s();
-			r = run(s, ALL, false);
+			r = run(s);
 		}
 		assertEquals(Phase.DONE, r.phase(), String.valueOf(r.error()));
 		long[] expected = new long[CellState.values().length];
@@ -270,7 +267,7 @@ class ImportRunnerTest {
 		Result r;
 		try (Closing c = storage()) {
 			MapStorage s = c.s();
-			r = run(s, ALL, false);
+			r = run(s);
 		}
 		assertEquals(Phase.DONE, r.phase());
 		assertEquals(2, r.warnings().size(), r.warnings().toString());
@@ -280,15 +277,40 @@ class ImportRunnerTest {
 	}
 
 	@Test
-	void onlyTheChosenDatabases() throws Exception {
+	void everyDatabaseInTheFolderIsReadAndTheBackupIsAlwaysMade() throws Exception {
+		// WP-99: niente scelta dei database né del backup; OldBiomes si legge anche fuori da 2b2t
 		db(Database.PALETTE_NEW, OW, 1, 1);
-		db(Database.OLD_CHUNKS, OW, 2, 2);
+		db(Database.PALETTE_INVERSE, OW, 2, 2);
+		db(Database.OLD_CHUNKS, OW, 3, 3);
+		db(Database.OLD_BIOMES, OW, 4, 4);
+		Result r;
 		try (Closing c = storage()) {
 			MapStorage s = c.s();
-			assertEquals(Phase.DONE, run(s, EnumSet.of(Database.OLD_CHUNKS), false).phase());
+			r = run(s);
 		}
-		assertEquals(CellState.EMPTY, onDisk(DimKey.OVERWORLD, 1, 1));
-		assertEquals(CellState.OLD_GEN, onDisk(DimKey.OVERWORLD, 2, 2));
+		assertEquals(Phase.DONE, r.phase(), String.valueOf(r.error()));
+		assertEquals(4, dim(r, DimKey.OVERWORLD).rows());
+		assertEquals(CellState.NEW, onDisk(DimKey.OVERWORLD, 1, 1));
+		assertEquals(CellState.OLD, onDisk(DimKey.OVERWORLD, 2, 2));
+		assertEquals(CellState.OLD_GEN, onDisk(DimKey.OVERWORLD, 3, 3));
+		assertEquals(CellState.OLD_GEN, onDisk(DimKey.OVERWORLD, 4, 4));
+		assertEquals(worldRoot.resolve(ImportBackup.FOLDER).resolve("pre-import-20261207-153045"), r.backup());
+		assertTrue(Files.isDirectory(r.backup().resolve(DimKey.OVERWORLD.folderName())));
+	}
+
+	@Test
+	void missingDatabasesAreNotWarnings() throws Exception {
+		// una cartella con un database solo: gli altri tre mancano e non sono avvisi
+		db(Database.OLD_CHUNKS, NETHER, 7, 7);
+		Result r;
+		try (Closing c = storage()) {
+			MapStorage s = c.s();
+			r = run(s);
+		}
+		assertEquals(Phase.DONE, r.phase(), String.valueOf(r.error()));
+		assertTrue(r.warnings().isEmpty(), r.warnings().toString());
+		assertEquals(CellState.OLD_GEN, onDisk(DimKey.NETHER, 7, 7));
+		assertNotNull(r.backup());
 	}
 
 	@Test
@@ -297,7 +319,7 @@ class ImportRunnerTest {
 		Result r;
 		try (Closing c = storage()) {
 			MapStorage s = c.s();
-			r = run(s, ALL, true);
+			r = run(s);
 		}
 		assertEquals(Phase.DONE, r.phase());
 		assertTrue(r.dims().isEmpty());
@@ -316,7 +338,7 @@ class ImportRunnerTest {
 		Result r;
 		try (Closing c = storage()) {
 			MapStorage s = c.s();
-			ImportRunner run = ImportRunner.start(s, io, new ImportRunner.Options(xaero, ALL, false), TIME);
+			ImportRunner run = ImportRunner.start(s, io, new ImportRunner.Options(xaero), TIME);
 			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
 			while (run.progress().rows() == 0 && !run.isDone() && System.nanoTime() < deadline) {
 				Thread.onSpinWait();
@@ -349,7 +371,7 @@ class ImportRunnerTest {
 		}
 		db(Database.PALETTE_NEW, OW, xz);
 		MapStorage s = storage().s();
-		ImportRunner run = ImportRunner.start(s, io, new ImportRunner.Options(xaero, ALL, false), TIME);
+		ImportRunner run = ImportRunner.start(s, io, new ImportRunner.Options(xaero), TIME);
 		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
 		while (run.progress().rows() == 0 && !run.isDone() && System.nanoTime() < deadline) {
 			Thread.onSpinWait();
@@ -377,7 +399,7 @@ class ImportRunnerTest {
 		try (Closing c = storage()) {
 			MapStorage s = c.s();
 			s.dimension(DimKey.OVERWORLD).reportInitial(5001, 5001, CellState.NEW); // in RAM all'avvio
-			r = run(s, ALL, true);
+			r = run(s);
 		}
 		assertEquals(Phase.DONE, r.phase(), String.valueOf(r.error()));
 		Path backup = r.backup();

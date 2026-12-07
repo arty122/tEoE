@@ -16,7 +16,6 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.time.LocalDateTime;
-import java.util.EnumSet;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Tag;
@@ -59,8 +58,7 @@ class ImportHeapTest {
 		try (IoExecutor io = new IoExecutor()) {
 			MapStorage storage = new MapStorage(tmp.resolve("teoe_map").resolve("w"), io, StorageOptions.DEFAULT);
 			long t0 = System.nanoTime();
-			ImportRunner r = ImportRunner.start(storage, io, new ImportRunner.Options(xaero,
-					EnumSet.allOf(Database.class), false), LocalDateTime.now());
+			ImportRunner r = ImportRunner.start(storage, io, new ImportRunner.Options(xaero), LocalDateTime.now());
 			Result res = r.future().get(10, TimeUnit.MINUTES);
 			storage.closeAsync().get(1, TimeUnit.MINUTES);
 			Runtime rt = Runtime.getRuntime();
