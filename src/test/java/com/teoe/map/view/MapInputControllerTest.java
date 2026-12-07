@@ -280,12 +280,13 @@ class MapInputControllerTest {
 	}
 
 	@Test
-	void gapBetweenTheButtonsIsMap() {
+	void gapBetweenTheButtonsIsInsideThePanelAndDoesNothing() {
+		// WP-96: fino al WP-95 il distacco tra i bottoni era mappa (pan); ora è nel riquadro
 		double between = LAYOUT.lock().right() + MapControlsLayout.BUTTON_GAP / 2.0;
 		drag(0, between, ON_VIEW_Y, between + 40, ON_VIEW_Y);
 		assertEquals(0, cycles);
 		assertEquals(0, toggles);
-		assertCameraAt(90, 200);
+		assertCameraAt(100, 200);
 	}
 
 	@Test
@@ -350,12 +351,12 @@ class MapInputControllerTest {
 	}
 
 	@Test
-	void gapBetweenViewAndNavButtonsIsMap() {
+	void gapBetweenViewAndNavButtonsIsInsideThePanelAndDoesNothing() {
 		double between = LAYOUT.viewBtn().right() + MapControlsLayout.BUTTON_GAP / 2.0;
 		drag(0, between, ON_NAV_Y, between + 40, ON_NAV_Y);
 		assertEquals(0, navToggles);
 		assertEquals(0, cycles);
-		assertCameraAt(90, 200);
+		assertCameraAt(100, 200);
 	}
 
 	@Test
@@ -400,12 +401,62 @@ class MapInputControllerTest {
 	}
 
 	@Test
-	void gapBetweenNavAndConfigButtonsIsMap() {
+	void gapBetweenNavAndConfigButtonsIsInsideThePanelAndDoesNothing() {
 		double between = LAYOUT.navBtn().right() + MapControlsLayout.BUTTON_GAP / 2.0;
 		drag(0, between, ON_CONFIG_Y, between + 40, ON_CONFIG_Y);
 		assertEquals(0, configOpens);
 		assertEquals(0, navToggles);
-		assertCameraAt(90, 200);
+		assertCameraAt(100, 200);
+	}
+
+	// ------------------------------------------------------------------ riquadro dei bottoni (WP-96)
+
+	/** Punti nel riquadro della riga fuori dai bottoni: angoli del margine interno e distacchi. */
+	private static double[][] rowPanelMargins() {
+		MapControlsLayout.Rect panel = LAYOUT.buttonsPanel();
+		return new double[][] {{panel.x() + 0.5, panel.y() + 0.5}, {panel.right() - 0.5, panel.bottom() - 0.5},
+				{ON_VIEW_X, panel.y() + 1}, {ON_NAV_X, panel.bottom() - 1},
+				{LAYOUT.configBtn().right() + 1, ON_CONFIG_Y}};
+	}
+
+	@Test
+	void clickOnTheRowPanelMarginDoesNothing() {
+		for (double[] m : rowPanelMargins()) {
+			assertTrue(LAYOUT.buttonsPanel().contains(m[0], m[1]));
+			drag(0, m[0], m[1], m[0] - 40, m[1] + 40);
+			drag(SHIFT, m[0], m[1], m[0] - 40, m[1] + 40);
+			ctrlClick(m[0], m[1]);
+		}
+		assertCameraAt(100, 200);
+		assertTrue(selections.isEmpty());
+		assertNull(input.polygonDraft());
+		assertEquals(0, toggles);
+		assertEquals(0, cycles);
+		assertEquals(0, navToggles);
+		assertEquals(0, configOpens);
+		assertFalse(input.isDrawMode());
+	}
+
+	@Test
+	void rightAndMiddleClickOnTheRowPanelAreAsOnTheButtons() {
+		List<double[]> rights = new ArrayList<>();
+		List<Integer> middle = new ArrayList<>();
+		input.setRightClickHandler((x, y) -> rights.add(new double[] {x, y}));
+		input.setMiddleClickHandler((x, y, m) -> middle.add(m));
+		MapControlsLayout.Rect panel = LAYOUT.buttonsPanel();
+		input.onMouseButton(RIGHT, PRESS, 0, panel.x() + 0.5, panel.y() + 0.5);
+		input.onMouseButton(RIGHT, PRESS, 0, ON_VIEW_X, ON_VIEW_Y);
+		input.onMouseButton(MIDDLE, PRESS, 0, panel.x() + 0.5, panel.y() + 0.5);
+		input.onMouseButton(MIDDLE, PRESS, 0, ON_VIEW_X, ON_VIEW_Y);
+		assertEquals(2, rights.size());
+		assertEquals(2, middle.size());
+	}
+
+	@Test
+	void justOutsideTheRowPanelIsMap() {
+		MapControlsLayout.Rect panel = LAYOUT.buttonsPanel();
+		drag(0, panel.x() - 0.5, panel.y() + 1, panel.x() - 40.5, panel.y() + 1);
+		assertCameraAt(110, 200);
 	}
 
 	@Test
@@ -868,12 +919,77 @@ class MapInputControllerTest {
 		click(0, ON_VIEW_X, ON_VIEW_Y);
 		click(0, ON_NAV_X, ON_NAV_Y);
 		click(0, ON_CONFIG_X, ON_CONFIG_Y);
-		click(0, ON_DRAW_X, ON_DRAW_Y);
 		assertEquals(0, toggles);
 		assertEquals(0, cycles);
 		assertEquals(0, navToggles);
 		assertEquals(0, configOpens);
 		assertTrue(input.isDrawMode());
+		assertNull(input.drawTool());
+		// WP-96: in alto a destra la colonna sta nell'angolo e il primo strumento prende il posto di Disegna
+		click(0, ON_DRAW_X, ON_DRAW_Y);
+		assertEquals(DrawingKind.SEGMENT, input.drawTool());
+		assertTrue(input.isDrawMode());
+	}
+
+	/** Punti nel riquadro della colonna fuori dai bottoni (WP-96). */
+	private static double[][] columnPanelMargins() {
+		MapDrawToolbar t = LAYOUT.toolbar();
+		MapControlsLayout.Rect panel = t.panel();
+		MapControlsLayout.Rect exit = t.exit();
+		return new double[][] {{panel.x() + 0.5, panel.y() + 0.5}, {panel.right() - 0.5, panel.bottom() - 0.5},
+				{exit.x() + 1, t.tools().getFirst().bottom() + 1}, {exit.x() + 1, exit.y() - 2},
+				{panel.x() + 0.5, exit.y() + 1}};
+	}
+
+	@Test
+	void clickOnTheColumnPanelMarginDoesNothing() {
+		enterDrawMode();
+		chooseTool(DrawingKind.RECT);
+		for (double[] m : columnPanelMargins()) {
+			assertTrue(LAYOUT.toolbar().contains(m[0], m[1]));
+			click(0, m[0], m[1]);
+			drag(0, m[0], m[1], m[0] - 40, m[1] + 40);
+			drag(SHIFT, m[0], m[1], m[0] - 40, m[1] + 40);
+			ctrlClick(m[0], m[1]);
+		}
+		assertFalse(input.isBuildingDrawing(), "nessun punto");
+		assertTrue(drawn.isEmpty());
+		assertCameraAt(100, 200);
+		assertTrue(selections.isEmpty());
+		assertNull(input.polygonDraft());
+		assertTrue(input.isDrawMode());
+		assertEquals(DrawingKind.RECT, input.drawTool(), "lo strumento resta scelto");
+		// durante la costruzione il margine non finisce la forma
+		click(0, 400, 300);
+		assertTrue(input.isBuildingDrawing());
+		double[] m = columnPanelMargins()[0];
+		click(0, m[0], m[1]);
+		assertTrue(input.isBuildingDrawing());
+		assertTrue(drawn.isEmpty());
+		// i bottoni della colonna funzionano come prima
+		chooseTool(DrawingKind.CIRCLE);
+		assertEquals(DrawingKind.CIRCLE, input.drawTool());
+		assertFalse(input.isBuildingDrawing());
+		MapControlsLayout.Rect exit = LAYOUT.toolbar().exit();
+		click(0, exit.x() + 1, exit.y() + 1);
+		assertFalse(input.isDrawMode());
+	}
+
+	@Test
+	void theRowPanelIsMapInDrawModeAndTheColumnPanelIsMapOutside() {
+		// in modalità disegno la riga non c'è: il suo margine (fuori dalla colonna) è mappa
+		MapControlsLayout.Rect row = LAYOUT.buttonsPanel();
+		enterDrawMode();
+		assertFalse(LAYOUT.toolbar().contains(row.x() + 0.5, row.y() + 0.5));
+		drag(0, row.x() + 0.5, row.y() + 0.5, row.x() - 39.5, row.y() + 0.5);
+		assertCameraAt(110, 200);
+		input.exitDrawMode();
+		// a modalità spenta la colonna non c'è: il suo margine sotto la riga è mappa
+		MapControlsLayout.Rect col = LAYOUT.toolbar().panel();
+		double y = col.bottom() - 0.5;
+		assertFalse(row.contains(col.x() + 1, y));
+		drag(0, col.x() + 1, y, col.x() + 41, y);
+		assertCameraAt(100, 200);
 	}
 
 	@Test

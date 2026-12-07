@@ -51,15 +51,17 @@ import java.util.Set;
  * <b>Blocco dei controlli (WP-68):</b> il lucchetto della camera (WP-62, {@link MapCameraLock}) con a destra il
  * bottone delle viste ({@link MapViewButton}), a destra di questo quello di pausa e ripresa della navigazione
  * ({@link MapNavButton}, WP-72, stato da {@code NavQueues.isRunning}), in fondo quello delle opzioni
- * ({@link MapConfigButton}, WP-76) e sotto la legenda ({@link MapLegend}), nella posizione della minimappa
+ * ({@link MapConfigButton}, WP-76), poi <i>Disegna</i> (WP-95), tutti in un riquadro del tema (WP-96), e sotto la
+ * legenda ({@link MapLegend}), nella posizione della minimappa
  * ({@code minimapPosition}, letta a ogni frame: un cambio vale subito). Il layout ({@link MapControlsLayout}) si calcola
  * a ogni frame, dopo la misura della legenda, e resta in {@link #controls()} per i click del frame dopo; senza mappa
  * disegnata (chiusa, senza sessione) non c'è. Le posizioni in basso stanno sopra la barra e la riga di stato delle code,
  * riservata anche se vuota. I tooltip dei bottoni si disegnano dopo tutti i bottoni.
  * <p>
  * <b>Modalità disegno (WP-95):</b> legenda e bottoni lasciano il posto alla colonna degli strumenti
- * ({@link MapDrawToolbar}, in basso a sinistra); sopra i layer l'anteprima della forma in costruzione
- * ({@link DrawingLayer#renderPreview}) e, con uno strumento scelto, l'aiuto vicino al cursore.
+ * ({@link MapDrawToolbar}, dal WP-96 nella posizione della minimappa, nel suo riquadro); sopra i layer l'anteprima
+ * della forma in costruzione ({@link DrawingLayer#renderPreview}) e, con uno strumento scelto, l'aiuto vicino al
+ * cursore.
  * <p>
  * A ogni frame: viewport della camera, spostamento animato verso il giocatore (WP-70) o centro sul giocatore col blocco
  * (WP-62), pan del trascinamento o scivolata (WP-70),
@@ -234,6 +236,8 @@ final class MapHud {
 			return;
 		}
 		MapLegend.render(g, font, legend, cache.palette(), layout.legend().x(), layout.legend().y());
+		MapControlsLayout.Rect panel = layout.buttonsPanel(); // WP-96: il riquadro sotto i bottoni
+		MapTheme.panel(g, panel.x(), panel.y(), panel.right(), panel.bottom());
 		boolean locked = controller.isCameraLocked();
 		boolean onLock = tooltips && layout.lock().contains(mx, my);
 		boolean onView = tooltips && layout.viewBtn().contains(mx, my);
@@ -263,7 +267,8 @@ final class MapHud {
 	/**
 	 * La chiave dell'aiuto della modalità disegno vicino al cursore (WP-95): con uno strumento scelto
 	 * {@value #DRAW_HELP_FIRST} prima del primo punto e {@value #DRAW_HELP_SECOND} dopo; niente con la modalità spenta,
-	 * senza strumento, col popup aperto o col cursore sulla colonna (lì il tooltip del bottone).
+	 * senza strumento, col popup aperto o col cursore sulla colonna (lì il tooltip del bottone; WP-96: su tutto il
+	 * riquadro della colonna, non solo sui bottoni).
 	 */
 	static @Nullable String drawHelpKey(boolean drawMode, boolean tool, boolean building, boolean popupOpen,
 			boolean onToolbar) {
