@@ -117,9 +117,17 @@ public final class Camera {
 		if (!(factor > 0)) {
 			return;
 		}
+		zoomTo(pixelsPerChunk * factor, screenX, screenY);
+	}
+
+	/**
+	 * Porta lo zoom a {@code ppc} (limitato come {@link #setPixelsPerChunk}) tenendo fermo il punto sotto
+	 * {@code (screenX, screenY)}: come {@link #zoomAt}, ma con lo zoom finale esatto (WP-100, {@link ZoomGlide}).
+	 */
+	public void zoomTo(double ppc, double screenX, double screenY) {
 		double cx = screenToChunkX(screenX);
 		double cz = screenToChunkZ(screenY);
-		pixelsPerChunk = clampZoom(pixelsPerChunk * factor);
+		pixelsPerChunk = clampZoom(ppc);
 		centerOn(cx - (screenX - width / 2.0) / pixelsPerChunk, cz - (screenY - height / 2.0) / pixelsPerChunk);
 	}
 

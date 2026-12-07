@@ -47,6 +47,22 @@ class CameraTest {
 	}
 
 	@Test
+	void zoomToSetsTheExactZoomOnThePoint() {
+		Camera c = camera(1000, 500, 1);
+		c.centerOn(100, -50);
+		c.setPixelsPerChunk(2);
+		double cx = c.screenToChunkX(123);
+		double cz = c.screenToChunkZ(456);
+		c.zoomTo(2.7, 123, 456); // WP-100: lo zoom finale esatto dello zoom fluido
+		assertEquals(2.7, c.pixelsPerChunk(), 0);
+		assertEquals(cx, c.screenToChunkX(123), 1e-9);
+		assertEquals(cz, c.screenToChunkZ(456), 1e-9);
+		c.zoomTo(1e9, 123, 456);
+		assertEquals(Camera.MAX_PIXELS_PER_CHUNK, c.pixelsPerChunk(), 0);
+		assertEquals(cx, c.screenToChunkX(123), 1e-9);
+	}
+
+	@Test
 	void zoomIsClampedAtBothEnds() {
 		Camera c = camera(854, 480, 2);
 		c.zoomAt(1e9, 0, 0);

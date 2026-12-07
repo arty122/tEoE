@@ -27,7 +27,8 @@ import java.util.List;
  * Il lucchetto della camera (WP-62): click sul bottone, pan, zoom e selezione col blocco, popup. Il bottone delle viste
  * (WP-68): click con e senza Shift, popup, nessun bottone prima del primo frame; i bottoni stanno nel layout di
  * {@link MapControlsLayout}. La selezione grande (WP-78): angolo fermo sulla mappa dopo uno zoom e uno scorrimento al
- * bordo, rettangolo al rilascio, soglia, lucchetto.
+ * bordo, rettangolo al rilascio, soglia, lucchetto. Lo zoom fluido (WP-100): la rotellina cambia lo zoom nei frame
+ * dopo lo scatto, quindi i test lo lasciano finire con {@link #settleZoom} prima di guardare la camera.
  */
 class MapInputControllerTest {
 	private static final double EPS = 1e-9;
@@ -114,6 +115,13 @@ class MapInputControllerTest {
 		input.onMouseButton(LEFT, PRESS, modifiers, fromX, fromY);
 		input.onFrame(toX, toY);
 		input.onMouseButton(LEFT, RELEASE, modifiers, toX, toY);
+	}
+
+	/** WP-100: lascia finire lo zoom fluido con il cursore in {@code (x, y)}, con un frame di un secondo. */
+	private void settleZoom(double x, double y) {
+		now += 1000 * MS;
+		input.onFrame(x, y);
+		assertFalse(input.isZooming());
 	}
 
 	private void assertCameraAt(double x, double z) {
@@ -232,6 +240,7 @@ class MapInputControllerTest {
 		double x = camera.screenToChunkX(100);
 		double z = camera.screenToChunkZ(50);
 		input.onScroll(1, 100, 50);
+		settleZoom(100, 50);
 		assertEquals(4 * MapInputController.ZOOM_STEP, camera.pixelsPerChunk(), EPS);
 		assertEquals(x, camera.screenToChunkX(100), EPS);
 		assertEquals(z, camera.screenToChunkZ(50), EPS);
@@ -241,6 +250,7 @@ class MapInputControllerTest {
 	void scrollKeepsTheCenterWhenLocked() {
 		locked = true;
 		input.onScroll(1, 100, 50);
+		settleZoom(100, 50);
 		assertEquals(4 * MapInputController.ZOOM_STEP, camera.pixelsPerChunk(), EPS);
 		assertCameraAt(100, 200);
 	}
@@ -513,6 +523,7 @@ class MapInputControllerTest {
 		input.onFrame(442, 342);
 		assertEquals(new ChunkRect(100, 200, 110, 210), input.selectionChunkRect());
 		input.onScroll(-3, 442, 342); // allontana sul cursore
+		settleZoom(442, 342);
 		assertTrue(camera.pixelsPerChunk() < 4);
 		assertEquals(new ChunkRect(100, 200, 110, 210), input.selectionChunkRect()); // nulla si è spostato sulla mappa
 		double[] r = input.selectionScreenRect();
@@ -528,6 +539,7 @@ class MapInputControllerTest {
 		input.onMouseButton(LEFT, PRESS, SHIFT, 402, 302);
 		input.onFrame(442, 342);
 		input.onScroll(-5, 442, 342);
+		settleZoom(442, 342);
 		input.onFrame(700, 550);
 		input.onMouseButton(LEFT, RELEASE, SHIFT, 700, 550);
 		assertEquals(1, selections.size());
@@ -611,6 +623,7 @@ class MapInputControllerTest {
 		input.onFrame(401, 300);
 		assertNull(input.selectionChunkRect());
 		input.onScroll(1, 401, 300); // zoom sul cursore: l'angolo resta a ~1 px
+		settleZoom(401, 300);
 		assertNull(input.selectionChunkRect());
 		input.onMouseButton(LEFT, RELEASE, SHIFT, 401, 300);
 		assertTrue(selections.isEmpty());
@@ -624,6 +637,7 @@ class MapInputControllerTest {
 		input.onFrame(442, 342);
 		double cx = camera.screenToChunkX(442);
 		input.onScroll(-2, 442, 342); // durante la selezione la camera è libera: zoom sul cursore
+		settleZoom(442, 342);
 		assertEquals(cx, camera.screenToChunkX(442), EPS);
 		assertEquals(new ChunkRect(100, 200, 110, 210), input.selectionChunkRect());
 		double centerX = camera.centerX();
@@ -638,6 +652,7 @@ class MapInputControllerTest {
 		// Finita la selezione lo zoom col lucchetto torna sul centro.
 		double before = camera.centerX();
 		input.onScroll(1, 100, 50);
+		settleZoom(100, 50);
 		assertEquals(before, camera.centerX(), EPS);
 	}
 
@@ -690,6 +705,7 @@ class MapInputControllerTest {
 		assertCameraAt(110, 200);
 		ctrlClick(400, 300); // ora sotto il cursore c'è (110, 200)
 		input.onScroll(-1, 400, 300); // zoom sul cursore
+		settleZoom(400, 300);
 		double ppc = camera.pixelsPerChunk();
 		assertTrue(ppc < 4);
 		ctrlClick(400, 300 + 10 * ppc); // (110, 210)
@@ -790,6 +806,8 @@ class MapInputControllerTest {
 		assertCameraAt(110, 200);
 		double cx = camera.screenToChunkX(500);
 		input.onScroll(-1, 500, 300); // zoom sul cursore, non sul centro
+		settleZoom(500, 300);
+		assertEquals(4 / MapInputController.ZOOM_STEP, camera.pixelsPerChunk(), EPS);
 		assertEquals(cx, camera.screenToChunkX(500), EPS);
 		input.cancelPolygon();
 		assertTrue(input.followsPlayer());
@@ -1069,6 +1087,8 @@ class MapInputControllerTest {
 		locked = true;
 		enterDrawMode();
 		input.onScroll(1, 500, 300);
+		settleZoom(500, 300);
+		assertEquals(4 * MapInputController.ZOOM_STEP, camera.pixelsPerChunk(), EPS);
 		assertEquals(125, camera.screenToChunkX(500), EPS);
 	}
 
@@ -1136,5 +1156,167 @@ class MapInputControllerTest {
 		click(0, 400, 300);
 		assertEquals(1, popup.presses);
 		assertFalse(input.isBuildingDrawing());
+	}
+
+	// ------------------------------------------------------------------ zoom fluido (WP-100)
+
+	private static final double STEP = MapInputController.ZOOM_STEP;
+
+	@Test
+	void scrollZoomIsAnimatedOnTheCursor() {
+		double x = camera.screenToChunkX(100);
+		double z = camera.screenToChunkZ(50);
+		input.onScroll(1, 100, 50);
+		assertEquals(4, camera.pixelsPerChunk(), EPS, "lo scatto non salta subito");
+		assertTrue(input.isZooming());
+		double prev = 4;
+		for (int i = 0; i < 5; i++) {
+			now += 16 * MS;
+			input.onFrame(300, 300); // il cursore si sposta: il punto fermo resta quello dello scatto
+			assertTrue(camera.pixelsPerChunk() > prev);
+			assertTrue(camera.pixelsPerChunk() < 4 * STEP);
+			assertEquals(x, camera.screenToChunkX(100), 1e-9);
+			assertEquals(z, camera.screenToChunkZ(50), 1e-9);
+			prev = camera.pixelsPerChunk();
+		}
+		settleZoom(300, 300);
+		assertEquals(4 * STEP, camera.pixelsPerChunk(), 0);
+		assertEquals(x, camera.screenToChunkX(100), 1e-9);
+	}
+
+	@Test
+	void fastScrollsAddUpLikeBefore() {
+		input.onScroll(1, 100, 50);
+		now += 16 * MS;
+		input.onFrame(100, 50);
+		input.onScroll(1, 100, 50); // dal bersaglio, non dallo zoom a metà
+		input.onScroll(1, 100, 50);
+		now += 16 * MS;
+		input.onFrame(100, 50);
+		input.onScroll(-1, 100, 50);
+		settleZoom(100, 50);
+		assertEquals(4 * STEP * STEP, camera.pixelsPerChunk(), 1e-12);
+	}
+
+	@Test
+	void animatedZoomStaysOnTheCenterWhenLocked() {
+		locked = true;
+		input.onScroll(-2, 100, 50);
+		for (int i = 0; i < 5; i++) {
+			now += 16 * MS;
+			input.onFrame(100, 50);
+			assertCameraAt(100, 200);
+		}
+		settleZoom(100, 50);
+		assertEquals(4 / STEP / STEP, camera.pixelsPerChunk(), 1e-12);
+		assertCameraAt(100, 200);
+	}
+
+	@Test
+	void lockTurnedOnDuringTheZoomMovesThePivotToTheCenter() {
+		input.onScroll(1, 100, 50);
+		now += 16 * MS;
+		input.onFrame(100, 50);
+		assertTrue(camera.centerX() != 100, "prima del lucchetto lo zoom è sul cursore");
+		double cx = camera.centerX();
+		double cz = camera.centerZ();
+		locked = true;
+		for (int i = 0; i < 5; i++) {
+			now += 16 * MS;
+			input.onFrame(100, 50);
+			assertCameraAt(cx, cz);
+		}
+		settleZoom(100, 50);
+		assertEquals(4 * STEP, camera.pixelsPerChunk(), 0);
+		assertCameraAt(cx, cz);
+	}
+
+	@Test
+	void resetFinishesTheZoomOnThePreviousCamera() {
+		Camera other = new Camera();
+		other.setViewport(800, 600, 1);
+		other.setPixelsPerChunk(2);
+		Camera[] current = {camera};
+		MapInputController in = new MapInputController(() -> current[0], () -> null, () -> false, () -> {
+		}, () -> {
+		}, () -> {
+		}, () -> null, () -> now);
+		double x = camera.screenToChunkX(100);
+		in.onScroll(3, 100, 50);
+		now += 16 * MS;
+		in.onFrame(100, 50);
+		current[0] = other; // MapController.setView cambia la vista prima di reset
+		in.reset();
+		assertEquals(4 * STEP * STEP * STEP, camera.pixelsPerChunk(), 1e-12);
+		assertEquals(x, camera.screenToChunkX(100), 1e-9);
+		assertEquals(2, other.pixelsPerChunk(), 0, "la camera della vista nuova non cambia");
+		now += 1000 * MS;
+		in.onFrame(100, 50);
+		assertEquals(2, other.pixelsPerChunk(), 0);
+	}
+
+	@Test
+	void resetFinishesTheZoomOnTheSameCamera() {
+		input.onScroll(-1, 100, 50);
+		input.reset();
+		assertFalse(input.isZooming());
+		assertEquals(4 / STEP, camera.pixelsPerChunk(), 1e-12);
+	}
+
+	@Test
+	void zoomChangedFromOutsideCancelsTheAnimation() {
+		input.onScroll(2, 100, 50);
+		now += 16 * MS;
+		input.onFrame(100, 50);
+		camera.setPixelsPerChunk(camera.minPixelsPerChunk()); // come il bench di MapController
+		settleZoom(100, 50);
+		assertEquals(camera.minPixelsPerChunk(), camera.pixelsPerChunk(), 0);
+	}
+
+	@Test
+	void selectionAnchorStaysStillDuringTheAnimatedZoom() {
+		input.onMouseButton(LEFT, PRESS, SHIFT, 402, 302); // chunk (100.5, 200.5)
+		input.onFrame(442, 342);
+		input.onScroll(-3, 442, 342);
+		double prev = camera.pixelsPerChunk();
+		for (int i = 0; i < 10; i++) {
+			now += 16 * MS;
+			input.onFrame(442, 342);
+			assertTrue(camera.pixelsPerChunk() < prev);
+			prev = camera.pixelsPerChunk();
+			ChunkRect sel = input.selectionChunkRect();
+			assertNotNull(sel);
+			assertEquals(100, sel.minX());
+			assertEquals(200, sel.minZ());
+			double[] r = input.selectionScreenRect();
+			assertNotNull(r);
+			assertEquals(camera.chunkToScreenX(100.5), r[0], EPS);
+			assertEquals(camera.chunkToScreenZ(200.5), r[1], EPS);
+			assertEquals(new ChunkRect(100, 200, 110, 210), sel, "il cursore è il punto fermo");
+		}
+		input.onMouseButton(LEFT, RELEASE, SHIFT, 442, 342);
+		assertEquals(List.of(new ChunkRect(100, 200, 110, 210)), selections);
+	}
+
+	@Test
+	void panContinuesDuringTheZoom() {
+		input.onScroll(1, 400, 300); // sul centro: lo zoom non sposta il centro
+		input.onMouseButton(LEFT, PRESS, 0, 400, 300);
+		double x = 400;
+		for (int i = 0; i < 4; i++) {
+			now += 16 * MS;
+			x -= 10;
+			input.onFrame(x, 300);
+		}
+		input.onMouseButton(LEFT, RELEASE, 0, x, 300);
+		assertTrue(input.isZooming());
+		assertTrue(camera.centerX() > 100 + 40 / (4 * STEP));
+		assertTrue(camera.centerX() < 100 + 40 / 4.0);
+		assertEquals(200, camera.centerZ(), EPS);
+		double cx = camera.centerX();
+		input.onMouseButton(RIGHT, PRESS, 0, x, 300); // niente scivolata: solo lo zoom
+		settleZoom(x, 300);
+		assertEquals(4 * STEP, camera.pixelsPerChunk(), 0);
+		assertEquals(cx, camera.centerX(), EPS);
 	}
 }
