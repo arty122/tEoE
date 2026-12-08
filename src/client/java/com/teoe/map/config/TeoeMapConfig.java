@@ -106,6 +106,8 @@ public final class TeoeMapConfig {
 	public static final int DEFAULT_NAV_TRAIL_FILL_RADIUS = TrailGapFiller.DEFAULT_RADIUS;
 	public static final int MIN_NAV_TRAIL_FILL_RADIUS = TrailGapFiller.MIN_RADIUS;
 	public static final int MAX_NAV_TRAIL_FILL_RADIUS = TrailGapFiller.MAX_RADIUS;
+	/** La modalità del riempimento dei buchi (WP-103): l'angolo per buco con il ponte. */
+	public static final TrailGapFiller.Mode DEFAULT_NAV_TRAIL_FILL_MODE = TrailGapFiller.Mode.PER_HOLE;
 	/** Il motore dell'elytra del Nether (WP-83): il pilota della mod. */
 	public static final ElytraEngine DEFAULT_NAV_ELYTRA_ENGINE = ElytraEngine.TEOE;
 	/** Il navigatore del trail follower (WP-47). */
@@ -246,6 +248,12 @@ public final class TeoeMapConfig {
 	 * {@value #MIN_NAV_TRAIL_FILL_RADIUS}..{@value #MAX_NAV_TRAIL_FILL_RADIUS}; più grande = più lento.
 	 */
 	public int navTrailFillRadius = DEFAULT_NAV_TRAIL_FILL_RADIUS;
+	/**
+	 * Come il riempimento dei buchi sceglie la direzione delle trail (WP-103): {@code PER_HOLE} = l'angolo di ogni buco
+	 * stimato attorno a lui, poi il ponte (una OLD presunta resta tale solo tra due celle OLD note);
+	 * {@code GLOBAL} = un angolo per tutta la selezione, come prima del WP-103. Sconosciuto o {@code null} → default.
+	 */
+	public TrailGapFiller.Mode navTrailFillMode = DEFAULT_NAV_TRAIL_FILL_MODE;
 	/**
 	 * Il percorso delle trail del Nether salta le zone già caricate in Overworld (WP-66, {@code TrailLoadedFilter}), con
 	 * un raggio di metà {@link #navRowGap}; {@code false} = come prima del WP-66.
@@ -558,6 +566,9 @@ public final class TeoeMapConfig {
 		navTrailEdgeExclusion = Math.clamp(navTrailEdgeExclusion, MIN_NAV_TRAIL_EDGE_EXCLUSION,
 				MAX_NAV_TRAIL_EDGE_EXCLUSION);
 		navTrailFillRadius = Math.clamp(navTrailFillRadius, MIN_NAV_TRAIL_FILL_RADIUS, MAX_NAV_TRAIL_FILL_RADIUS);
+		if (navTrailFillMode == null) {
+			navTrailFillMode = DEFAULT_NAV_TRAIL_FILL_MODE;
+		}
 		if (navFollowNavigator == null) {
 			navFollowNavigator = DEFAULT_NAV_FOLLOW_NAVIGATOR;
 		}

@@ -334,7 +334,7 @@ public final class NavActions {
 		DimensionStore overworld = config.navTrailSkipLoaded ? session.storage().dimension(DimKey.OVERWORLD) : null;
 		TrailScanJob.start(session.storage().dimension(DimKey.NETHER), io, netherRect, mask, config.navRowGap,
 				List.copyOf(config.navTrailStates), config.navTrailEdgeExclusion, start, config.navTrailFill,
-				config.navTrailFillRadius, overworld, result);
+				config.navTrailFillRadius, config.navTrailFillMode, overworld, result);
 		return true;
 	}
 

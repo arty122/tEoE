@@ -1,6 +1,7 @@
 package com.teoe.map.nav.plan;
 
 import com.teoe.map.nav.plan.TrailGapFiller.Cells;
+import com.teoe.map.nav.plan.TrailGapFiller.Mode;
 import com.teoe.map.nav.plan.TrailGapFiller.Result;
 
 import org.junit.jupiter.api.Tag;
@@ -21,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * peggiore: l'interno è un buco chiuso, ogni cella cerca lontano).</li>
  * </ul>
  * Con il raggio di default; il mosaico al limite si misura anche con raggi più grandi ({@code navTrailFillRadius},
- * WP-57).
+ * WP-57). Ogni misura con le due modalità (WP-103, {@link Mode}).
  * Migliore di due esecuzioni dopo un riscaldamento. {@code @Tag("bench")}: gira con {@code ./gradlew benchTest}.
  */
 @Tag("bench")
@@ -35,9 +36,12 @@ class TrailGapFillerBenchTest {
 	void mosaicOfTheTestImages() throws IOException {
 		int limitSide = (int) Math.sqrt((double) TrailGapFiller.MAX_FILL_CELLS);
 		for (int side : new int[]{512, 1024, 2048, limitSide}) {
-			long ms = best(mosaic(side), "mosaico " + side, TrailGapFiller.DEFAULT_RADIUS);
-			if (side == limitSide) {
-				assertTrue(ms < MAX_MILLIS, "mosaico al limite: " + ms + " ms");
+			Cells cells = mosaic(side);
+			for (Mode mode : Mode.values()) {
+				long ms = best(cells, "mosaico " + side, TrailGapFiller.DEFAULT_RADIUS, mode);
+				if (side == limitSide) {
+					assertTrue(ms < MAX_MILLIS, "mosaico al limite, " + mode + ": " + ms + " ms");
+				}
 			}
 		}
 	}
@@ -47,8 +51,10 @@ class TrailGapFillerBenchTest {
 	void mosaicAtTheLimitWithLargerRadii() throws IOException {
 		Cells cells = mosaic((int) Math.sqrt((double) TrailGapFiller.MAX_FILL_CELLS));
 		for (int r : new int[]{32, TrailGapFiller.MAX_RADIUS}) {
-			long ms = best(cells, "mosaico al limite", r);
-			assertTrue(ms < MAX_MILLIS, "mosaico al limite, raggio " + r + ": " + ms + " ms");
+			for (Mode mode : Mode.values()) {
+				long ms = best(cells, "mosaico al limite", r, mode);
+				assertTrue(ms < MAX_MILLIS, "mosaico al limite, raggio " + r + ", " + mode + ": " + ms + " ms");
+			}
 		}
 	}
 
@@ -86,26 +92,28 @@ class TrailGapFillerBenchTest {
 					}
 				}
 			}
-			long ms = best(cells, "perimetro " + side, TrailGapFiller.DEFAULT_RADIUS);
-			if ((long) side * side == TrailGapFiller.MAX_FILL_CELLS) {
-				assertTrue(ms < MAX_MILLIS_WORST, "perimetro al limite: " + ms + " ms");
+			for (Mode mode : Mode.values()) {
+				long ms = best(cells, "perimetro " + side, TrailGapFiller.DEFAULT_RADIUS, mode);
+				if ((long) side * side == TrailGapFiller.MAX_FILL_CELLS) {
+					assertTrue(ms < MAX_MILLIS_WORST, "perimetro al limite, " + mode + ": " + ms + " ms");
+				}
 			}
 		}
 	}
 
-	private static long best(Cells cells, String name, int radius) {
-		Result r = TrailGapFiller.fill(cells, radius); // riscaldamento
+	private static long best(Cells cells, String name, int radius, Mode mode) {
+		Result r = TrailGapFiller.fill(cells, radius, mode); // riscaldamento
 		long best = Long.MAX_VALUE;
 		for (int run = 0; run < 2; run++) {
 			long s = System.nanoTime();
-			r = TrailGapFiller.fill(cells, radius);
+			r = TrailGapFiller.fill(cells, radius, mode);
 			best = Math.min(best, (System.nanoTime() - s) / 1_000_000);
 		}
 		assertNotNull(r.angle());
 		long cellsCount = (long) cells.width() * cells.height();
-		System.out.printf("[WP-27] %s (%d celle), raggio %d: %d ms (migliore di 2), angolo %d (%.2f), area %d, "
-						+ "OLD presunte %d, NEW presunte %d%n", name, cellsCount, radius, best, r.angle().degrees(),
-				r.angle().continuity(), r.area(), r.oldCount(), r.newCount());
+		System.out.printf("[WP-27] %s (%d celle), raggio %d, %s: %d ms (migliore di 2), angolo %d (%.2f), area %d, "
+						+ "OLD presunte %d, NEW presunte %d, tolte dal ponte %d%n", name, cellsCount, radius, mode, best,
+				r.angle().degrees(), r.angle().continuity(), r.area(), r.oldCount(), r.newCount(), r.bridged());
 		return best;
 	}
 }

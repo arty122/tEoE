@@ -9,6 +9,7 @@ import com.teoe.map.nav.ElytraEngine;
 import com.teoe.map.nav.baritone.BaritoneSupport;
 import com.teoe.map.nav.follow.FollowNavigatorType;
 import com.teoe.map.nav.follow.GoalSelector;
+import com.teoe.map.nav.plan.TrailGapFiller;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -914,6 +915,9 @@ public final class ConfigEntries {
 		nav.add(intField("nav.trail_fill_radius", "navTrailFillRadius", c -> c.navTrailFillRadius,
 				(c, v) -> c.navTrailFillRadius = v, d.navTrailFillRadius, TeoeMapConfig.MIN_NAV_TRAIL_FILL_RADIUS,
 				TeoeMapConfig.MAX_NAV_TRAIL_FILL_RADIUS));
+		nav.add(enumField("nav.trail_fill_mode", "navTrailFillMode", c -> c.navTrailFillMode,
+				(c, v) -> c.navTrailFillMode = v, d.navTrailFillMode,
+				ConfigEntries.<TrailGapFiller.Mode>enumNames("nav.trail_fill_mode")));
 		nav.add(toggle("nav.trail_skip_loaded", "navTrailSkipLoaded", true, c -> c.navTrailSkipLoaded,
 				(c, v) -> c.navTrailSkipLoaded = v, d.navTrailSkipLoaded));
 		// Trail follower (WP-47): tutte le sue opzioni in un gruppo chiuso. WP-90: le comuni sempre, le altre solo con il

@@ -91,6 +91,8 @@ final class TrailScanJob {
 	private final BlockXZ start;
 	/** Il raggio della chiusura del riempimento dei buchi ({@code navTrailFillRadius}, WP-57). */
 	private final int fillRadius;
+	/** La modalità del riempimento dei buchi ({@code navTrailFillMode}, WP-103). */
+	private final TrailGapFiller.Mode fillMode;
 	/** I dati dell'Overworld per il filtro delle zone già caricate (WP-66); {@code null} se è spento. */
 	private final @Nullable DimensionStore overworld;
 	/** Dall'API (WP-49): l'esito, senza messaggi; {@code null} dal menu. */
@@ -98,12 +100,13 @@ final class TrailScanJob {
 	private long lastProgress;
 
 	private TrailScanJob(IoExecutor io, TrailGridReader reader, int gapChunks, BlockXZ start, int fillRadius,
-			@Nullable DimensionStore overworld, @Nullable CompletableFuture<UUID> result) {
+			TrailGapFiller.Mode fillMode, @Nullable DimensionStore overworld, @Nullable CompletableFuture<UUID> result) {
 		this.io = io;
 		this.reader = reader;
 		this.gapChunks = gapChunks;
 		this.start = start;
 		this.fillRadius = fillRadius;
+		this.fillMode = fillMode;
 		this.overworld = overworld;
 		this.result = result;
 	}
@@ -122,14 +125,18 @@ final class TrailScanJob {
 	 *                   cambia mentre il piano si calcola (limite accettato)
 	 * @param fill      il riempimento dei buchi ({@code navTrailFill})
 	 * @param fillRadius il raggio della chiusura del riempimento ({@code navTrailFillRadius}, WP-57)
+	 * @param fillMode  la modalità del riempimento ({@code navTrailFillMode}, WP-103)
 	 */
 	static void start(DimensionStore nether, IoExecutor io, ChunkRect netherRect, int gapChunks,
-			List<CellState> states, int edgeChunks, BlockXZ start, boolean fill, int fillRadius) {
-		start(nether, io, netherRect, null, gapChunks, states, edgeChunks, start, fill, fillRadius, null, null);
+			List<CellState> states, int edgeChunks, BlockXZ start, boolean fill, int fillRadius,
+			TrailGapFiller.Mode fillMode) {
+		start(nether, io, netherRect, null, gapChunks, states, edgeChunks, start, fill, fillRadius, fillMode, null,
+				null);
 	}
 
 	/**
-	 * Come {@link #start(DimensionStore, IoExecutor, ChunkRect, int, List, int, BlockXZ, boolean, int)};
+	 * Come
+	 * {@link #start(DimensionStore, IoExecutor, ChunkRect, int, List, int, BlockXZ, boolean, int, TrailGapFiller.Mode)};
 	 * con {@code result} (API pubblica, WP-49) senza messaggi: una scansione già in corso completa {@code result} con
 	 * {@link IllegalStateException}, un'area troppo grande lancia {@link IllegalArgumentException}. Con
 	 * {@code overworld} (WP-66) il percorso salta le zone già caricate in Overworld, con il raggio di
@@ -137,7 +144,7 @@ final class TrailScanJob {
 	 */
 	static void start(DimensionStore nether, IoExecutor io, ChunkRect netherRect, TrailGridReader.@Nullable Mask mask,
 			int gapChunks, List<CellState> states, int edgeChunks, BlockXZ start, boolean fill, int fillRadius,
-			@Nullable DimensionStore overworld, @Nullable CompletableFuture<UUID> result) {
+			TrailGapFiller.Mode fillMode, @Nullable DimensionStore overworld, @Nullable CompletableFuture<UUID> result) {
 		if (RUNNING.get()) {
 			reject(result, Component.translatable("teoe_map.nav.trails.busy"),
 					Component.translatable("teoe_map.nav.trails.busy.detail"));
@@ -162,9 +169,9 @@ final class TrailScanJob {
 				+ "esclusione del bordo {} chunk ({} celle), riempimento dei buchi {}, zone già caricate {}", netherRect,
 				netherRect.width(), netherRect.height(), mask == null ? "" : ", poligono " + mask.shape(), level,
 				reader.tiles(), gapChunks, edgeChunks,
-				reader.edgeCells(), fill ? "sì (raggio " + fillRadius + " chunk)" : "no",
+				reader.edgeCells(), fill ? "sì (raggio " + fillRadius + " chunk, " + fillMode + ")" : "no",
 				overworld != null ? "saltate (raggio " + TrailLoadedFilter.radiusFor(gapChunks) + " chunk)" : "no");
-		TrailScanJob job = new TrailScanJob(io, reader, gapChunks, start, fillRadius, overworld, result);
+		TrailScanJob job = new TrailScanJob(io, reader, gapChunks, start, fillRadius, fillMode, overworld, result);
 		job.progressMessage(Component.translatable("teoe_map.nav.trails.progress", 0), job.sizeMessage());
 		job.scheduleNext();
 	}
@@ -300,7 +307,7 @@ final class TrailScanJob {
 	 */
 	private void stretches() {
 		TrailGrid grid = reader.grid();
-		TrailGapFiller.Result fill = fill(grid, reader.fillCells(), fillRadius, reader);
+		TrailGapFiller.Result fill = fill(grid, reader.fillCells(), fillRadius, fillMode, reader);
 		TrailLinePlanner.Stretches stretches = stretches(grid, reader.edgeCells(), gapChunks,
 				overworld != null ? MAX_CUT_GOALS : MAX_WAYPOINTS);
 		if (overworld == null || stretches.isEmpty() || stretches.tooMany()) {
@@ -430,7 +437,7 @@ final class TrailScanJob {
 	 */
 	static Scan plan(TrailGrid grid, TrailGapFiller.@Nullable Cells fillCells, int fillRadius, int edgeCells,
 			int gapChunks, BlockXZ start) {
-		TrailGapFiller.Result fill = fill(grid, fillCells, fillRadius, null);
+		TrailGapFiller.Result fill = fill(grid, fillCells, fillRadius, TrailGapFiller.Mode.GLOBAL, null);
 		return new Scan(plan(grid, edgeCells, gapChunks, start), fill, null);
 	}
 
@@ -440,7 +447,13 @@ final class TrailScanJob {
 	 * scansione senza il filtro delle zone già caricate.
 	 */
 	static Scan plan(TrailGridReader reader, int fillRadius, int gapChunks, BlockXZ start) {
-		TrailGapFiller.Result fill = fill(reader.grid(), reader.fillCells(), fillRadius, reader);
+		return plan(reader, fillRadius, TrailGapFiller.Mode.GLOBAL, gapChunks, start);
+	}
+
+	/** Come {@link #plan(TrailGridReader, int, int, BlockXZ)} con la modalità del riempimento {@code fillMode} (WP-103). */
+	static Scan plan(TrailGridReader reader, int fillRadius, TrailGapFiller.Mode fillMode, int gapChunks,
+			BlockXZ start) {
+		TrailGapFiller.Result fill = fill(reader.grid(), reader.fillCells(), fillRadius, fillMode, reader);
 		return new Scan(plan(reader.grid(), reader.edgeCells(), gapChunks, start), fill, null);
 	}
 
@@ -449,11 +462,11 @@ final class TrailScanJob {
 	 * presunte fuori dal suo poligono si tolgono prima di aggiungerle alla griglia (WP-84).
 	 */
 	private static TrailGapFiller.@Nullable Result fill(TrailGrid grid, TrailGapFiller.@Nullable Cells fillCells,
-			int fillRadius, @Nullable TrailGridReader reader) {
+			int fillRadius, TrailGapFiller.Mode fillMode, @Nullable TrailGridReader reader) {
 		if (fillCells == null) {
 			return null;
 		}
-		TrailGapFiller.Result fill = TrailGapFiller.fill(fillCells, fillRadius);
+		TrailGapFiller.Result fill = TrailGapFiller.fill(fillCells, fillRadius, fillMode);
 		if (reader != null) {
 			fill = reader.maskFill(fill);
 		}
@@ -498,9 +511,14 @@ final class TrailScanJob {
 		if (a == null) {
 			return "riempimento dei buchi: nessuna coppia di celle note per stimare l'angolo, niente riempimento";
 		}
-		return String.format(Locale.ROOT, "riempimento dei buchi, angolo %d° (continuità %.3f su %d coppie note), "
-						+ "area da coprire %d celle, %d OLD presunte, %d NEW presunte, %d ms", a.degrees(),
-				a.continuity(), a.pairs(), fill.area(), fill.oldCount(), fill.newCount(), fill.nanos() / 1_000_000);
+		String mode = fill.mode() == TrailGapFiller.Mode.PER_HOLE
+				? String.format(Locale.ROOT, "angolo per buco (globale %d°, continuità %.3f su %d coppie note), "
+						+ "%d OLD tolte dal ponte", a.degrees(), a.continuity(), a.pairs(), fill.bridged())
+				: String.format(Locale.ROOT, "angolo %d° (continuità %.3f su %d coppie note)", a.degrees(),
+						a.continuity(), a.pairs());
+		return String.format(Locale.ROOT, "riempimento dei buchi, %s, area da coprire %d celle, %d OLD presunte, "
+				+ "%d NEW presunte, %d ms", mode, fill.area(), fill.oldCount(), fill.newCount(),
+				fill.nanos() / 1_000_000);
 	}
 
 	private static void exclude(TrailGrid grid, int edgeCells) {

@@ -406,6 +406,48 @@ class TeoeMapConfigTest {
 	}
 
 	/**
+	 * WP-103: {@code navTrailFillMode} vale {@code PER_HOLE} di default, fa il round-trip con il nome del valore,
+	 * sconosciuto o {@code null} → default, una config precedente senza il campo prende il default; sempre senza
+	 * {@code .corrupt} e con le altre opzioni conservate.
+	 */
+	@Test
+	void trailFillModeDefaultsToPerHoleAndRoundTrips() throws Exception {
+		TeoeMapConfig d = TeoeMapConfig.loadOrCreate(file());
+		assertEquals(TrailGapFiller.Mode.PER_HOLE, d.navTrailFillMode);
+
+		TeoeMapConfig c = new TeoeMapConfig();
+		c.navTrailFillMode = TrailGapFiller.Mode.GLOBAL;
+		c.navTrailFillRadius = 30;
+		c.write(file());
+		assertEquals(TrailGapFiller.Mode.GLOBAL, TeoeMapConfig.load(file()).navTrailFillMode);
+		assertEquals("GLOBAL", JsonParser.parseString(Files.readString(file())).getAsJsonObject()
+				.get("navTrailFillMode").getAsString());
+
+		JsonObject json = JsonParser.parseString(c.toJson()).getAsJsonObject();
+		json.remove("navTrailFillMode");
+		Files.writeString(file(), json.toString(), StandardCharsets.UTF_8);
+		TeoeMapConfig missing = TeoeMapConfig.loadOrCreate(file());
+		assertEquals(TrailGapFiller.Mode.PER_HOLE, missing.navTrailFillMode, "config senza il campo");
+		assertEquals(30, missing.navTrailFillRadius);
+		assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")));
+
+		for (String mode : new String[] {"GLOBAL", "PER_HOLE", "PIPPO", null}) {
+			if (mode == null) {
+				json.add("navTrailFillMode", JsonNull.INSTANCE);
+			} else {
+				json.addProperty("navTrailFillMode", mode);
+			}
+			Files.writeString(file(), json.toString(), StandardCharsets.UTF_8);
+			TeoeMapConfig e = TeoeMapConfig.loadOrCreate(file());
+			TrailGapFiller.Mode expected = "GLOBAL".equals(mode) ? TrailGapFiller.Mode.GLOBAL
+					: TrailGapFiller.Mode.PER_HOLE;
+			assertEquals(expected, e.navTrailFillMode, mode);
+			assertEquals(30, e.navTrailFillRadius, mode);
+			assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")), mode);
+		}
+	}
+
+	/**
 	 * WP-66: il filtro delle zone già caricate è spento di default, fa il round-trip e una config precedente senza il
 	 * campo lo prende spento; {@code navTrailSkipLoadedRadius}, tolto nello stesso WP, si ignora e sparisce al salvataggio.
 	 */
