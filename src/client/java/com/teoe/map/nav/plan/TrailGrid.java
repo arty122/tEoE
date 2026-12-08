@@ -370,14 +370,26 @@ public final class TrailGrid {
 	 * @throws IllegalArgumentException se l'esito non ha le dimensioni della griglia o il livello non è 0
 	 */
 	public void addFilled(TrailGapFiller.Result fill) {
+		addFilled(fill, true, true);
+	}
+
+	/**
+	 * Come {@link #addFilled(TrailGapFiller.Result)}, con le OLD presunte divise per etichetta (WP-104): quelle
+	 * pre-1.12 ({@link TrailGapFiller.Result#genBits}) diventano bersagli solo con {@code genTargets}, le altre solo con
+	 * {@code oldTargets}. Una OLD presunta che non diventa bersaglio resta un buco (né bersaglio né NEW).
+	 *
+	 * @throws IllegalArgumentException se l'esito non ha le dimensioni della griglia o il livello non è 0
+	 */
+	public void addFilled(TrailGapFiller.Result fill, boolean oldTargets, boolean genTargets) {
 		if (level != 0 || fill.width() != width || fill.height() != height) {
 			throw new IllegalArgumentException("riempimento " + fill.width() + "×" + fill.height()
 					+ " su una griglia " + width + "×" + height + " al livello " + level);
 		}
 		long[] old = fill.oldBits();
+		long[] gen = fill.genBits();
 		long[] nb = fill.newBits();
 		for (int i = 0; i < bits.length; i++) {
-			bits[i] |= old[i];
+			bits[i] |= (oldTargets ? old[i] & ~gen[i] : 0) | (genTargets ? gen[i] : 0);
 			seenNew[i] |= nb[i];
 		}
 		if (newBits == null) {

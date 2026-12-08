@@ -18,6 +18,7 @@
 	"teoe_map.state.soft_old": "Vecchi (caricati da poco)",
 	"teoe_map.legend.trail_fill": "Buchi delle trail riempiti",
 	"teoe_map.legend.trail_fill.old": "Vecchi presunti",
+	"teoe_map.legend.trail_fill.old_gen": "Vecchi (pre-1.12) presunti",
 	"teoe_map.legend.trail_fill.new": "Nuovi presunti",
 	"teoe_map.config.title": "tEoE Map — impostazioni",
 	"teoe_map.config.reset": "Ripristina il default",

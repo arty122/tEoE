@@ -459,7 +459,9 @@ final class TrailScanJob {
 
 	/**
 	 * Il riempimento dei buchi di {@code grid} (WP-27); {@code null} senza {@code fillCells}. Con {@code reader} le celle
-	 * presunte fuori dal suo poligono si tolgono prima di aggiungerle alla griglia (WP-84).
+	 * presunte fuori dal suo poligono si tolgono prima di aggiungerle alla griglia (WP-84) e le OLD presunte diventano
+	 * bersagli secondo i suoi stati delle trail (WP-104: le pre-1.12 con {@code OLD_GEN}, le altre con {@code OLD} o
+	 * {@code SOFT_OLD}); senza, tutte.
 	 */
 	private static TrailGapFiller.@Nullable Result fill(TrailGrid grid, TrailGapFiller.@Nullable Cells fillCells,
 			int fillRadius, TrailGapFiller.Mode fillMode, @Nullable TrailGridReader reader) {
@@ -469,8 +471,10 @@ final class TrailScanJob {
 		TrailGapFiller.Result fill = TrailGapFiller.fill(fillCells, fillRadius, fillMode);
 		if (reader != null) {
 			fill = reader.maskFill(fill);
+			grid.addFilled(fill, reader.fillOldTargets(), reader.fillGenTargets());
+		} else {
+			grid.addFilled(fill);
 		}
-		grid.addFilled(fill);
 		TeoeMapClient.LOGGER.info("Trail del Nether: {}", fillSummary(fill));
 		return fill;
 	}
@@ -505,7 +509,7 @@ final class TrailScanJob {
 				c.goalsBefore() - c.goalsAfter(), c.removedBlocks() / 1000, c.cutNanos() / 1_000_000);
 	}
 
-	/** La riga del log del riempimento: angolo stimato e continuità, area, celle presunte, tempo. */
+	/** La riga del log del riempimento: angolo stimato e continuità, area, celle presunte (WP-104: le pre-1.12), tempo. */
 	static String fillSummary(TrailGapFiller.Result fill) {
 		TrailGapFiller.Angle a = fill.angle();
 		if (a == null) {
@@ -516,9 +520,9 @@ final class TrailScanJob {
 						+ "%d OLD tolte dal ponte", a.degrees(), a.continuity(), a.pairs(), fill.bridged())
 				: String.format(Locale.ROOT, "angolo %d° (continuità %.3f su %d coppie note)", a.degrees(),
 						a.continuity(), a.pairs());
-		return String.format(Locale.ROOT, "riempimento dei buchi, %s, area da coprire %d celle, %d OLD presunte, "
-				+ "%d NEW presunte, %d ms", mode, fill.area(), fill.oldCount(), fill.newCount(),
-				fill.nanos() / 1_000_000);
+		return String.format(Locale.ROOT, "riempimento dei buchi, %s, area da coprire %d celle, %d OLD presunte "
+				+ "(%d pre-1.12), %d NEW presunte, %d ms", mode, fill.area(), fill.oldCount(), fill.genCount(),
+				fill.newCount(), fill.nanos() / 1_000_000);
 	}
 
 	private static void exclude(TrailGrid grid, int edgeCells) {

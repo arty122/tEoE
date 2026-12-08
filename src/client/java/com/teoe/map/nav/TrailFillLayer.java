@@ -27,7 +27,7 @@ import java.util.UUID;
 
 /**
  * Le celle presunte del riempimento dei buchi delle trail (WP-27), dalle scansioni in coda ({@link TrailFillOverlays}):
- * OLD presunte {@link #OLD_COLOR}, NEW presunte {@link #NEW_COLOR}. Nella vista Nether ({@code coordScale} 1) e
+ * OLD presunte {@link #OLD_COLOR}, OLD presunte pre-1.12 {@link #OLD_GEN_COLOR} (WP-104), NEW presunte {@link #NEW_COLOR}. Nella vista Nether ({@code coordScale} 1) e
  * nell'overlay ({@code coordScale} 8, con l'alpha del Nether), sopra i chunk del Nether; mai nella minimappa né nello
  * screenshot.
  * <p>
@@ -39,6 +39,8 @@ import java.util.UUID;
 public final class TrailFillLayer implements MapLayer {
 	/** Il colore delle OLD presunte (verde acqua). */
 	public static final int OLD_COLOR = 0xB000E0C0;
+	/** Il colore delle OLD presunte pre-1.12 (arancione, WP-104): distinto dal giallo dei pre-1.12 noti. */
+	public static final int OLD_GEN_COLOR = 0xB0FF9020;
 	/** Il colore delle NEW presunte (magenta). */
 	public static final int NEW_COLOR = 0xB0FF40C0;
 	static final int BLOCK = 256;
@@ -137,6 +139,7 @@ public final class TrailFillLayer implements MapLayer {
 	/** Le texture dei blocchi di un esito; {@code null} = non ancora costruito. */
 	private static final class Textures {
 		private static final int OLD_ABGR = toAbgr(OLD_COLOR);
+		private static final int OLD_GEN_ABGR = toAbgr(OLD_GEN_COLOR);
 		private static final int NEW_ABGR = toAbgr(NEW_COLOR);
 
 		final TrailGapFiller.Result cells;
@@ -167,7 +170,8 @@ public final class TrailFillLayer implements MapLayer {
 			int z1 = Math.min(cells.height(), z0 + BLOCK);
 			for (int z = z0; z < z1; z++) {
 				for (int x = x0; x < x1; x++) {
-					int c = cells.isOld(x, z) ? OLD_ABGR : cells.isNew(x, z) ? NEW_ABGR : 0;
+					int c = cells.isOldGen(x, z) ? OLD_GEN_ABGR : cells.isOld(x, z) ? OLD_ABGR
+							: cells.isNew(x, z) ? NEW_ABGR : 0;
 					if (c != 0) {
 						abgr[(z - z0) * BLOCK + (x - x0)] = c;
 						any = true;
