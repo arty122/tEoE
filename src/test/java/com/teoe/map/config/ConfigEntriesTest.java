@@ -35,7 +35,6 @@ import com.teoe.map.minimap.MinimapPosition;
 import com.teoe.map.nav.ElytraEngine;
 import com.teoe.map.nav.follow.FollowNavigatorType;
 import com.teoe.map.nav.follow.GoalSelector;
-import com.teoe.map.nav.plan.TrailGapFiller;
 
 import org.junit.jupiter.api.Test;
 
@@ -84,7 +83,7 @@ class ConfigEntriesTest {
 		CATEGORY_OF.put("minimapSize", "minimap");
 		for (String f : List.of("navBaritoneReachRadius", "navLookReachRadius", "navRowGap", "navSpiralGap",
 				"navSpiralTurns", "navTrailStates", "navTrailEdgeExclusion", "navTrailFill", "navTrailFillRadius",
-				"navTrailFillMode", "navTrailSkipLoaded", "navFollowNavigator", "navFollowTrail", "navFollowLogSize",
+				"navTrailSkipLoaded", "navFollowNavigator", "navFollowTrail", "navFollowLogSize",
 				"navFollowPredictDistance", "navFollowHopWeight", "navFollowDirectionWindow", "navFollowRecencyWeight",
 				"navFollowDirectionWeight", "navFollowAvoidWeight", "navFollowSkeletonGoalMargin",
 				"navFollowSkeletonTurnTolerance")) {
@@ -176,7 +175,7 @@ class ConfigEntriesTest {
 				"nav.spiral_gap", "nav.spiral_turns"));
 		nav.addAll(trail);
 		nav.addAll(List.of("nav.trail_edge_exclusion", "nav.trail_fill", "nav.trail_fill_radius",
-				"nav.trail_fill_mode", "nav.trail_skip_loaded", "nav.follow_navigator", "nav.follow_trail",
+				"nav.trail_skip_loaded", "nav.follow_navigator", "nav.follow_trail",
 				"nav.follow_skeleton_goal_margin", "nav.follow_skeleton_turn_tolerance", "nav.follow_predict_distance",
 				"nav.follow_hop_weight", "nav.follow_direction_window", "nav.follow_recency_weight",
 				"nav.follow_direction_weight", "nav.follow_avoid_weight", "nav.follow_log_size"));
@@ -259,7 +258,6 @@ class ConfigEntriesTest {
 		assertEquals(Kind.LONG, entry("elytra.nether_seed").kind());
 		assertEquals(Kind.ENUM, entry("elytra.flight_mode").kind());
 		assertEquals(Kind.ENUM, entry("elytra.engine").kind());
-		assertEquals(Kind.ENUM, entry("nav.trail_fill_mode").kind());
 		assertEquals(Kind.BOOL, entry("nav.trail_states.old").kind());
 	}
 
@@ -398,15 +396,6 @@ class ConfigEntriesTest {
 		assertEquals(List.of(ElytraEngine.TEOE, ElytraEngine.BARITONE), engine.values());
 		assertEquals(ElytraEngine.TEOE, engine.defaultValue());
 		assertEquals(new Key(ConfigEntries.KEY + "elytra.engine.baritone"), engine.valueName(ElytraEngine.BARITONE));
-		// WP-103: la modalità del riempimento dei buchi, per buco di default
-		@SuppressWarnings("unchecked")
-		EnumEntry<TrailGapFiller.Mode> fill = (EnumEntry<TrailGapFiller.Mode>) entry("nav.trail_fill_mode");
-		assertEquals(List.of(TrailGapFiller.Mode.GLOBAL, TrailGapFiller.Mode.PER_HOLE), fill.values());
-		assertEquals(TrailGapFiller.Mode.PER_HOLE, fill.defaultValue());
-		assertEquals(new Key(ConfigEntries.KEY + "nav.trail_fill_mode.per_hole"),
-				fill.valueName(TrailGapFiller.Mode.PER_HOLE));
-		assertEquals(new Key(ConfigEntries.KEY + "nav.trail_fill_mode.global"),
-				fill.valueName(TrailGapFiller.Mode.GLOBAL));
 	}
 
 	/**

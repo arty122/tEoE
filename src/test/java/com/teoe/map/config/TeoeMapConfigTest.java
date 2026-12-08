@@ -406,44 +406,28 @@ class TeoeMapConfigTest {
 	}
 
 	/**
-	 * WP-103: {@code navTrailFillMode} vale {@code PER_HOLE} di default, fa il round-trip con il nome del valore,
-	 * sconosciuto o {@code null} → default, una config precedente senza il campo prende il default; sempre senza
-	 * {@code .corrupt} e con le altre opzioni conservate.
+	 * WP-103: {@code navTrailFillMode} è stato nella config solo durante le prove (il riempimento è sempre per buco): in
+	 * una config salvata, con qualsiasi valore, si ignora senza {@code .corrupt} né riscrittura alla lettura e sparisce
+	 * al salvataggio; le altre opzioni del riempimento restano.
 	 */
 	@Test
-	void trailFillModeDefaultsToPerHoleAndRoundTrips() throws Exception {
-		TeoeMapConfig d = TeoeMapConfig.loadOrCreate(file());
-		assertEquals(TrailGapFiller.Mode.PER_HOLE, d.navTrailFillMode);
-
-		TeoeMapConfig c = new TeoeMapConfig();
-		c.navTrailFillMode = TrailGapFiller.Mode.GLOBAL;
-		c.navTrailFillRadius = 30;
-		c.write(file());
-		assertEquals(TrailGapFiller.Mode.GLOBAL, TeoeMapConfig.load(file()).navTrailFillMode);
-		assertEquals("GLOBAL", JsonParser.parseString(Files.readString(file())).getAsJsonObject()
-				.get("navTrailFillMode").getAsString());
-
-		JsonObject json = JsonParser.parseString(c.toJson()).getAsJsonObject();
-		json.remove("navTrailFillMode");
-		Files.writeString(file(), json.toString(), StandardCharsets.UTF_8);
-		TeoeMapConfig missing = TeoeMapConfig.loadOrCreate(file());
-		assertEquals(TrailGapFiller.Mode.PER_HOLE, missing.navTrailFillMode, "config senza il campo");
-		assertEquals(30, missing.navTrailFillRadius);
-		assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")));
-
-		for (String mode : new String[] {"GLOBAL", "PER_HOLE", "PIPPO", null}) {
-			if (mode == null) {
-				json.add("navTrailFillMode", JsonNull.INSTANCE);
-			} else {
-				json.addProperty("navTrailFillMode", mode);
-			}
+	void trailFillModeIsIgnoredAndDisappearsOnSave() throws Exception {
+		assertFalse(JsonParser.parseString(new TeoeMapConfig().toJson()).getAsJsonObject().has("navTrailFillMode"));
+		for (String mode : new String[] {"GLOBAL", "PER_HOLE", "PIPPO"}) {
+			JsonObject json = JsonParser.parseString(new TeoeMapConfig().toJson()).getAsJsonObject();
+			json.addProperty("navTrailFillMode", mode);
+			json.addProperty("navTrailFillRadius", 30);
 			Files.writeString(file(), json.toString(), StandardCharsets.UTF_8);
-			TeoeMapConfig e = TeoeMapConfig.loadOrCreate(file());
-			TrailGapFiller.Mode expected = "GLOBAL".equals(mode) ? TrailGapFiller.Mode.GLOBAL
-					: TrailGapFiller.Mode.PER_HOLE;
-			assertEquals(expected, e.navTrailFillMode, mode);
-			assertEquals(30, e.navTrailFillRadius, mode);
+
+			TeoeMapConfig c = TeoeMapConfig.loadOrCreate(file());
+			assertEquals(30, c.navTrailFillRadius, mode);
 			assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")), mode);
+			assertEquals(json.toString(), Files.readString(file()), "il file non viene riscritto alla lettura");
+
+			c.write(file());
+			JsonObject saved = JsonParser.parseString(Files.readString(file())).getAsJsonObject();
+			assertFalse(saved.has("navTrailFillMode"), "sparisce al salvataggio");
+			assertEquals(30, saved.get("navTrailFillRadius").getAsInt());
 		}
 	}
 
