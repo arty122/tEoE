@@ -22,6 +22,12 @@ import java.util.stream.IntStream;
  * {@code d² = lungo² + (ANISOTROPY × perp)²} rispetto all'angolo; a parità vince la cella nota che viene prima per
  * righe ({@code z}, poi {@code x}), come il {@code <} stretto dello script. Le celle note non cambiano.</li>
  * </ol>
+ * <b>Modalità</b> ({@link Mode}, WP-103, {@code navTrailFillMode}): {@link Mode#GLOBAL} è il riempimento qui sopra, con
+ * l'angolo stimato per tutta la selezione; {@link Mode#PER_HOLE} dà a ogni buco l'angolo stimato nella finestra
+ * attorno a lui ({@link #holeAngles}) e dopo il riempimento applica il <b>ponte</b> ({@link #bridge}): una OLD presunta
+ * resta tale solo se lungo qualche direzione ha una cella OLD nota da entrambe le parti. Porting della variante
+ * {@code perBuco} con il ponte a {@value #BRIDGE_DISTANCE} chunk dell'esperimento {@code sim/exp/fill}, con lo stesso
+ * risultato.
  * La ricerca del più vicino ({@link #nearest}) va ad anelli crescenti attorno al buco e si ferma quando nessuna cella
  * più lontana può battere la migliore trovata; oltre {@value #RING_LIMIT} anelli (buchi grandi) continua su una
  * piramide delle celle note ({@link Index}), saltando i blocchi il cui minimo esatto della distanza supera la migliore.
@@ -56,6 +62,47 @@ public final class TrailGapFiller {
 	static final int[] ANGLE_DISTANCES = TrailAngle.DISTANCES;
 	/** Margine relativo del limite inferiore della ricerca ad anelli contro gli arrotondamenti di {@code d}. */
 	private static final double BOUND_SLACK = 1e-9;
+	/**
+	 * {@link Mode#PER_HOLE}: le distanze in chunk a cui si guarda la continuità propria di una cella OLD (2, 4, …, 20),
+	 * da entrambe le parti.
+	 */
+	static final int[] OWN_DISTANCES = {2, 4, 6, 8, 10, 12, 14, 16, 18, 20};
+	/** {@link Mode#PER_HOLE}: il raggio in celle della finestra quadrata in cui si sommano le continuità proprie. */
+	static final int HOLE_WINDOW = 12;
+	/** {@link Mode#PER_HOLE}: le coppie note minime nella finestra perché il suo angolo valga. */
+	static final int HOLE_MIN_PAIRS = 8;
+	/** {@link Mode#PER_HOLE}: fin dove (chunk) il ponte cerca la prima cella nota da ciascuna parte del buco. */
+	static final int BRIDGE_DISTANCE = 60;
+	/** Le righe di un blocco della stima per buco: ogni blocco ricalcola {@code 2 × HOLE_WINDOW} righe attorno. */
+	private static final int HOLE_BLOCK_ROWS = 128;
+	private static final int[][] OWN_X = new int[TrailAngle.ANGLES][OWN_DISTANCES.length];
+	private static final int[][] OWN_Z = new int[TrailAngle.ANGLES][OWN_DISTANCES.length];
+	private static final int[][] BRIDGE_X = new int[TrailAngle.ANGLES][BRIDGE_DISTANCE];
+	private static final int[][] BRIDGE_Z = new int[TrailAngle.ANGLES][BRIDGE_DISTANCE];
+
+	static {
+		for (int a = 0; a < TrailAngle.ANGLES; a++) {
+			double rad = Math.toRadians(a * ANGLE_STEP);
+			double ux = Math.cos(rad);
+			double uz = -Math.sin(rad);
+			for (int k = 0; k < OWN_DISTANCES.length; k++) {
+				OWN_X[a][k] = (int) Math.round(ux * OWN_DISTANCES[k]);
+				OWN_Z[a][k] = (int) Math.round(uz * OWN_DISTANCES[k]);
+			}
+			for (int k = 0; k < BRIDGE_DISTANCE; k++) {
+				BRIDGE_X[a][k] = (int) Math.round(ux * (k + 1));
+				BRIDGE_Z[a][k] = (int) Math.round(uz * (k + 1));
+			}
+		}
+	}
+
+	/** Come si sceglie l'angolo della distanza dei buchi (WP-103, {@code navTrailFillMode}). */
+	public enum Mode {
+		/** Un angolo per tutta la selezione ({@link #estimateAngle}): il riempimento del WP-27. */
+		GLOBAL,
+		/** L'angolo di ogni buco stimato nella finestra attorno a lui, poi il ponte. */
+		PER_HOLE
+	}
 
 	private TrailGapFiller() {
 	}
@@ -126,11 +173,19 @@ public final class TrailGapFiller {
 	 * @param width  le celle in X
 	 * @param height le celle in Z
 	 * @param angle  l'angolo usato; {@code null} se non c'era nessuna coppia nota per stimarlo (niente riempimento)
-	 * @param area   le celle dell'area da coprire (note e buchi)
-	 * @param nanos  la durata del riempimento
+	 * @param area    le celle dell'area da coprire (note e buchi)
+	 * @param nanos   la durata del riempimento
+	 * @param mode    la modalità (WP-103)
+	 * @param bridged le OLD presunte diventate NEW per il ponte ({@link Mode#PER_HOLE}; 0 con {@link Mode#GLOBAL})
 	 */
 	public record Result(int width, int height, @Nullable Angle angle, long area, long[] oldBits, long[] newBits,
-			long oldCount, long newCount, long nanos) {
+			long oldCount, long newCount, long nanos, Mode mode, long bridged) {
+		/** Un esito di {@link Mode#GLOBAL}. */
+		public Result(int width, int height, @Nullable Angle angle, long area, long[] oldBits, long[] newBits,
+				long oldCount, long newCount, long nanos) {
+			this(width, height, angle, area, oldBits, newBits, oldCount, newCount, nanos, Mode.GLOBAL, 0);
+		}
+
 		public int wordsPerRow() {
 			return (width + 63) >>> 6;
 		}
@@ -167,22 +222,32 @@ public final class TrailGapFiller {
 	 * ({@link #estimateAngle}); nessuna coppia nota → nessuna cella presunta.
 	 */
 	public static Result fill(Cells cells, int radius) {
+		return fill(cells, radius, Mode.GLOBAL);
+	}
+
+	/**
+	 * Il riempimento con il raggio {@code radius} ({@value #MIN_RADIUS}..{@value #MAX_RADIUS}) nella modalità
+	 * {@code mode} (WP-103). L'angolo globale ({@link #estimateAngle}) si stima in entrambe: nessuna coppia nota →
+	 * nessuna cella presunta; con {@link Mode#PER_HOLE} è l'angolo dei buchi senza una finestra valida.
+	 */
+	public static Result fill(Cells cells, int radius, Mode mode) {
 		checkRadius(radius);
+		Objects.requireNonNull(mode, "mode");
 		long t0 = System.nanoTime();
 		Angle angle = estimateAngle(cells);
 		if (angle == null) {
 			int wpr = (cells.width + 63) >>> 6;
 			long[] none = new long[wpr * cells.height];
-			return new Result(cells.width, cells.height, null, 0, none, none, 0, 0, System.nanoTime() - t0);
+			return new Result(cells.width, cells.height, null, 0, none, none, 0, 0, System.nanoTime() - t0, mode, 0);
 		}
-		return fill(cells, radius, angle, t0);
+		return fill(cells, radius, angle, mode, t0);
 	}
 
 	/**
 	 * Il riempimento con il raggio di default e un angolo dato in gradi (per i test e il confronto con lo script).
 	 */
 	public static Result fillAtAngle(Cells cells, int degrees) {
-		return fill(cells, DEFAULT_RADIUS, new Angle(degrees, 0, 0), System.nanoTime());
+		return fill(cells, DEFAULT_RADIUS, new Angle(degrees, 0, 0), Mode.GLOBAL, System.nanoTime());
 	}
 
 	private static void checkRadius(int radius) {
@@ -191,7 +256,7 @@ public final class TrailGapFiller {
 		}
 	}
 
-	private static Result fill(Cells cells, int radius, Angle angle, long t0) {
+	private static Result fill(Cells cells, int radius, Angle angle, Mode mode, long t0) {
 		int w = cells.width;
 		int h = cells.height;
 		byte[] cls = cells.cls;
@@ -205,8 +270,14 @@ public final class TrailGapFiller {
 		int wpr = (w + 63) >>> 6;
 		long[] oldBits = new long[wpr * h];
 		long[] newBits = new long[wpr * h];
-		Metric m = new Metric(angle.degrees());
 		Index ix = new Index(cls, w, h);
+		Metric global = new Metric(angle.degrees());
+		// PER_HOLE: l'angolo di ogni buco (indice 0..35) e una metrica per angolo
+		byte[] holeAngle = mode == Mode.PER_HOLE ? holeAngles(cls, w, h, area, angle.degrees() / ANGLE_STEP) : null;
+		Metric[] metrics = new Metric[TrailAngle.ANGLES];
+		for (int a = 0; a < metrics.length; a++) {
+			metrics[a] = new Metric(a * ANGLE_STEP);
+		}
 		// ogni riga scrive solo le sue parole: nessuna condivisione tra i thread
 		IntStream.range(0, h).parallel().forEach(z -> {
 			int base = z * wpr;
@@ -215,15 +286,216 @@ public final class TrailGapFiller {
 				if (!area[i] || cls[i] != EMPTY) {
 					continue;
 				}
-				int best = nearest(ix, x, z, m);
+				int best = nearest(ix, x, z, holeAngle == null ? global : metrics[holeAngle[i]]);
 				if (best >= 0) {
 					long[] target = cls[best] == OLD ? oldBits : newBits;
 					target[base + (x >>> 6)] |= 1L << x;
 				}
 			}
 		});
+		long bridged = mode == Mode.PER_HOLE ? bridge(cls, w, h, oldBits, newBits) : 0;
 		return new Result(w, h, angle, areaCount, oldBits, newBits, count(oldBits), count(newBits),
-				System.nanoTime() - t0);
+				System.nanoTime() - t0, mode, bridged);
+	}
+
+	// ---------------------------------------------------------------------------------------------------------------
+	// Angolo per buco e ponte (WP-103)
+
+	/**
+	 * L'angolo (indice 0..35, gradi / {@value #ANGLE_STEP}) di ogni buco dell'area, {@code global} per le altre celle.
+	 * Per ogni angolo la <i>continuità propria</i> di ogni cella OLD nota: le celle a {@link #OWN_DISTANCES} lungo
+	 * l'angolo, da entrambe le parti, dentro la griglia; {@code pairs} quelle note, {@code hits} quelle OLD. Le due
+	 * somme nella finestra quadrata di raggio {@value #HOLE_WINDOW} attorno al buco (tagliata ai bordi) danno la sua
+	 * continuità a quell'angolo; vince la più alta, strettamente (a parità l'angolo più piccolo), tra le finestre con
+	 * almeno {@value #HOLE_MIN_PAIRS} coppie; nessuna → {@code global}. Confronti esatti sui conteggi
+	 * ({@code h·P > H·p}; una finestra ha al più {@code 25² × 20} coppie: stanno in uno {@code short}).
+	 * <p>
+	 * Un angolo alla volta, per blocchi di {@value #HOLE_BLOCK_ROWS} righe in parallelo: ogni blocco calcola le somme
+	 * per riga delle righe che gli servono e le fa scorrere in verticale. Memoria: 5 byte per cella più i blocchi.
+	 */
+	static byte[] holeAngles(byte[] cls, int w, int h, boolean[] area, int global) {
+		int n = w * h;
+		byte[] best = new byte[n];
+		short[] bestHits = new short[n];
+		short[] bestPairs = new short[n]; // 0 = nessuna finestra valida finora
+		Arrays.fill(best, (byte) global);
+		int blocks = (h + HOLE_BLOCK_ROWS - 1) / HOLE_BLOCK_ROWS;
+		for (int a = 0; a < TrailAngle.ANGLES; a++) {
+			int angle = a;
+			IntStream.range(0, blocks).parallel().forEach(b -> holeBlock(cls, w, h, area, angle, b * HOLE_BLOCK_ROWS,
+					Math.min(h, (b + 1) * HOLE_BLOCK_ROWS), best, bestHits, bestPairs));
+		}
+		return best;
+	}
+
+	/** {@link #holeAngles} per l'angolo {@code a} sulle righe {@code [z0, z1)}. */
+	private static void holeBlock(byte[] cls, int w, int h, boolean[] area, int a, int z0, int z1, byte[] best,
+			short[] bestHits, short[] bestPairs) {
+		int r = HOLE_WINDOW;
+		int r0 = Math.max(0, z0 - r);
+		int r1 = Math.min(h, z1 + r); // righe [r0, r1) delle somme per riga
+		int rows = r1 - r0;
+		short[] rowHits = new short[rows * w];
+		short[] rowPairs = new short[rows * w];
+		byte[] ownHits = new byte[w];
+		byte[] ownPairs = new byte[w];
+		for (int zz = r0; zz < r1; zz++) {
+			ownRow(cls, w, h, a, zz, ownHits, ownPairs);
+			int base = (zz - r0) * w;
+			// somma scorrevole su [x − r, x + r] tagliata alla riga
+			int sh = 0;
+			int sp = 0;
+			for (int x = 0; x < Math.min(w, r); x++) {
+				sh += ownHits[x];
+				sp += ownPairs[x];
+			}
+			for (int x = 0; x < w; x++) {
+				int in = x + r;
+				if (in < w) {
+					sh += ownHits[in];
+					sp += ownPairs[in];
+				}
+				int out = x - r - 1;
+				if (out >= 0) {
+					sh -= ownHits[out];
+					sp -= ownPairs[out];
+				}
+				rowHits[base + x] = (short) sh;
+				rowPairs[base + x] = (short) sp;
+			}
+		}
+		int[] colHits = new int[w];
+		int[] colPairs = new int[w];
+		// colonne della finestra di z0: righe [z0 − r, z0 + r] tagliate
+		for (int zz = Math.max(0, z0 - r); zz <= Math.min(h - 1, z0 + r); zz++) {
+			addRow(rowHits, rowPairs, (zz - r0) * w, w, colHits, colPairs, 1);
+		}
+		for (int z = z0; z < z1; z++) {
+			if (z > z0) {
+				int in = z + r;
+				if (in < h) {
+					addRow(rowHits, rowPairs, (in - r0) * w, w, colHits, colPairs, 1);
+				}
+				int out = z - r - 1;
+				if (out >= 0) {
+					addRow(rowHits, rowPairs, (out - r0) * w, w, colHits, colPairs, -1);
+				}
+			}
+			int base = z * w;
+			for (int x = 0; x < w; x++) {
+				int i = base + x;
+				int p = colPairs[x];
+				if (!area[i] || cls[i] != EMPTY || p < HOLE_MIN_PAIRS) {
+					continue;
+				}
+				int hh = colHits[x];
+				int bp = bestPairs[i];
+				if (bp == 0 || hh * bp > bestHits[i] * p) {
+					best[i] = (byte) a;
+					bestHits[i] = (short) hh;
+					bestPairs[i] = (short) p;
+				}
+			}
+		}
+	}
+
+	private static void addRow(short[] rowHits, short[] rowPairs, int base, int w, int[] colHits, int[] colPairs,
+			int sign) {
+		for (int x = 0; x < w; x++) {
+			colHits[x] += sign * rowHits[base + x];
+			colPairs[x] += sign * rowPairs[base + x];
+		}
+	}
+
+	/** La continuità propria all'angolo {@code a} delle celle della riga {@code z} (0 per le celle non OLD). */
+	private static void ownRow(byte[] cls, int w, int h, int a, int z, byte[] hits, byte[] pairs) {
+		int[] ox = OWN_X[a];
+		int[] oz = OWN_Z[a];
+		for (int x = 0; x < w; x++) {
+			int hh = 0;
+			int pp = 0;
+			if (cls[z * w + x] == OLD) {
+				for (int k = 0; k < ox.length; k++) {
+					for (int sgn = -1; sgn <= 1; sgn += 2) {
+						int xx = x + sgn * ox[k];
+						int zz = z + sgn * oz[k];
+						if (xx < 0 || zz < 0 || xx >= w || zz >= h) {
+							continue;
+						}
+						byte c = cls[zz * w + xx];
+						if (c != EMPTY) {
+							pp++;
+							if (c == OLD) {
+								hh++;
+							}
+						}
+					}
+				}
+			}
+			hits[x] = (byte) hh;
+			pairs[x] = (byte) pp;
+		}
+	}
+
+	/**
+	 * Il ponte: ogni OLD presunta di {@code oldBits} resta tale solo se, lungo almeno uno dei 36 angoli, la prima cella
+	 * nota da ciascuna delle due parti (passi arrotondati {@code 1..}{@value #BRIDGE_DISTANCE}, attraversando solo buchi)
+	 * è OLD; altrimenti passa in {@code newBits}. Uscire dalla griglia o non trovare celle note conta come "non OLD".
+	 *
+	 * @return le OLD presunte diventate NEW
+	 */
+	static long bridge(byte[] cls, int w, int h, long[] oldBits, long[] newBits) {
+		int wpr = (w + 63) >>> 6;
+		return IntStream.range(0, h).parallel().mapToLong(z -> {
+			long moved = 0;
+			int base = z * wpr;
+			for (int wi = 0; wi < wpr; wi++) {
+				long word = oldBits[base + wi];
+				long drop = 0;
+				while (word != 0) {
+					int bit = Long.numberOfTrailingZeros(word);
+					word &= word - 1;
+					int x = (wi << 6) + bit;
+					if (!bridged(cls, w, h, x, z)) {
+						drop |= 1L << bit;
+					}
+				}
+				if (drop != 0) {
+					oldBits[base + wi] &= ~drop;
+					newBits[base + wi] |= drop;
+					moved += Long.bitCount(drop);
+				}
+			}
+			return moved;
+		}).sum();
+	}
+
+	/** {@code true} se il buco {@code (x, z)} ha una cella OLD nota da entrambe le parti lungo qualche angolo. */
+	static boolean bridged(byte[] cls, int w, int h, int x, int z) {
+		for (int a = 0; a < TrailAngle.ANGLES; a++) {
+			if (side(cls, w, h, x, z, a, 1) && side(cls, w, h, x, z, a, -1)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** {@code true} se la prima cella nota da {@code (x, z)} verso {@code sgn} lungo l'angolo {@code a} è OLD. */
+	private static boolean side(byte[] cls, int w, int h, int x, int z, int a, int sgn) {
+		int[] sx = BRIDGE_X[a];
+		int[] sz = BRIDGE_Z[a];
+		for (int k = 0; k < sx.length; k++) {
+			int xx = x + sgn * sx[k];
+			int zz = z + sgn * sz[k];
+			if (xx < 0 || zz < 0 || xx >= w || zz >= h) {
+				return false;
+			}
+			byte c = cls[zz * w + xx];
+			if (c != EMPTY) {
+				return c == OLD;
+			}
+		}
+		return false;
 	}
 
 	private static long count(long[] bits) {

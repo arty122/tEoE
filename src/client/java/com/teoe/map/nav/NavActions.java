@@ -14,6 +14,7 @@ import com.teoe.map.core.DimKey;
 import com.teoe.map.core.DimTransform;
 import com.teoe.map.nav.plan.RowSweepPlanner;
 import com.teoe.map.nav.plan.SpiralPlanner;
+import com.teoe.map.nav.plan.TrailGapFiller;
 import com.teoe.map.nav.plan.TrailLinePlanner;
 import com.teoe.map.session.MapSession;
 import com.teoe.map.session.SessionManager;
@@ -332,9 +333,10 @@ public final class NavActions {
 		}
 		TeoeMapConfig config = TeoeMapConfig.get();
 		DimensionStore overworld = config.navTrailSkipLoaded ? session.storage().dimension(DimKey.OVERWORLD) : null;
+		// WP-103: riempimento sempre per buco; GLOBAL resta solo nel codice (test e confronti), senza voce nella config
 		TrailScanJob.start(session.storage().dimension(DimKey.NETHER), io, netherRect, mask, config.navRowGap,
 				List.copyOf(config.navTrailStates), config.navTrailEdgeExclusion, start, config.navTrailFill,
-				config.navTrailFillRadius, overworld, result);
+				config.navTrailFillRadius, TrailGapFiller.Mode.PER_HOLE, overworld, result);
 		return true;
 	}
 

@@ -224,9 +224,12 @@ trails in the selection and plans an Overworld route across them every *Row gap*
 - **Trail edge exclusion**: trail chunks this close to a new chunk are skipped, so the route stays on the middle of
   the trail.
 - <a name="fill-the-trail-gaps"></a>**Fill the trail gaps** (on by default): before planning, never-seen chunks inside
-  the explored area get the state of the nearest known chunk along the trail direction and become *presumed* old or
-  new. The route treats them as real, the map shows them while the action is queued, and they are never saved.
-  *Trail gap fill radius* sets how wide a gap can be filled (larger is slower). Up to 4096 × 4096 Nether chunks.
+  the explored area get the state of the nearest known chunk along the direction of the trails around that gap (so
+  crossings, curves and trails going different ways are all followed) and become *presumed* old or new. A presumed old
+  chunk is kept only if known old chunks lie on both sides of it along some direction, so the fill doesn't grow old
+  chunks from the side of a trail into an area closed by new chunks. The route treats them as real, the map shows them
+  while the action is queued, and they are never saved. *Trail gap fill radius* sets how wide a gap can be filled
+  (larger is slower). Up to 4096 × 4096 Nether chunks.
 - **Skip areas already loaded in OW** (off by default): the route leaves out the stretches where the map already has
   Overworld chunks, and plans the rest. Useful to continue an interrupted scan. It is checked when the action is
   queued, not during the flight.

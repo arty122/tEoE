@@ -406,6 +406,32 @@ class TeoeMapConfigTest {
 	}
 
 	/**
+	 * WP-103: {@code navTrailFillMode} è stato nella config solo durante le prove (il riempimento è sempre per buco): in
+	 * una config salvata, con qualsiasi valore, si ignora senza {@code .corrupt} né riscrittura alla lettura e sparisce
+	 * al salvataggio; le altre opzioni del riempimento restano.
+	 */
+	@Test
+	void trailFillModeIsIgnoredAndDisappearsOnSave() throws Exception {
+		assertFalse(JsonParser.parseString(new TeoeMapConfig().toJson()).getAsJsonObject().has("navTrailFillMode"));
+		for (String mode : new String[] {"GLOBAL", "PER_HOLE", "PIPPO"}) {
+			JsonObject json = JsonParser.parseString(new TeoeMapConfig().toJson()).getAsJsonObject();
+			json.addProperty("navTrailFillMode", mode);
+			json.addProperty("navTrailFillRadius", 30);
+			Files.writeString(file(), json.toString(), StandardCharsets.UTF_8);
+
+			TeoeMapConfig c = TeoeMapConfig.loadOrCreate(file());
+			assertEquals(30, c.navTrailFillRadius, mode);
+			assertFalse(Files.exists(dir.resolve(TeoeMapConfig.FILE_NAME + ".corrupt")), mode);
+			assertEquals(json.toString(), Files.readString(file()), "il file non viene riscritto alla lettura");
+
+			c.write(file());
+			JsonObject saved = JsonParser.parseString(Files.readString(file())).getAsJsonObject();
+			assertFalse(saved.has("navTrailFillMode"), "sparisce al salvataggio");
+			assertEquals(30, saved.get("navTrailFillRadius").getAsInt());
+		}
+	}
+
+	/**
 	 * WP-66: il filtro delle zone già caricate è spento di default, fa il round-trip e una config precedente senza il
 	 * campo lo prende spento; {@code navTrailSkipLoadedRadius}, tolto nello stesso WP, si ignora e sparisce al salvataggio.
 	 */

@@ -378,7 +378,7 @@ final class TrailGridReader {
 			}
 		}
 		return new TrailGapFiller.Result(fill.width(), fill.height(), fill.angle(), fill.area(), old, nb, oldCount,
-				newCount, fill.nanos());
+				newCount, fill.nanos(), fill.mode(), fill.bridged());
 	}
 
 	/** I bit delle colonne {@code 0..width-1} (relative a {@code originX}) dentro gli intervalli assoluti {@code spans}. */

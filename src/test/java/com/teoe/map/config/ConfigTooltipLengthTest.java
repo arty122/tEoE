@@ -34,12 +34,12 @@ class ConfigTooltipLengthTest {
 	private static final String PREFIX = "teoe_map.config.";
 	/**
 	 * Voci e categorie tolte nel WP-45, la modalità di volo del WP-54, il metodo del WP-64, il raggio del WP-66,
-	 * <i>Mostra i disegni</i> del WP-97 (prefissi).
+	 * <i>Mostra i disegni</i> del WP-97, la direzione del riempimento del WP-103 (prefissi).
 	 */
 	private static final List<String> REMOVED = List.of("priority", "map.hover_highlight", "performance", "screenshot",
 			"classify", "elytra.free_look", "elytra.minimum_avoidance", "elytra.render_ignore_depth",
 			"elytra.flight_mode.meteor_packet", "nav.trail_method", "nav.trail_skip_loaded_radius",
-			"map.show_drawings");
+			"map.show_drawings", "nav.trail_fill_mode");
 
 	@Test
 	void tooltipsAreShort() throws IOException {
