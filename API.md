@@ -538,8 +538,7 @@ public class ExamplePlugin implements TeoeMapPlugin {
 }
 ```
 
-The same file is in tEoE Map's tests ([`src/test/java/com/example/teoemap/ExamplePlugin.java`](src/test/java/com/example/teoemap/ExamplePlugin.java)):
-`ExamplePluginTest` runs it on the API with a fake session.
+tEoE Map's own tests run this same file on the API with a fake session.
 
 ## Trying it without a mod
 

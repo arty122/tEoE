@@ -63,3 +63,5 @@ CLAUDE.md
 # Docs
 docs/
 
+# Test: solo in locale, non versionati (la build funziona anche senza: test e heapTest finiscono NO-SOURCE)
+src/test/

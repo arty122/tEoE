@@ -292,9 +292,8 @@ The project builds one jar per Minecraft version from a single source tree, with
 `:1.21.11`, `:26.1.2`, `:26.2`.
 
 ```sh
-./gradlew build                 # every version: compile, test, jars
+./gradlew build                 # every version: compile, jars
 ./gradlew :26.2:build           # one version only
-./gradlew test                  # unit tests (every version; :1.21.11:test for one)
 ./gradlew :1.21.11:runClient    # development client of a version
 ./gradlew :1.21.11:runClient -PwithBaritone   # the same, with Baritone (from Meteor's maven)
 ./gradlew publishToMavenLocal   # com.teoe.map:teoe_map:<version>+<minecraft>, one per Minecraft version
@@ -346,10 +345,14 @@ The full guide (Gradle setup for every version, threading rules, every method, a
 
 ## License
 
-tEoE Map is released under [CC0-1.0](LICENSE), except the package `com.teoe.map.elytra` and its sub-packages, which are
-under **LGPL-3.0-or-later** ([`LICENSE-LGPL`](LICENSE-LGPL), which refers to the GPL-3.0 in [`COPYING`](COPYING)): it
-is the Nether elytra code derived from [Baritone](https://github.com/cabaletta/baritone) (branch `1.21.4`, commit
-`62297706`), modified for this mod. Every file of that package says so in its header; the sources are in this
-repository and in the `-sources.jar`.
+tEoE Map is released under [CC0-1.0](LICENSE), except the Nether elytra code derived from
+[Baritone](https://github.com/cabaletta/baritone) (branch `1.21.4`, commit `62297706`) and modified for this mod, which
+is under **LGPL-3.0-or-later** ([`LICENSE-LGPL`](LICENSE-LGPL), which refers to the GPL-3.0 in [`COPYING`](COPYING)):
+
+- every file in `src/client/java/com/teoe/map/elytra/` and its sub-folders (package `com.teoe.map.elytra`);
+- the pilot mixins `ClientCommonPacketListenerImplMixin`, `KeyboardInputMixin`, `LivingEntityMixin`,
+  `LocalPlayerMixin` and `MinecraftMixin` in `src/client/java/com/teoe/map/mixin/`.
+
+Every one of those files says so in its header. The sources are in this repository and in the `-sources.jar`.
 
 Baritone itself is optional: it is used only through its API when installed, and it is not included in the jar.
