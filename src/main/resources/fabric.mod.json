@@ -13,7 +13,7 @@
 		"issues": "https://github.com/arty122/tEoE/issues"
 	},
 	"license": [
-		"CC0-1.0",
+		"GPL-3.0-or-later",
 		"LGPL-3.0-or-later"
 	],
 	"icon": "assets/teoe_map/icon.png",

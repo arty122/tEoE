@@ -223,8 +223,8 @@ jar {
 	def projectName = modId
 	inputs.property "projectName", projectName
 
-	// WP-32: il package com.teoe.map.elytra è LGPL-3.0 (codice portato, GUIDE §16.6): nel jar vanno anche la LGPL e la GPL
-	from(rootProject.files("LICENSE", "LICENSE-LGPL", "COPYING")) {
+	// La mod è GPL-3.0-or-later (LICENSE); l'API e il codice derivato da Baritone (GUIDE §16.6) sono LGPL-3.0-or-later
+	from(rootProject.files("LICENSE", "LICENSE-LGPL")) {
 		rename { "${it}_$projectName"}
 	}
 }

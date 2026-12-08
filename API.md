@@ -35,6 +35,7 @@ types (`MapDimension`, `BlockPos2`, `ChunkArea`, `ChunkState`, …). The rest of
 - [Chunk classification](#chunk-classification-apichunks)
 - [Complete example](#complete-example)
 - [Trying it without a mod](#trying-it-without-a-mod)
+- [License](#license)
 
 ## Getting the API
 
@@ -547,3 +548,10 @@ the API with the mod id `teoemap_debug`: `checkpoint add <name>`, `checkpoint li
 `pin add [icon]`, `pin list`, `pin removeown`, `pin fill <n> <radius> [icon]` (n random pins around the player with a
 single `addAll`), `pin size <blocks> add|fill …` (the same with a size in the world), `goal <x> <z>`, `cancel <uuid>`,
 `pause`, `resume`, `events on|off` (counts in the log every 5 s), `query <radius>`.
+
+## License
+
+The package `com.teoe.map.api` is under the **GNU LGPL-3.0-or-later** ([`LICENSE-LGPL`](LICENSE-LGPL)); the rest of
+tEoE Map is under the GNU GPL-3.0-or-later ([`LICENSE`](LICENSE)). The examples on this page (`ExamplePlugin`, the
+`build.gradle` and `fabric.mod.json` snippets) are dedicated to the public domain under
+[CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/): copy them into your mod freely, whatever its license.

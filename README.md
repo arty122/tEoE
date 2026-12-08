@@ -345,14 +345,19 @@ The full guide (Gradle setup for every version, threading rules, every method, a
 
 ## License
 
-tEoE Map is released under [CC0-1.0](LICENSE), except the Nether elytra code derived from
-[Baritone](https://github.com/cabaletta/baritone) (branch `1.21.4`, commit `62297706`) and modified for this mod, which
-is under **LGPL-3.0-or-later** ([`LICENSE-LGPL`](LICENSE-LGPL), which refers to the GPL-3.0 in [`COPYING`](COPYING)):
+tEoE Map is free software, copyright © arty122, released under the **GNU GPL-3.0-or-later** ([`LICENSE`](LICENSE)).
+Two parts are under the **GNU LGPL-3.0-or-later** instead ([`LICENSE-LGPL`](LICENSE-LGPL)):
 
-- every file in `src/client/java/com/teoe/map/elytra/` and its sub-folders (package `com.teoe.map.elytra`);
-- the pilot mixins `ClientCommonPacketListenerImplMixin`, `KeyboardInputMixin`, `LivingEntityMixin`,
-  `LocalPlayerMixin` and `MinecraftMixin` in `src/client/java/com/teoe/map/mixin/`.
+- the public API, package `com.teoe.map.api` (`src/client/java/com/teoe/map/api/`), so that other mods can build
+  against it (see [API.md](API.md));
+- the Nether elytra code derived from [Baritone](https://github.com/cabaletta/baritone) (branch `1.21.4`, commit
+  `62297706`) and modified for this mod: every file in `src/client/java/com/teoe/map/elytra/` and its sub-folders
+  (package `com.teoe.map.elytra`), and the pilot mixins `ClientCommonPacketListenerImplMixin`, `KeyboardInputMixin`,
+  `LivingEntityMixin`, `LocalPlayerMixin` and `MinecraftMixin` in `src/client/java/com/teoe/map/mixin/`.
 
-Every one of those files says so in its header. The sources are in this repository and in the `-sources.jar`.
+Every LGPL file says so in its header. The plugin examples in this README and in [API.md](API.md) (`ExamplePlugin` and
+its `fabric.mod.json`) are dedicated to the public domain under
+[CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/): copy them freely. The sources are in this repository
+and in the `-sources.jar`.
 
 Baritone itself is optional: it is used only through its API when installed, and it is not included in the jar.
