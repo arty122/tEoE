@@ -11,7 +11,8 @@ import java.util.stream.IntStream;
  * {@code ContinueRiversDirect} ({@code docs/reference/trailfill/}), con lo stesso risultato. Java puro.
  * <p>
  * Ingresso: le celle del livello 0 di una selezione ({@link Cells}): buco ({@link #EMPTY}, mai visto), sorgente
- * {@link #OLD} ({@code OLD}, {@code OLD_GEN}, {@code SOFT_OLD}) o sorgente {@link #NEW}. Passi:
+ * {@link #OLD} ({@code OLD}, {@code SOFT_OLD}), sorgente {@link #OLD_GEN} ({@code OLD_GEN}, WP-104: per angolo,
+ * distanza e ponte è una OLD come le altre) o sorgente {@link #NEW}. Passi:
  * <ol>
  * <li><b>Area da coprire</b> ({@link #area}): chiusura morfologica delle celle note con un disco di raggio
  * {@code navTrailFillRadius} (WP-57, default {@value #DEFAULT_RADIUS} come lo script; dilatazione poi erosione, come
@@ -33,6 +34,10 @@ import java.util.stream.IntStream;
  * piramide delle celle note ({@link Index}), saltando i blocchi il cui minimo esatto della distanza supera la migliore.
  * Stesso risultato del confronto con tutte le celle note ({@link #nearestFull}), pareggi compresi, molto più veloce.
  * Le righe si elaborano in parallelo nel pool comune (ogni cella è indipendente: il risultato è deterministico).
+ * <p>
+ * <b>Pre-1.12</b> (WP-104): una OLD presunta la cui cella nota più vicina (quella che le ha dato la classe) è
+ * {@link #OLD_GEN} è anche una OLD_GEN presunta ({@link Result#genBits}). Le OLD presunte e le NEW presunte sono le
+ * stesse di quando {@code OLD_GEN} entrava come {@link #OLD}: cambia solo l'etichetta.
  * <p>
  * Le celle generate (OLD e NEW <i>presunte</i>) stanno solo nel {@link Result}: non si scrivono mai nello storage.
  */
@@ -56,6 +61,12 @@ public final class TrailGapFiller {
 	public static final byte EMPTY = 0;
 	public static final byte OLD = 1;
 	public static final byte NEW = 2;
+	/**
+	 * Una OLD generata prima della 1.12 (WP-104): per il riempimento è una {@link #OLD} (angolo, distanza, ponte),
+	 * in più dà l'etichetta pre-1.12 alle OLD presunte di cui è la cella nota più vicina. Solo in {@link Cells#set} e
+	 * {@link Cells#get}: dentro, la classe è {@link #OLD} con un bit a parte.
+	 */
+	public static final byte OLD_GEN = 3;
 	/** Il passo degli angoli provati dalla stima, in gradi (0, 5, …, 175): quello di {@link TrailAngle} (WP-47). */
 	public static final int ANGLE_STEP = TrailAngle.STEP;
 	/** Le distanze in chunk a cui la stima guarda la continuità di una trail: quelle di {@link TrailAngle}. */
@@ -112,6 +123,8 @@ public final class TrailGapFiller {
 		private final int width;
 		private final int height;
 		private final byte[] cls;
+		/** Le celle {@link #OLD_GEN} (WP-104), un bit per cella in ordine di indice; la loro classe in {@link #cls} è OLD. */
+		private final long[] gen;
 
 		/**
 		 * @throws IllegalArgumentException se il rettangolo è vuoto o oltre {@link Integer#MAX_VALUE} celle
@@ -123,6 +136,7 @@ public final class TrailGapFiller {
 			this.width = width;
 			this.height = height;
 			this.cls = new byte[width * height];
+			this.gen = new long[(width * height + 63) >>> 6];
 		}
 
 		public int width() {
@@ -133,20 +147,30 @@ public final class TrailGapFiller {
 			return height;
 		}
 
-		/** Imposta la classe della cella {@code (x, z)}: {@link #EMPTY}, {@link #OLD} o {@link #NEW}. */
+		/**
+		 * Imposta la classe della cella {@code (x, z)}: {@link #EMPTY}, {@link #OLD}, {@link #OLD_GEN} (WP-104) o
+		 * {@link #NEW}.
+		 */
 		public void set(int x, int z, byte c) {
 			Objects.checkIndex(x, width);
 			Objects.checkIndex(z, height);
-			if (c != EMPTY && c != OLD && c != NEW) {
+			if (c != EMPTY && c != OLD && c != NEW && c != OLD_GEN) {
 				throw new IllegalArgumentException("classe sconosciuta: " + c);
 			}
-			cls[z * width + x] = c;
+			int i = z * width + x;
+			cls[i] = c == OLD_GEN ? OLD : c;
+			if (c == OLD_GEN) {
+				gen[i >>> 6] |= 1L << i;
+			} else {
+				gen[i >>> 6] &= ~(1L << i);
+			}
 		}
 
 		public byte get(int x, int z) {
 			Objects.checkIndex(x, width);
 			Objects.checkIndex(z, height);
-			return cls[z * width + x];
+			int i = z * width + x;
+			return isGen(gen, i) ? OLD_GEN : cls[i];
 		}
 	}
 
@@ -167,8 +191,10 @@ public final class TrailGapFiller {
 
 	/**
 	 * L'esito di un riempimento: le celle OLD e NEW presunte, un bit per cella per righe di {@link #wordsPerRow()}
-	 * parole (lo stesso formato dei bersagli di {@link TrailGrid} al livello 0). Immutabile dopo la creazione: si può
-	 * leggere da qualsiasi thread.
+	 * parole (lo stesso formato dei bersagli di {@link TrailGrid} al livello 0). {@code oldBits} sono tutte le OLD
+	 * presunte, pre-1.12 comprese; {@code genBits} (WP-104) quelle tra loro che sono pre-1.12 ({@link #OLD_GEN}), un
+	 * sottoinsieme di {@code oldBits} con lo stesso formato. Immutabile dopo la creazione: si può leggere da qualsiasi
+	 * thread.
 	 *
 	 * @param width  le celle in X
 	 * @param height le celle in Z
@@ -177,9 +203,18 @@ public final class TrailGapFiller {
 	 * @param nanos   la durata del riempimento
 	 * @param mode    la modalità (WP-103)
 	 * @param bridged le OLD presunte diventate NEW per il ponte ({@link Mode#PER_HOLE}; 0 con {@link Mode#GLOBAL})
+	 * @param genBits  le OLD presunte pre-1.12 (WP-104), dentro {@code oldBits}
+	 * @param genCount quante sono, comprese in {@code oldCount}
 	 */
 	public record Result(int width, int height, @Nullable Angle angle, long area, long[] oldBits, long[] newBits,
-			long oldCount, long newCount, long nanos, Mode mode, long bridged) {
+			long oldCount, long newCount, long nanos, Mode mode, long bridged, long[] genBits, long genCount) {
+		/** Un esito senza OLD presunte pre-1.12. */
+		public Result(int width, int height, @Nullable Angle angle, long area, long[] oldBits, long[] newBits,
+				long oldCount, long newCount, long nanos, Mode mode, long bridged) {
+			this(width, height, angle, area, oldBits, newBits, oldCount, newCount, nanos, mode, bridged,
+					new long[oldBits.length], 0);
+		}
+
 		/** Un esito di {@link Mode#GLOBAL}. */
 		public Result(int width, int height, @Nullable Angle angle, long area, long[] oldBits, long[] newBits,
 				long oldCount, long newCount, long nanos) {
@@ -190,9 +225,14 @@ public final class TrailGapFiller {
 			return (width + 63) >>> 6;
 		}
 
-		/** {@code true} se la cella {@code (x, z)} è una OLD presunta. */
+		/** {@code true} se la cella {@code (x, z)} è una OLD presunta (anche pre-1.12). */
 		public boolean isOld(int x, int z) {
 			return bit(oldBits, x, z);
+		}
+
+		/** {@code true} se la cella {@code (x, z)} è una OLD presunta pre-1.12 (WP-104). */
+		public boolean isOldGen(int x, int z) {
+			return bit(genBits, x, z);
 		}
 
 		/** {@code true} se la cella {@code (x, z)} è una NEW presunta. */
@@ -238,7 +278,8 @@ public final class TrailGapFiller {
 		if (angle == null) {
 			int wpr = (cells.width + 63) >>> 6;
 			long[] none = new long[wpr * cells.height];
-			return new Result(cells.width, cells.height, null, 0, none, none, 0, 0, System.nanoTime() - t0, mode, 0);
+			return new Result(cells.width, cells.height, null, 0, none, none, 0, 0, System.nanoTime() - t0, mode, 0,
+					none, 0);
 		}
 		return fill(cells, radius, angle, mode, t0);
 	}
@@ -248,6 +289,11 @@ public final class TrailGapFiller {
 	 */
 	public static Result fillAtAngle(Cells cells, int degrees) {
 		return fill(cells, DEFAULT_RADIUS, new Angle(degrees, 0, 0), Mode.GLOBAL, System.nanoTime());
+	}
+
+	/** {@code true} se la cella di indice {@code i} è {@link #OLD_GEN} nei bit {@code gen} di {@link Cells}. */
+	private static boolean isGen(long[] gen, int i) {
+		return (gen[i >>> 6] & (1L << i)) != 0;
 	}
 
 	private static void checkRadius(int radius) {
@@ -270,6 +316,8 @@ public final class TrailGapFiller {
 		int wpr = (w + 63) >>> 6;
 		long[] oldBits = new long[wpr * h];
 		long[] newBits = new long[wpr * h];
+		long[] genBits = new long[wpr * h];
+		long[] gen = cells.gen;
 		Index ix = new Index(cls, w, h);
 		Metric global = new Metric(angle.degrees());
 		// PER_HOLE: l'angolo di ogni buco (indice 0..35) e una metrica per angolo
@@ -290,12 +338,19 @@ public final class TrailGapFiller {
 				if (best >= 0) {
 					long[] target = cls[best] == OLD ? oldBits : newBits;
 					target[base + (x >>> 6)] |= 1L << x;
+					if (isGen(gen, best)) {
+						genBits[base + (x >>> 6)] |= 1L << x;
+					}
 				}
 			}
 		});
 		long bridged = mode == Mode.PER_HOLE ? bridge(cls, w, h, oldBits, newBits) : 0;
+		// le OLD presunte tolte dal ponte non sono più nemmeno pre-1.12
+		for (int i = 0; i < genBits.length; i++) {
+			genBits[i] &= oldBits[i];
+		}
 		return new Result(w, h, angle, areaCount, oldBits, newBits, count(oldBits), count(newBits),
-				System.nanoTime() - t0, mode, bridged);
+				System.nanoTime() - t0, mode, bridged, genBits, count(genBits));
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------

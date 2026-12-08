@@ -44,6 +44,7 @@ final class MapLegend {
 	private static final int SWATCH = 7;
 	private static final Component FILL_HEADER = Component.translatable("teoe_map.legend.trail_fill");
 	private static final Component FILL_OLD = Component.translatable("teoe_map.legend.trail_fill.old");
+	private static final Component FILL_OLD_GEN = Component.translatable("teoe_map.legend.trail_fill.old_gen");
 	private static final Component FILL_NEW = Component.translatable("teoe_map.legend.trail_fill.new");
 
 	private MapLegend() {
@@ -96,9 +97,10 @@ final class MapLegend {
 		}
 		if (fill != null) {
 			textW = Math.max(textW, font.width(FILL_HEADER));
-			textW = Math.max(textW, SWATCH + 4 + Math.max(font.width(FILL_OLD), font.width(FILL_NEW)));
+			textW = Math.max(textW, SWATCH + 4 + Math.max(Math.max(font.width(FILL_OLD),
+					font.width(FILL_OLD_GEN)), font.width(FILL_NEW)));
 		}
-		int rows = 1 + stateRows + (headers ? layers.size() : 0) + (fill != null ? 3 : 0);
+		int rows = 1 + stateRows + (headers ? layers.size() : 0) + (fill != null ? 4 : 0);
 		return new Measure(view, List.copyOf(layers), fill, headers, textW + 2 * PADDING,
 				rows * ROW + 2 * PADDING - 2 + TITLE_GAP);
 	}
@@ -131,6 +133,9 @@ final class MapLegend {
 			y += ROW;
 			swatch(g, x, y, TrailFillLayer.OLD_COLOR, style);
 			g.drawString(font, FILL_OLD, x + SWATCH + 4, y, TEXT, false);
+			y += ROW;
+			swatch(g, x, y, TrailFillLayer.OLD_GEN_COLOR, style);
+			g.drawString(font, FILL_OLD_GEN, x + SWATCH + 4, y, TEXT, false);
 			y += ROW;
 			swatch(g, x, y, TrailFillLayer.NEW_COLOR, style);
 			g.drawString(font, FILL_NEW, x + SWATCH + 4, y, TEXT, false);

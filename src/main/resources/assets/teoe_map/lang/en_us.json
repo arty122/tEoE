@@ -18,6 +18,7 @@
 	"teoe_map.state.soft_old": "Old (recently loaded)",
 	"teoe_map.legend.trail_fill": "Filled trail gaps",
 	"teoe_map.legend.trail_fill.old": "Presumed old",
+	"teoe_map.legend.trail_fill.old_gen": "Presumed old (pre-1.12)",
 	"teoe_map.legend.trail_fill.new": "Presumed new",
 	"teoe_map.config.title": "tEoE Map — settings",
 	"teoe_map.config.reset": "Reset to default",

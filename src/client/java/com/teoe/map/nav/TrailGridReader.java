@@ -44,8 +44,11 @@ import java.util.Objects;
  * stesse celle, nel solo rettangolo, si leggono anche senza esclusione: servono alla stima dell'angolo delle linee
  * (WP-65, {@link TrailGrid#setSeenNew}).</li>
  * <li><b>Riempimento dei buchi</b> (WP-27, {@code navTrailFill}): solo al livello 0, le celle del rettangolo sono anche
- * l'ingresso di {@link TrailGapFiller} ({@link #fillCells}): {@code OLD}, {@code OLD_GEN} e {@code SOFT_OLD} sono
- * sorgenti OLD, {@code NEW} sorgente NEW, indipendentemente da {@code navTrailStates}.</li>
+ * l'ingresso di {@link TrailGapFiller} ({@link #fillCells}): {@code OLD} e {@code SOFT_OLD} sono sorgenti OLD,
+ * {@code OLD_GEN} sorgente OLD_GEN (WP-104: una OLD che dà l'etichetta pre-1.12), {@code NEW} sorgente NEW,
+ * indipendentemente da {@code navTrailStates}. Gli stati delle trail decidono invece quali OLD presunte diventano
+ * bersagli ({@link #fillOldTargets}, {@link #fillGenTargets}): con {@code OLD} e {@code OLD_GEN} tutte, come prima del
+ * WP-104.</li>
  * <li><b>Poligono</b> (WP-84, {@link Mask}): la griglia è quella del rettangolo che lo contiene, come oggi; le celle fuori
  * dal poligono (centro della cella fuori, {@link ChunkShape#cellSpans}) non sono bersagli né ingresso del riempimento:
  * contano vuote, come fuori dal rettangolo. Anche le celle presunte del riempimento fuori dal poligono si tolgono
@@ -364,21 +367,25 @@ final class TrailGridReader {
 		}
 		long[] old = fill.oldBits().clone();
 		long[] nb = fill.newBits().clone();
+		long[] gen = fill.genBits().clone();
 		int wpr = fill.wordsPerRow();
 		long oldCount = 0;
 		long newCount = 0;
+		long genCount = 0;
 		for (int z = 0; z < fill.height(); z++) {
 			long[] keep = rowMask(mask.spans(grid.originZ() + z, level), grid.originX(), fill.width(), wpr);
 			int base = z * wpr;
 			for (int w = 0; w < wpr; w++) {
 				old[base + w] &= keep[w];
 				nb[base + w] &= keep[w];
+				gen[base + w] &= keep[w];
 				oldCount += Long.bitCount(old[base + w]);
 				newCount += Long.bitCount(nb[base + w]);
+				genCount += Long.bitCount(gen[base + w]);
 			}
 		}
 		return new TrailGapFiller.Result(fill.width(), fill.height(), fill.angle(), fill.area(), old, nb, oldCount,
-				newCount, fill.nanos(), fill.mode(), fill.bridged());
+				newCount, fill.nanos(), fill.mode(), fill.bridged(), gen, genCount);
 	}
 
 	/** I bit delle colonne {@code 0..width-1} (relative a {@code originX}) dentro gli intervalli assoluti {@code spans}. */
@@ -407,11 +414,24 @@ final class TrailGridReader {
 		return fillCells;
 	}
 
-	/** La classe del riempimento per id di stato: OLD, OLD_GEN e SOFT_OLD → OLD, NEW → NEW, il resto EMPTY. */
+	/**
+	 * {@code true} se le OLD presunte non pre-1.12 diventano bersagli (WP-104): {@code OLD} o {@code SOFT_OLD} tra gli
+	 * stati delle trail (le sorgenti di quelle celle).
+	 */
+	boolean fillOldTargets() {
+		return targetIds[CellState.OLD.id()] || targetIds[CellState.SOFT_OLD.id()];
+	}
+
+	/** {@code true} se le OLD presunte pre-1.12 diventano bersagli (WP-104): {@code OLD_GEN} tra gli stati delle trail. */
+	boolean fillGenTargets() {
+		return targetIds[CellState.OLD_GEN.id()];
+	}
+
+	/** La classe del riempimento per id di stato: OLD e SOFT_OLD → OLD, OLD_GEN → OLD_GEN, NEW → NEW, il resto EMPTY. */
 	private static byte[] fillClasses() {
 		byte[] c = new byte[16];
 		c[CellState.OLD.id()] = TrailGapFiller.OLD;
-		c[CellState.OLD_GEN.id()] = TrailGapFiller.OLD;
+		c[CellState.OLD_GEN.id()] = TrailGapFiller.OLD_GEN;
 		c[CellState.SOFT_OLD.id()] = TrailGapFiller.OLD;
 		c[CellState.NEW.id()] = TrailGapFiller.NEW;
 		return c;

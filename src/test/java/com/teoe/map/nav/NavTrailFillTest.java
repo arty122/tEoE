@@ -41,7 +41,11 @@ class NavTrailFillTest {
 	}
 
 	private static TrailGridReader read(DimensionStore store, int edgeChunks, boolean fill) {
-		TrailGridReader reader = new TrailGridReader(store, RECT, 0, TRAIL_STATES, edgeChunks, fill);
+		return read(store, TRAIL_STATES, edgeChunks, fill);
+	}
+
+	private static TrailGridReader read(DimensionStore store, List<CellState> states, int edgeChunks, boolean fill) {
+		TrailGridReader reader = new TrailGridReader(store, RECT, 0, states, edgeChunks, fill);
 		while (!reader.done()) {
 			reader.readNext();
 		}
@@ -58,7 +62,7 @@ class NavTrailFillTest {
 		assertNotNull(cells);
 		assertEquals(RECT.width(), cells.width());
 		assertEquals(RECT.height(), cells.height());
-		byte[] expected = {TrailGapFiller.OLD, TrailGapFiller.OLD, TrailGapFiller.OLD, TrailGapFiller.NEW,
+		byte[] expected = {TrailGapFiller.OLD, TrailGapFiller.OLD_GEN, TrailGapFiller.OLD, TrailGapFiller.NEW,
 				TrailGapFiller.EMPTY};
 		for (int x = 0; x < 10; x++) {
 			assertEquals(expected[x % 5], cells.get(x, 7), "colonna " + x);
@@ -107,6 +111,61 @@ class NavTrailFillTest {
 		assertFalse(grid.get(22, 10), "gli SOFT_OLD originali restano fuori dai bersagli");
 		assertFalse(grid.get(22, 40), "la riga accanto agli SOFT_OLD si esclude");
 		assertTrue(grid.get(22, 45), "il centro del buco è un bersaglio");
+	}
+
+	/**
+	 * WP-104: con gli stati di default (OLD e OLD_GEN) una trail pre-1.12 dà lo stesso piano di una trail OLD, e il buco
+	 * è fatto di OLD presunte pre-1.12.
+	 */
+	@Test
+	void withTheDefaultStatesAnOldGenTrailPlansLikeAnOldTrail() {
+		TrailGridReader gen = read(trailWithHole(CellState.OLD_GEN), 1, true);
+		TrailGridReader old = read(trailWithHole(CellState.OLD), 1, true);
+		TrailScanJob.Scan a = TrailScanJob.plan(gen, TrailGapFiller.DEFAULT_RADIUS, TrailGapFiller.Mode.PER_HOLE, 12,
+				START);
+		TrailScanJob.Scan b = TrailScanJob.plan(old, TrailGapFiller.DEFAULT_RADIUS, TrailGapFiller.Mode.PER_HOLE, 12,
+				START);
+		assertEquals(b.plan(), a.plan());
+		assertFalse(a.plan().isEmpty());
+		TrailGapFiller.Result fill = a.fill();
+		assertNotNull(fill);
+		assertTrue(fill.isOldGen(22, 45), "il buco di una trail pre-1.12 è pre-1.12");
+		assertFalse(b.fill().isOldGen(22, 45));
+		assertEquals(fill.oldCount(), fill.genCount());
+		assertTrue(gen.grid().get(22, 45), "e diventa bersaglio");
+		assertTrue(TrailScanJob.fillSummary(fill).contains("(" + fill.genCount() + " pre-1.12)"),
+				TrailScanJob.fillSummary(fill));
+	}
+
+	/** WP-104: senza OLD_GEN tra gli stati le OLD presunte pre-1.12 non sono bersagli (né celle NEW). */
+	@Test
+	void presumedOldGenCellsFollowTheTrailStates() {
+		TrailGridReader reader = read(trailWithHole(CellState.OLD_GEN), List.of(CellState.OLD), 1, true);
+		assertTrue(reader.fillOldTargets());
+		assertFalse(reader.fillGenTargets());
+		// prima dell'esclusione del bordo, per leggere anche le celle NEW
+		TrailGapFiller.Result fill = TrailGapFiller.fill(reader.fillCells(), TrailGapFiller.DEFAULT_RADIUS,
+				TrailGapFiller.Mode.PER_HOLE);
+		assertTrue(fill.isOldGen(22, 45), "il riempimento resta lo stesso");
+		TrailGrid grid = reader.grid();
+		grid.addFilled(fill, reader.fillOldTargets(), reader.fillGenTargets());
+		for (int z = 40; z < 50; z++) {
+			assertFalse(grid.get(22, z), "non bersaglio 22," + z);
+			assertFalse(grid.isNew(22, z), "non NEW 22," + z);
+			assertTrue(grid.isNew(30, z), "le NEW presunte restano NEW 30," + z);
+		}
+		TrailScanJob.Scan scan = TrailScanJob.plan(read(trailWithHole(CellState.OLD_GEN), List.of(CellState.OLD), 1,
+				true), TrailGapFiller.DEFAULT_RADIUS, TrailGapFiller.Mode.PER_HOLE, 12, START);
+		assertTrue(scan.plan().isEmpty(), "niente stati delle trail: niente piano");
+
+		// e al contrario: solo OLD_GEN, una trail OLD non dà bersagli nel buco
+		TrailGridReader onlyGen = read(trailWithHole(CellState.OLD), List.of(CellState.OLD_GEN), 1, true);
+		assertFalse(onlyGen.fillOldTargets());
+		assertTrue(onlyGen.fillGenTargets());
+		TrailScanJob.plan(onlyGen, TrailGapFiller.DEFAULT_RADIUS, TrailGapFiller.Mode.PER_HOLE, 12, START);
+		assertFalse(onlyGen.grid().get(22, 45));
+		// SOFT_OLD tra gli stati: le OLD presunte non pre-1.12 sono bersagli (SOFT_OLD è una loro sorgente)
+		assertTrue(read(trailWithHole(CellState.OLD), List.of(CellState.SOFT_OLD), 1, true).fillOldTargets());
 	}
 
 	@Test
