@@ -13,7 +13,7 @@ import java.util.Objects;
  * @param z     Z del blocco, in {@code dim}
  * @param icon  l'id della texture dell'icona ({@code namespace:percorso}); {@code null} = la bandierina di tEoE Map
  * @param label il testo del tooltip; {@code null} = nessuno
- * @param worldSize il lato massimo dell'icona nel mondo, in blocchi di {@code dim}, almeno 1 (dalla 3.0.0, WP-86);
+ * @param worldSize il lato massimo dell'icona nel mondo, in blocchi di {@code dim}, almeno 1 (dalla 4.0.0, WP-86);
  *                  {@link PinApi#UNLIMITED_SIZE} = grande uguale a ogni zoom
  */
 public record PinRequest(MapDimension dim, int x, int z, @Nullable String icon, @Nullable String label,

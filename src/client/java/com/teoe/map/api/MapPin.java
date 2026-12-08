@@ -17,7 +17,7 @@ import java.util.UUID;
  * @param label     il testo del tooltip; {@code null} = nessuno (il tooltip dice "Pin")
  * @param source    il mod id della mod che l'ha messo con l'API; {@code null} se l'ha messo il giocatore
  * @param createdAt istante di creazione, in millisecondi epoch
- * @param worldSize il lato massimo dell'icona nel mondo, in blocchi di {@code dim} (dalla 3.0.0, WP-86, vedi
+ * @param worldSize il lato massimo dell'icona nel mondo, in blocchi di {@code dim} (dalla 4.0.0, WP-86, vedi
  *                  {@link PinApi}); {@link PinApi#UNLIMITED_SIZE} = grande uguale a ogni zoom
  */
 public record MapPin(UUID id, MapDimension dim, int x, int z, @Nullable String icon, @Nullable String label,

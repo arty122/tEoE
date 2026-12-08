@@ -20,7 +20,7 @@ public enum ChunkState {
 	 * i fluidi si stavano ancora assestando. Si raggiunge solo da {@link #OLD} con una riconsiderazione
 	 * ({@link ChunkReclassified}).
 	 * <p>
-	 * Fino alla 2.0.0 si chiamava {@code OLD_RECENT} (rinominata nella 3.0.0: una mod compilata contro la 2.0.0 che usa
+	 * Fino alla 2.0.0 si chiamava {@code OLD_RECENT} (rinominata nella 4.0.0: una mod compilata contro la 2.0.0 che usa
 	 * la costante va ricompilata).
 	 */
 	SOFT_OLD

@@ -22,7 +22,7 @@ import java.util.concurrent.CompletableFuture;
  * centrata sul blocco. Una texture mancante o non adatta si disegna come la bandierina di tEoE Map (con un warning
  * nel log, una volta per icona). {@code null} = la bandierina, con la punta dell'asta sul blocco.
  * <p>
- * <b>Grandezza</b> (dalla 3.0.0, WP-86): ogni pin ha un lato massimo nel mondo, {@code worldSize} in blocchi della
+ * <b>Grandezza</b> (dalla 4.0.0, WP-86): ogni pin ha un lato massimo nel mondo, {@code worldSize} in blocchi della
  * sua dimensione ({@link MapPin#worldSize()}). Sullo schermo l'icona è grande quanto {@code worldSize} blocchi, al più
  * 12 px della GUI: allontanando lo zoom, un pin con un limite rimpicciolisce con la mappa e sotto mezzo pixel non si
  * vede né si colpisce (per i pin "locali", che da lontano non devono coprire la mappa). Con {@link #UNLIMITED_SIZE}

@@ -4,7 +4,7 @@ tEoE Map offers other client mods (Fabric; Minecraft 1.21.11, 26.1.2 and 26.2, w
 things:
 
 - **checkpoints**: read every checkpoint of the world; create, edit and delete your own;
-- **pins** (since 3.0.0): mark positions on the map with your own icon, even thousands of them; read every pin, edit and
+- **pins** (since 4.0.0): mark positions on the map with your own icon, even thousands of them; read every pin, edit and
   remove your own;
 - **navigation queues**: queue goals, *Finish here*, spirals, area and trail scans, start the trail follower; remove or
   skip actions and goals; pause and resume the navigation;
@@ -19,7 +19,7 @@ types (`MapDimension`, `BlockPos2`, `ChunkArea`, `ChunkState`, …). The rest of
 > `PointContext`, `AreaContext` and `ActionContext` are not part of the API anymore, and `TeoeMapPlugin.register` became
 > `onInitialize`. A plugin written for the 1.x API doesn't compile anymore.
 
-> **Since 3.0.0** `ChunkState.OLD_RECENT` is called **`ChunkState.SOFT_OLD`** (same meaning: an old Nether chunk loaded
+> **Since 4.0.0** `ChunkState.OLD_RECENT` is called **`ChunkState.SOFT_OLD`** (same meaning: an old Nether chunk loaded
 > recently). There is no deprecated constant with the old name. Coming from 2.0.0, replace `OLD_RECENT` with `SOFT_OLD`
 > and recompile: a mod compiled against 2.0.0 that uses the constant fails with `NoSuchFieldError` when it touches it;
 > one that never names it keeps working.
@@ -83,7 +83,7 @@ repository:
 ```
 
 publishes one version per Minecraft version, `com.teoe.map:teoe_map:<version>+<minecraft>` (for example
-`3.0.0+1.21.11`, `3.0.0+26.1.2`, `3.0.0+26.2`), in `~/.m2/repository/com/teoe/map/teoe_map/`, with the jar for Loom and
+`4.0.0+1.21.11`, `4.0.0+26.1.2`, `4.0.0+26.2`), in `~/.m2/repository/com/teoe/map/teoe_map/`, with the jar for Loom and
 the sources jar (Javadoc in the IDE). `<version>` is the one in tEoE Map's `gradle.properties`; for a single Minecraft
 version: `./gradlew :1.21.11:publishToMavenLocal`.
 
@@ -91,8 +91,8 @@ version: `./gradlew :1.21.11:publishToMavenLocal`.
 [GitHub release](https://github.com/arty122/tEoE/releases), or built in `versions/<minecraft>/build/libs/`; not the
 `-sources.jar`) into a folder of your project, for example `libs/`.
 
-> **Version.** The API described here is the one of 3.0.0: pins (`api.pins()`) are not in 2.0.0, which has the rest.
-> The 1.x releases have the old menu-actions API: use 3.0.0 or a jar built from `main`.
+> **Version.** The API described here is the one of 4.0.0: pins (`api.pins()`) are not in 2.0.0, which has the rest.
+> The 1.x releases have the old menu-actions API: use 4.0.0 or a jar built from `main`.
 
 ### 2. Your mod's `build.gradle`
 
@@ -109,8 +109,8 @@ dependencies {
 	modImplementation "net.fabricmc:fabric-loader:0.19.5"
 	modImplementation "net.fabricmc.fabric-api:fabric-api:0.141.6+1.21.11"
 
-	modCompileOnly "com.teoe.map:teoe_map:3.0.0+1.21.11"   // to compile
-	modLocalRuntime "com.teoe.map:teoe_map:3.0.0+1.21.11"  // only in the development client, not in your jar
+	modCompileOnly "com.teoe.map:teoe_map:4.0.0+1.21.11"   // to compile
+	modLocalRuntime "com.teoe.map:teoe_map:4.0.0+1.21.11"  // only in the development client, not in your jar
 }
 ```
 
@@ -120,8 +120,8 @@ The published tEoE Map depends only on Fabric Loader and Fabric API, which your 
 ```groovy
 dependencies {
 	// …
-	modCompileOnly files("libs/teoe_map-3.0.0+1.21.11.jar")
-	modLocalRuntime files("libs/teoe_map-3.0.0+1.21.11.jar")
+	modCompileOnly files("libs/teoe_map-4.0.0+1.21.11.jar")
+	modLocalRuntime files("libs/teoe_map-4.0.0+1.21.11.jar")
 }
 ```
 
@@ -144,8 +144,8 @@ dependencies {
 	implementation "net.fabricmc:fabric-loader:0.20.1"
 	implementation "net.fabricmc.fabric-api:fabric-api:0.161.0+26.2"
 
-	compileOnly "com.teoe.map:teoe_map:3.0.0+26.2"   // to compile
-	localRuntime "com.teoe.map:teoe_map:3.0.0+26.2"  // only in the development client
+	compileOnly "com.teoe.map:teoe_map:4.0.0+26.2"   // to compile
+	localRuntime "com.teoe.map:teoe_map:4.0.0+26.2"  // only in the development client
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -153,7 +153,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 ```
 
-For 26.1.2 the versions change (`26.1.2`, Fabric API `0.155.3+26.1.2`, tEoE Map `3.0.0+26.1.2`). Your mod's
+For 26.1.2 the versions change (`26.1.2`, Fabric API `0.155.3+26.1.2`, tEoE Map `4.0.0+26.1.2`). Your mod's
 `fabric.mod.json` declares its Minecraft version (`"~26.2"`) and `"fabricloader": ">=0.20.1"`.
 
 ### 3. Your mod's `fabric.mod.json`
