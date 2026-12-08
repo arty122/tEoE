@@ -805,11 +805,11 @@ class TeoeMapConfigTest {
 		assertEquals(5, back.navFollowSkeletonTurnTolerance);
 
 		Files.writeString(file(), """
-				{"navFollowSkeletonGoalMargin": 30, "navFollowSkeletonTurnTolerance": 90}
+				{"navFollowSkeletonGoalMargin": 30, "navFollowSkeletonTurnTolerance": 500}
 				""", StandardCharsets.UTF_8);
 		TeoeMapConfig low = TeoeMapConfig.load(file());
 		assertEquals(50, low.navFollowSkeletonGoalMargin, "sotto il minimo (sopra i 30 del rinnovo)");
-		assertEquals(45, low.navFollowSkeletonTurnTolerance);
+		assertEquals(180, low.navFollowSkeletonTurnTolerance);
 		Files.writeString(file(), """
 				{"navFollowSkeletonGoalMargin": 5000, "navFollowSkeletonTurnTolerance": 1}
 				""", StandardCharsets.UTF_8);

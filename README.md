@@ -208,7 +208,7 @@ only the options of the chosen navigator are shown:
   trail doesn't show up there, it comes back to the last known trail chunk.
 - **Skeleton**: looks at the shape of the trail around you and chooses the branch that best continues your flight, with
   the goal always beyond your render distance (*Goal distance*). It renews the goal when the wanted direction changes
-  more than the *Direction tolerance*. **It doesn't detect the end of a trail**: with no trail around it keeps going
+  more than the *Direction tolerance* (5–180°; 180 never renews it). **It doesn't detect the end of a trail**: with no trail around it keeps going
   straight and never disconnects, so stop it yourself.
 
 To start, the follower needs some trail chunks already seen (*Direction window*): fly a little along the trail first.

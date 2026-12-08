@@ -303,7 +303,7 @@
 	"teoe_map.config.nav.follow_skeleton_goal_margin": "Distanza del goal",
 	"teoe_map.config.nav.follow_skeleton_goal_margin.tooltip": "Blocchi oltre la render distance e il raggio d'arrivo a cui Skeleton mette il goal (%s–%s).",
 	"teoe_map.config.nav.follow_skeleton_turn_tolerance": "Tolleranza della direzione",
-	"teoe_map.config.nav.follow_skeleton_turn_tolerance.tooltip": "Gradi di cambio di direzione oltre cui Skeleton rinnova il goal (%s–%s).",
+	"teoe_map.config.nav.follow_skeleton_turn_tolerance.tooltip": "Gradi di cambio di direzione oltre cui Skeleton rinnova il goal (%s–%s; 180 = mai).",
 	"teoe_map.config.nav.follow_log_size": "Dimensione del registro",
 	"teoe_map.config.nav.follow_log_size.tooltip": "Ultimi chunk tenuti per stato, salvati su disco; vale al prossimo ingresso (%s–%s).",
 	"teoe_map.config.nav.follow_predict_distance": "Previsione (blocchi)",

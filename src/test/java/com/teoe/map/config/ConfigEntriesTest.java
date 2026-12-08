@@ -788,9 +788,9 @@ class ConfigEntriesTest {
 		IntEntry tol = (IntEntry) entry("nav.follow_skeleton_turn_tolerance");
 		assertEquals(Kind.INT, tol.kind());
 		assertEquals(5, tol.min());
-		assertEquals(45, tol.max());
+		assertEquals(180, tol.max());
 		assertEquals(10, tol.defaultValue());
-		assertEquals(new Key(ConfigEntries.KEY + "nav.follow_skeleton_turn_tolerance.tooltip", 5, 45), tol.tooltip());
+		assertEquals(new Key(ConfigEntries.KEY + "nav.follow_skeleton_turn_tolerance.tooltip", 5, 180), tol.tooltip());
 	}
 
 	// ------------------------------------------------------------------ traduzioni

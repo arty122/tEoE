@@ -142,7 +142,7 @@ public final class TeoeMapConfig {
 	/** Skeleton (WP-90): gradi di scarto della direzione voluta oltre cui il goal si rinnova (re-steering). */
 	public static final int DEFAULT_NAV_FOLLOW_SKELETON_TURN_TOLERANCE = 10;
 	public static final int MIN_NAV_FOLLOW_SKELETON_TURN_TOLERANCE = 5;
-	public static final int MAX_NAV_FOLLOW_SKELETON_TURN_TOLERANCE = 45;
+	public static final int MAX_NAV_FOLLOW_SKELETON_TURN_TOLERANCE = 180;
 
 	public static final int MIN_ELYTRA_MINIMUM_DURABILITY = 1;
 	public static final int MAX_ELYTRA_MINIMUM_DURABILITY = 100;
@@ -282,7 +282,8 @@ public final class TeoeMapConfig {
 	public int navFollowSkeletonGoalMargin = DEFAULT_NAV_FOLLOW_SKELETON_GOAL_MARGIN;
 	/**
 	 * Skeleton (WP-90): gradi di cambio della direzione voluta oltre cui il goal si rinnova,
-	 * {@value #MIN_NAV_FOLLOW_SKELETON_TURN_TOLERANCE}..{@value #MAX_NAV_FOLLOW_SKELETON_TURN_TOLERANCE}.
+	 * {@value #MIN_NAV_FOLLOW_SKELETON_TURN_TOLERANCE}..{@value #MAX_NAV_FOLLOW_SKELETON_TURN_TOLERANCE}; 180 spegne il
+	 * re-steering (il coseno non scende mai sotto −1).
 	 */
 	public int navFollowSkeletonTurnTolerance = DEFAULT_NAV_FOLLOW_SKELETON_TURN_TOLERANCE;
 	/**
