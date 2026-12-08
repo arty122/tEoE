@@ -14,14 +14,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * L'esempio di {@code docs/API.md}: in ogni sessione crea il proprio checkpoint "Spawn" (una volta sola), accoda un
- * goal verso lo spawn se la coda dell'Overworld è vuota e conta i chunk NEW classificati, scritti nel log all'uscita.
- * Segna i portali con un pin e la sua icona ({@link #markPortal}, WP-80) e tiene il conto dei suoi pin, anche quando
- * il giocatore ne toglie uno dalla mappa.
+ * The example of {@code API.md}: in every session it creates its own "Spawn" checkpoint (only once), queues a goal to
+ * the spawn if the Overworld queue is empty and counts the classified NEW chunks, logged when leaving. It marks portals
+ * with a pin and the mod's icon ({@link #markPortal}) and keeps count of its pins, also when the player removes one
+ * from the map. In English like {@code API.md}, which shows it as it is.
  */
 public class ExamplePlugin implements TeoeMapPlugin {
 	private static final Logger LOGGER = LoggerFactory.getLogger("example");
-	/** L'icona dei portali: {@code assets/example_mod/textures/pin/portal.png} nel jar della mod (16 × 16). */
+	/** The portal icon: {@code assets/example_mod/textures/pin/portal.png} in the mod's jar (16 × 16). */
 	private static final String PORTAL_ICON = "example_mod:textures/pin/portal.png";
 
 	private TeoeMapApi api;
@@ -34,20 +34,20 @@ public class ExamplePlugin implements TeoeMapPlugin {
 		this.api = api;
 		api.onSessionStart(this::onJoin);
 		api.onSessionEnd(this::onLeave);
-		// Dopo ogni modifica ai pin, anche del giocatore (che può togliere i nostri dalla mappa) e a fine caricamento.
+		// After every change to the pins, also by the player (who can remove ours from the map), and when loading ends.
 		api.pins().onChange(() -> portals = api.pins().own().size());
 	}
 
-	/** Main thread, all'ingresso in un server o mondo. */
+	/** Main thread, when joining a server or world. */
 	private void onJoin(SessionInfo session) {
 		newChunks = 0;
-		// Gli eventi arrivano sul main thread, a migliaia al login: il listener fa solo un conteggio.
+		// Events arrive on the main thread, thousands of them at login: the listener only counts.
 		counter = api.chunks().onClassified(e -> {
 			if (e.verdict() == ChunkState.NEW) {
 				newChunks++;
 			}
 		});
-		// I checkpoint si leggono dal disco in sottofondo: si aspetta il caricamento (si completa sul main thread).
+		// Checkpoints are read from disk in the background: wait for loading (it completes on the main thread).
 		api.checkpoints().loaded().thenRun(this::markSpawn);
 	}
 
@@ -57,37 +57,37 @@ public class ExamplePlugin implements TeoeMapPlugin {
 			api.checkpoints().add(MapDimension.OVERWORLD, 0, 0, "Spawn", 0xFFFFD54F);
 		}
 		if (api.navigation().tasks(MapDimension.OVERWORLD).isEmpty()) {
-			api.navigation().addGoal(MapDimension.OVERWORLD, 0, 0, "Torna allo spawn");
+			api.navigation().addGoal(MapDimension.OVERWORLD, 0, 0, "Back to spawn");
 		}
 	}
 
 	/**
-	 * Segna un portale in {@code dim} (per esempio quando il giocatore ne attraversa uno), se lì vicino non ce n'è già
-	 * uno nostro. Main thread, in una sessione. I pin restano salvati nelle sessioni successive.
+	 * Marks a portal in {@code dim} (for example when the player goes through one), unless one of ours is already
+	 * nearby. Main thread, in a session. Pins stay saved in later sessions.
 	 */
 	public void markPortal(MapDimension dim, int x, int z) {
-		// in(dim, area) usa l'indice della mappa: costa poco anche con migliaia di pin.
+		// in(dim, area) uses the map's index: cheap even with thousands of pins.
 		boolean known = api.pins().in(dim, ChunkArea.around(x >> 4, z >> 4, 1)).stream().anyMatch(api.pins()::isMine);
 		if (!known) {
-			api.pins().add(dim, x, z, PORTAL_ICON, "Portale");
+			api.pins().add(dim, x, z, PORTAL_ICON, "Portal");
 		}
 	}
 
-	/** Main thread, all'uscita. */
+	/** Main thread, when leaving. */
 	private void onLeave(SessionInfo session) {
 		if (counter != null) {
 			counter.close();
 			counter = null;
 		}
-		LOGGER.info("{}: {} chunk NEW in questa sessione", session.worldId(), newChunks);
+		LOGGER.info("{}: {} NEW chunks in this session", session.worldId(), newChunks);
 	}
 
-	/** I chunk NEW della sessione corrente. */
+	/** The NEW chunks of the current session. */
 	public int newChunks() {
 		return newChunks;
 	}
 
-	/** I portali segnati da questa mod. */
+	/** The portals marked by this mod. */
 	public int portals() {
 		return portals;
 	}

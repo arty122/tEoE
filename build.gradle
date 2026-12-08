@@ -232,7 +232,7 @@ jar {
 // configure the maven publication
 publishing {
 	publications {
-		// WP-55: com.teoe.map:teoe_map:<versione>+<minecraft>, una pubblicazione per versione (docs/API.md)
+		// WP-55: com.teoe.map:teoe_map:<versione>+<minecraft>, una pubblicazione per versione (API.md)
 		create("mavenJava", MavenPublication) {
 			artifactId = modId
 			from components.java
