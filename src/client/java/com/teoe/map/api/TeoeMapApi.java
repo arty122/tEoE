@@ -6,7 +6,7 @@ import java.util.function.Consumer;
 /**
  * L'API di tEoE Map per le altre mod client: checkpoint ({@link #checkpoints()}), pin ({@link #pins()}), code di
  * navigazione ({@link #navigation()}) e classificazione dei chunk ({@link #chunks()}). Guida ed esempio in
- * {@code docs/API.md}.
+ * {@code API.md} (nella radice del repository).
  * <p>
  * <b>Come si ottiene:</b> dall'entrypoint {@code "teoe_map"} ({@link TeoeMapPlugin#onInitialize}) oppure con
  * {@link #forMod(String)}. Ogni istanza è legata al mod id di una mod: i checkpoint e i pin creati con lei sono di
