@@ -157,18 +157,18 @@ them), so a speed higher than the server can send chunks doesn't help.
 ### Trail follower
 
 To start, the follower needs some trail chunks you have already seen (*Direction window*): fly a little along the trail
-first. It has three navigators (the *Navigator* option): use **Skeleton**, the other two are rarely useful (the default
-is still Predictive).
+first. It has three navigators (the *Navigator* option): use **Skeleton**, the default; the other two are rarely
+useful.
 
 - **Frontier**: flies to the best chunk at the edge of what you have seen along the trail (recent, in the trail
   direction, away from new chunks). Goals are close, about one render distance ahead.
-- **Predictive** (default): picks the edge chunk like Frontier, then puts the goal *Prediction* blocks further, in the
+- **Predictive**: picks the edge chunk like Frontier, then puts the goal *Prediction* blocks further, in the
   not yet loaded chunks, along the trail direction mixed with the last jump between edge chunks (*Hop weight*). If the
   trail doesn't show up there, it comes back to the last known trail chunk.
-- **Skeleton**: looks at the shape of the trail around you and chooses the branch that best continues your flight, with
-  the goal always beyond your render distance (*Goal distance*). It renews the goal when the wanted direction changes
-  more than the *Direction tolerance* (5–180°; 180 never renews it). **It doesn't detect the end of a trail**: with no
-  trail around it keeps going straight and never disconnects, so stop it yourself.
+- **Skeleton** (default): looks at the shape of the trail around you and chooses the branch that best continues your
+  flight, with the goal always beyond your render distance (*Goal distance*). A turn of the trail doesn't renew the
+  current goal: the next one follows the new direction. **It doesn't detect the end of a trail**: with no trail around it keeps going straight and
+  never disconnects, so stop it yourself.
 
 ### Nether trails in the Overworld
 

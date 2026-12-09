@@ -16,10 +16,12 @@ import java.util.Locale;
  * {@code centerGain=1.5;staleBlocks=60}: solo i rami attivi con questi parametri, con le stesse operazioni nello stesso
  * ordine (a parità di ingressi stessi goal, bit per bit; lo verificano gli episodi del simulatore). Dopo la verifica il
  * margine del goal è passato da 80 a 290 blocchi: con quello del simulatore ({@code goalMargin=80}) i goal sono quelli
- * del simulatore. Dal WP-90 margine ({@code goalMargin}) e tolleranza del re-steering ({@code turnTol}) sono opzioni
- * della config ({@code navFollowSkeletonGoalMargin}, default 290, e {@code navFollowSkeletonTurnTolerance}, default
- * 10) e si leggono dal contesto a ogni uso ({@link NavContext#skeletonGoalMargin},
- * {@link NavContext#skeletonTurnTolerance}): un cambio vale dal calcolo successivo, senza ricreare il navigatore.
+ * del simulatore. Dal WP-90 margine ({@code goalMargin}) e tolleranza del re-steering ({@code turnTol}) si leggono dal
+ * contesto a ogni uso ({@link NavContext#skeletonGoalMargin}, {@link NavContext#skeletonTurnTolerance}): un cambio vale
+ * dal calcolo successivo, senza ricreare il navigatore. Il margine è un'opzione della config
+ * ({@code navFollowSkeletonGoalMargin}, default 290); la tolleranza lo è stata fino al WP-106, da allora la mod passa
+ * sempre {@link #NO_RESTEER} (re-steering spento), mentre il contesto tiene per difetto
+ * {@link #DEFAULT_TURN_TOLERANCE}, il valore del simulatore.
  *
  * <p>A ogni analisi (ogni {@link #PERIOD} tick in {@link #isGoalReached}, e a ogni {@link #nextGoal}):
  * <ol>
@@ -94,6 +96,10 @@ public final class SkeletonNavigator implements TrailNavigator {
 	private static final int LINK = 3;
 	/** Vista in chunk quando non è nota ({@code ExpUtil.viewRadius} del simulatore). */
 	static final int DEFAULT_VIEW = 12;
+	/** La tolleranza del re-steering del simulatore ({@code turnTol=10}): il default di {@link NavContext} (WP-90). */
+	public static final int DEFAULT_TURN_TOLERANCE = 10;
+	/** La tolleranza che usa la mod dal WP-106: 180° spegne il re-steering (il coseno non scende mai sotto −1). */
+	public static final int NO_RESTEER = 180;
 	/**
 	 * Blocchi in più sulla distanza minima: il goal accodato è il centro del chunk e il runner misura dal centro del
 	 * blocco.

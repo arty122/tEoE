@@ -108,8 +108,11 @@ public final class TeoeMapConfig {
 	public static final int MAX_NAV_TRAIL_FILL_RADIUS = TrailGapFiller.MAX_RADIUS;
 	/** Il motore dell'elytra del Nether (WP-83): il pilota della mod. */
 	public static final ElytraEngine DEFAULT_NAV_ELYTRA_ENGINE = ElytraEngine.TEOE;
-	/** Il navigatore del trail follower (WP-47). */
-	public static final FollowNavigatorType DEFAULT_NAV_FOLLOW_NAVIGATOR = FollowNavigatorType.PREDICTIVE;
+	/**
+	 * Il navigatore del trail follower (WP-47); dal WP-106 Skeleton (prima Predictive): una config che ha già un valore
+	 * lo tiene.
+	 */
+	public static final FollowNavigatorType DEFAULT_NAV_FOLLOW_NAVIGATOR = FollowNavigatorType.SKELETON;
 	/** Dal WP-63 le due code insieme; una config che ha già un valore lo tiene ({@link #CONFIG_VERSION} non cambia). */
 	public static final GoalSelector.TrailType DEFAULT_NAV_FOLLOW_TRAIL = GoalSelector.TrailType.BOTH;
 	/** Voci per stato e dimensione del registro cronologico dei chunk (WP-47, {@code cache-size} del prototipo). */
@@ -139,10 +142,6 @@ public final class TeoeMapConfig {
 	public static final int DEFAULT_NAV_FOLLOW_SKELETON_GOAL_MARGIN = 290;
 	public static final int MIN_NAV_FOLLOW_SKELETON_GOAL_MARGIN = 50;
 	public static final int MAX_NAV_FOLLOW_SKELETON_GOAL_MARGIN = 1000;
-	/** Skeleton (WP-90): gradi di scarto della direzione voluta oltre cui il goal si rinnova (re-steering). */
-	public static final int DEFAULT_NAV_FOLLOW_SKELETON_TURN_TOLERANCE = 10;
-	public static final int MIN_NAV_FOLLOW_SKELETON_TURN_TOLERANCE = 5;
-	public static final int MAX_NAV_FOLLOW_SKELETON_TURN_TOLERANCE = 180;
 
 	public static final int MIN_ELYTRA_MINIMUM_DURABILITY = 1;
 	public static final int MAX_ELYTRA_MINIMUM_DURABILITY = 100;
@@ -280,12 +279,6 @@ public final class TeoeMapConfig {
 	 * {@value #MIN_NAV_FOLLOW_SKELETON_GOAL_MARGIN}..{@value #MAX_NAV_FOLLOW_SKELETON_GOAL_MARGIN}.
 	 */
 	public int navFollowSkeletonGoalMargin = DEFAULT_NAV_FOLLOW_SKELETON_GOAL_MARGIN;
-	/**
-	 * Skeleton (WP-90): gradi di cambio della direzione voluta oltre cui il goal si rinnova,
-	 * {@value #MIN_NAV_FOLLOW_SKELETON_TURN_TOLERANCE}..{@value #MAX_NAV_FOLLOW_SKELETON_TURN_TOLERANCE}; 180 spegne il
-	 * re-steering (il coseno non scende mai sotto −1).
-	 */
-	public int navFollowSkeletonTurnTolerance = DEFAULT_NAV_FOLLOW_SKELETON_TURN_TOLERANCE;
 	/**
 	 * Chi vola le azioni del Nether (WP-83): il pilota della mod ({@code TEOE}) o, se è installato, Baritone
 	 * ({@code BARITONE}; senza Baritone vola la mod). Nome storico del campo tolto nel WP-35: una config di allora con
@@ -579,8 +572,6 @@ public final class TeoeMapConfig {
 				DEFAULT_NAV_FOLLOW_AVOID_WEIGHT);
 		navFollowSkeletonGoalMargin = Math.clamp(navFollowSkeletonGoalMargin, MIN_NAV_FOLLOW_SKELETON_GOAL_MARGIN,
 				MAX_NAV_FOLLOW_SKELETON_GOAL_MARGIN);
-		navFollowSkeletonTurnTolerance = Math.clamp(navFollowSkeletonTurnTolerance,
-				MIN_NAV_FOLLOW_SKELETON_TURN_TOLERANCE, MAX_NAV_FOLLOW_SKELETON_TURN_TOLERANCE);
 		elytraMinimumDurability = Math.clamp(elytraMinimumDurability, MIN_ELYTRA_MINIMUM_DURABILITY,
 				MAX_ELYTRA_MINIMUM_DURABILITY);
 		elytraMinFireworksBeforeLanding = Math.clamp(elytraMinFireworksBeforeLanding, MIN_ELYTRA_MIN_FIREWORKS,

@@ -56,10 +56,11 @@ public final class NavContext {
 	 */
 	public int skeletonGoalMargin = TeoeMapConfig.DEFAULT_NAV_FOLLOW_SKELETON_GOAL_MARGIN;
 	/**
-	 * Skeleton (WP-90, {@code navFollowSkeletonTurnTolerance}): gradi di scarto della direzione voluta da quella del goal
-	 * oltre cui {@link SkeletonNavigator} rinnova il goal nei tick di analisi.
+	 * Skeleton (WP-90): gradi di scarto della direzione voluta da quella del goal oltre cui {@link SkeletonNavigator}
+	 * rinnova il goal nei tick di analisi. Per difetto il valore del simulatore; la mod passa sempre
+	 * {@link SkeletonNavigator#NO_RESTEER} (WP-106: re-steering spento, non più un'opzione della config).
 	 */
-	public int skeletonTurnTolerance = TeoeMapConfig.DEFAULT_NAV_FOLLOW_SKELETON_TURN_TOLERANCE;
+	public int skeletonTurnTolerance = SkeletonNavigator.DEFAULT_TURN_TOLERANCE;
 	/** Goals the follower gave up on; strategies should avoid handing them back immediately. */
 	public LongSet excludedGoals = LongSets.EMPTY_SET;
 

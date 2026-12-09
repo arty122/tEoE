@@ -934,10 +934,6 @@ public final class ConfigEntries {
 						c -> c.navFollowSkeletonGoalMargin, (c, v) -> c.navFollowSkeletonGoalMargin = v,
 						d.navFollowSkeletonGoalMargin, TeoeMapConfig.MIN_NAV_FOLLOW_SKELETON_GOAL_MARGIN,
 						TeoeMapConfig.MAX_NAV_FOLLOW_SKELETON_GOAL_MARGIN).shownWhen(skeleton),
-				intField("nav.follow_skeleton_turn_tolerance", "navFollowSkeletonTurnTolerance",
-						c -> c.navFollowSkeletonTurnTolerance, (c, v) -> c.navFollowSkeletonTurnTolerance = v,
-						d.navFollowSkeletonTurnTolerance, TeoeMapConfig.MIN_NAV_FOLLOW_SKELETON_TURN_TOLERANCE,
-						TeoeMapConfig.MAX_NAV_FOLLOW_SKELETON_TURN_TOLERANCE).shownWhen(skeleton),
 				intField("nav.follow_predict_distance", "navFollowPredictDistance", c -> c.navFollowPredictDistance,
 						(c, v) -> c.navFollowPredictDistance = v, d.navFollowPredictDistance,
 						TeoeMapConfig.MIN_NAV_FOLLOW_PREDICT_DISTANCE, TeoeMapConfig.MAX_NAV_FOLLOW_PREDICT_DISTANCE)
