@@ -32,9 +32,10 @@ import java.util.regex.Pattern;
  * l'intervallo (gli stessi limiti di {@code sanitize}) e le chiavi di traduzione. Qui stanno anche parsing e
  * validazione del testo dei campi numerici e dei colori, e la {@link Draft bozza} su cui lavora la schermata.
  * <p>
- * Categorie e voci sono quelle della schermata di Cloth Config tolta nel WP-76, nello stesso ordine e con le
- * stesse chiavi: Colori, Overlay, Mappa, Minimappa, Navigazione, Elytra. Gli stati con un colore e quelli delle trail
- * si prendono da {@link TeoeMapConfig#STATES}: nessuna voce nomina uno stato a mano.
+ * Le voci sono quelle della schermata di Cloth Config tolta nel WP-76, con le stesse chiavi; dal WP-105 le categorie
+ * sono Colori (con l'Overlay), Mappa (con la Minimappa), Navigazione (con l'Elytra) e Import, e nelle schede le voci
+ * libere vengono prima dei gruppi, tutti chiusi. Gli stati con un colore e quelli delle trail si prendono da
+ * {@link TeoeMapConfig#STATES}: nessuna voce nomina uno stato a mano.
  * <p>
  * Un campo nuovo della config = una voce qui, nella categoria giusta (GUIDE §3).
  */
@@ -161,7 +162,7 @@ public final class ConfigEntries {
 	}
 
 	/**
-	 * Un gruppo chiudibile di voci (i colori di una dimensione, gli stati delle trail, il trail follower).
+	 * Un gruppo chiudibile di voci (i colori di una dimensione, gli stati delle trail, il trail follower, l'elytra).
 	 *
 	 * @param expanded aperto all'apertura della schermata
 	 */
@@ -820,7 +821,7 @@ public final class ConfigEntries {
 		TeoeMapConfig d = new TeoeMapConfig(); // default
 		List<Category> out = new ArrayList<>();
 
-		// Colori: la nota, poi un gruppo per dimensione (aperto solo l'Overworld), una voce per stato.
+		// Colori: la nota, poi un gruppo per dimensione, una voce per stato, e l'Overlay (WP-105: tutti chiusi).
 		List<Node> colors = new ArrayList<>();
 		colors.add(new Note(key("colors.note")));
 		for (DimKey dim : TeoeMapConfig.KNOWN_DIMS) {
@@ -829,20 +830,39 @@ public final class ConfigEntries {
 			for (CellState s : TeoeMapConfig.STATES) {
 				entries.add(new ColorEntry("colors." + path + "." + s.name().toLowerCase(Locale.ROOT), dim, s));
 			}
-			colors.add(new Group("colors." + path, dimName(dim), null, dim.equals(DimKey.OVERWORLD), entries));
+			colors.add(new Group("colors." + path, dimName(dim), null, false, entries));
 		}
-		out.add(new Category("colors", key("colors"), colors));
-
-		out.add(new Category("overlay", key("overlay"), List.of(
+		// WP-105: le opzioni dell'overlay, prima nella loro scheda
+		colors.add(new Group("colors.overlay", key("overlay"), tip("overlay"), false, List.of(
 				percent("overlay.nether_alpha", "overlayNetherAlpha", c -> c.overlayNetherAlpha,
 						(c, v) -> c.overlayNetherAlpha = v, d.overlayNetherAlpha, 0),
 				percent("overlay.inset", "overlayInset", c -> c.overlayInset, (c, v) -> c.overlayInset = v,
 						d.overlayInset, Math.round(TeoeMapConfig.MIN_OVERLAY_INSET * 100)))));
+		out.add(new Category("colors", key("colors"), colors));
 
+		// Mappa (WP-105): prima le voci libere, poi i gruppi, tutti chiusi; la minimappa non ha più una scheda.
 		out.add(new Category("map", key("map"), List.of(
-				percent("map.background", "backgroundOpacity", c -> c.backgroundOpacity,
-						(c, v) -> c.backgroundOpacity = v, d.backgroundOpacity, 0),
-				toggle("map.grid", "showGrid", false, c -> c.showGrid, (c, v) -> c.showGrid = v, d.showGrid),
+				toggle("map.hide_coords", "hideCoords", true, c -> c.hideCoords, (c, v) -> c.hideCoords = v,
+						d.hideCoords),
+				toggle("map.screenshot_checkpoints", "screenshotCheckpoints", true, c -> c.screenshotCheckpoints,
+						(c, v) -> c.screenshotCheckpoints = v, d.screenshotCheckpoints),
+				toggle("map.screenshot_pins", "screenshotPins", true, c -> c.screenshotPins,
+						(c, v) -> c.screenshotPins = v, d.screenshotPins),
+				new Group("map.visuals", key("map.visuals"), null, false, List.of(
+						toggle("map.show_pins", "showPins", true, c -> c.showPins, (c, v) -> c.showPins = v,
+								d.showPins),
+						toggle("map.grid", "showGrid", false, c -> c.showGrid, (c, v) -> c.showGrid = v, d.showGrid),
+						percent("map.background", "backgroundOpacity", c -> c.backgroundOpacity,
+								(c, v) -> c.backgroundOpacity = v, d.backgroundOpacity, 0))),
+				new Group("map.minimap", key("minimap"), null, false, List.of(
+						toggle("minimap.enabled", "minimapEnabled", true, c -> c.minimapEnabled,
+								(c, v) -> c.minimapEnabled = v, d.minimapEnabled),
+						enumField("minimap.position", "minimapPosition", c -> c.minimapPosition,
+								(c, v) -> c.minimapPosition = v, d.minimapPosition,
+								ConfigEntries.<MinimapPosition>enumNames("minimap.position")),
+						new IntEntry("minimap.size", "minimapSize", Kind.INT_SLIDER, key("minimap.size"),
+								tip("minimap.size"), c -> c.minimapSize, (c, v) -> c.minimapSize = v, d.minimapSize,
+								TeoeMapConfig.MIN_MINIMAP_SIZE, TeoeMapConfig.MAX_MINIMAP_SIZE, " px"))),
 				// WP-94: gruppo chiudibile delle highway, chiuso di default.
 				new Group("map.highways", key("map.highways"), tip("map.highways"), false, List.of(
 						toggle("map.show_highways", "showHighways", true, c -> c.showHighways,
@@ -863,28 +883,9 @@ public final class ConfigEntries {
 						new ColorEntry("map.drawing_fill_color", "drawingFillColor", key("map.drawing_fill_color"),
 								tip("map.drawing_fill_color"), TeoeMapConfig::drawingFillArgb,
 								(c, argb) -> c.drawingFillColor = TeoeMapConfig.formatColor(argb),
-								d.drawingFillArgb()))),
-				toggle("map.hide_coords", "hideCoords", true, c -> c.hideCoords, (c, v) -> c.hideCoords = v,
-						d.hideCoords),
-				toggle("map.show_pins", "showPins", true, c -> c.showPins, (c, v) -> c.showPins = v, d.showPins),
-				toggle("map.screenshot_checkpoints", "screenshotCheckpoints", true, c -> c.screenshotCheckpoints,
-						(c, v) -> c.screenshotCheckpoints = v, d.screenshotCheckpoints),
-				toggle("map.screenshot_pins", "screenshotPins", true, c -> c.screenshotPins,
-						(c, v) -> c.screenshotPins = v, d.screenshotPins),
-				// WP-98: in fondo alla scheda, l'import dei chunk di XaeroPlus (solo in un mondo)
-				new Action(IMPORT_XAEROPLUS, key(IMPORT_XAEROPLUS), tip(IMPORT_XAEROPLUS),
-						key(IMPORT_XAEROPLUS + ".unavailable")))));
+								d.drawingFillArgb()))))));
 
-		out.add(new Category("minimap", key("minimap"), List.of(
-				toggle("minimap.enabled", "minimapEnabled", true, c -> c.minimapEnabled,
-						(c, v) -> c.minimapEnabled = v, d.minimapEnabled),
-				enumField("minimap.position", "minimapPosition", c -> c.minimapPosition,
-						(c, v) -> c.minimapPosition = v, d.minimapPosition,
-						ConfigEntries.<MinimapPosition>enumNames("minimap.position")),
-				new IntEntry("minimap.size", "minimapSize", Kind.INT_SLIDER, key("minimap.size"), tip("minimap.size"),
-						c -> c.minimapSize, (c, v) -> c.minimapSize = v, d.minimapSize,
-						TeoeMapConfig.MIN_MINIMAP_SIZE, TeoeMapConfig.MAX_MINIMAP_SIZE, " px"))));
-
+		// Navigazione (WP-105): prima le voci libere, poi i gruppi, tutti chiusi.
 		List<Node> nav = new ArrayList<>();
 		nav.add(intField("nav.baritone_reach", "navBaritoneReachRadius", c -> c.navBaritoneReachRadius,
 				(c, v) -> c.navBaritoneReachRadius = v, d.navBaritoneReachRadius, TeoeMapConfig.MIN_NAV_REACH_RADIUS,
@@ -905,17 +906,19 @@ public final class ConfigEntries {
 					stateName(s), null, c -> c.navTrailStates.contains(s), (c, v) -> setTrailState(c, s, v),
 					d.navTrailStates.contains(s)));
 		}
-		nav.add(new Group("nav.trail_states", key("nav.trail_states"), tip("nav.trail_states"), true, trailStates));
-		nav.add(intField("nav.trail_edge_exclusion", "navTrailEdgeExclusion", c -> c.navTrailEdgeExclusion,
-				(c, v) -> c.navTrailEdgeExclusion = v, d.navTrailEdgeExclusion,
-				TeoeMapConfig.MIN_NAV_TRAIL_EDGE_EXCLUSION, TeoeMapConfig.MAX_NAV_TRAIL_EDGE_EXCLUSION));
-		nav.add(toggle("nav.trail_fill", "navTrailFill", true, c -> c.navTrailFill, (c, v) -> c.navTrailFill = v,
-				d.navTrailFill));
-		nav.add(intField("nav.trail_fill_radius", "navTrailFillRadius", c -> c.navTrailFillRadius,
-				(c, v) -> c.navTrailFillRadius = v, d.navTrailFillRadius, TeoeMapConfig.MIN_NAV_TRAIL_FILL_RADIUS,
-				TeoeMapConfig.MAX_NAV_TRAIL_FILL_RADIUS));
-		nav.add(toggle("nav.trail_skip_loaded", "navTrailSkipLoaded", true, c -> c.navTrailSkipLoaded,
-				(c, v) -> c.navTrailSkipLoaded = v, d.navTrailSkipLoaded));
+		nav.add(new Group("nav.trail_states", key("nav.trail_states"), tip("nav.trail_states"), false, trailStates));
+		// WP-105: le opzioni di "Carica in OW le trail del Nether"
+		nav.add(new Group("nav.mirrorer", key("nav.mirrorer"), tip("nav.mirrorer"), false, List.of(
+				intField("nav.trail_edge_exclusion", "navTrailEdgeExclusion", c -> c.navTrailEdgeExclusion,
+						(c, v) -> c.navTrailEdgeExclusion = v, d.navTrailEdgeExclusion,
+						TeoeMapConfig.MIN_NAV_TRAIL_EDGE_EXCLUSION, TeoeMapConfig.MAX_NAV_TRAIL_EDGE_EXCLUSION),
+				toggle("nav.trail_fill", "navTrailFill", true, c -> c.navTrailFill, (c, v) -> c.navTrailFill = v,
+						d.navTrailFill),
+				intField("nav.trail_fill_radius", "navTrailFillRadius", c -> c.navTrailFillRadius,
+						(c, v) -> c.navTrailFillRadius = v, d.navTrailFillRadius,
+						TeoeMapConfig.MIN_NAV_TRAIL_FILL_RADIUS, TeoeMapConfig.MAX_NAV_TRAIL_FILL_RADIUS),
+				toggle("nav.trail_skip_loaded", "navTrailSkipLoaded", true, c -> c.navTrailSkipLoaded,
+						(c, v) -> c.navTrailSkipLoaded = v, d.navTrailSkipLoaded))));
 		// Trail follower (WP-47): tutte le sue opzioni in un gruppo chiuso. WP-90: le comuni sempre, le altre solo con il
 		// navigatore che le usa (sulla bozza: cambiando il navigatore le righe cambiano subito).
 		Predicate<TeoeMapConfig> predictive = navigator(FollowNavigatorType.PREDICTIVE);
@@ -956,9 +959,11 @@ public final class ConfigEntries {
 				intField("nav.follow_log_size", "navFollowLogSize", c -> c.navFollowLogSize,
 						(c, v) -> c.navFollowLogSize = v, d.navFollowLogSize, TeoeMapConfig.MIN_NAV_FOLLOW_LOG_SIZE,
 						TeoeMapConfig.MAX_NAV_FOLLOW_LOG_SIZE))));
-		out.add(new Category("nav", key("nav"), nav));
-
-		out.add(new Category("elytra", key("elytra"), List.of(
+		// Elytra (WP-105: prima una scheda a sé). Con Baritone (scelto e installato) la modalità e la velocità non
+		// contano; la velocità vale solo in Vanilla e Packet, i fuochi solo in Legit (o con Baritone).
+		Predicate<TeoeMapConfig> modPilot = c -> modPilot(c, BaritoneSupport.isAvailable());
+		Predicate<TeoeMapConfig> setSpeed = c -> setSpeedFlight(c, BaritoneSupport.isAvailable());
+		nav.add(new Group("nav.elytra", key("elytra"), null, false, List.of(
 				// WP-83: in cima; senza Baritone il controllo è spento
 				enumField("elytra.engine", "navElytraEngine", c -> c.navElytraEngine,
 						(c, v) -> c.navElytraEngine = v, d.navElytraEngine,
@@ -971,10 +976,10 @@ public final class ConfigEntries {
 						d.elytraNetherSeed),
 				enumField("elytra.flight_mode", "elytraFlightMode", c -> c.elytraFlightMode,
 						(c, v) -> c.elytraFlightMode = v, d.elytraFlightMode,
-						ConfigEntries.<FlightMode>enumNames("elytra.flight_mode")),
+						ConfigEntries.<FlightMode>enumNames("elytra.flight_mode")).shownWhen(modPilot),
 				intField("elytra.flight_speed", "elytraFlightSpeed", c -> c.elytraFlightSpeed,
 						(c, v) -> c.elytraFlightSpeed = v, d.elytraFlightSpeed, FlightSettings.MIN_FLIGHT_SPEED,
-						FlightSettings.MAX_FLIGHT_SPEED),
+						FlightSettings.MAX_FLIGHT_SPEED).shownWhen(setSpeed),
 				intField("elytra.unloaded_chunk_margin", "elytraUnloadedChunkMargin", c -> c.elytraUnloadedChunkMargin,
 						(c, v) -> c.elytraUnloadedChunkMargin = v, d.elytraUnloadedChunkMargin, 0,
 						FlightSettings.MAX_UNLOADED_CHUNK_MARGIN),
@@ -990,9 +995,10 @@ public final class ConfigEntries {
 				intField("elytra.min_fireworks", "elytraMinFireworksBeforeLanding",
 						c -> c.elytraMinFireworksBeforeLanding, (c, v) -> c.elytraMinFireworksBeforeLanding = v,
 						d.elytraMinFireworksBeforeLanding, TeoeMapConfig.MIN_ELYTRA_MIN_FIREWORKS,
-						TeoeMapConfig.MAX_ELYTRA_MIN_FIREWORKS),
+						TeoeMapConfig.MAX_ELYTRA_MIN_FIREWORKS).shownWhen(setSpeed.negate()),
 				toggle("elytra.conserve_fireworks", "elytraConserveFireworks", true, c -> c.elytraConserveFireworks,
-						(c, v) -> c.elytraConserveFireworks = v, d.elytraConserveFireworks),
+						(c, v) -> c.elytraConserveFireworks = v, d.elytraConserveFireworks)
+						.shownWhen(setSpeed.negate()),
 				toggle("elytra.auto_takeoff", "elytraAutoTakeoff", true, c -> c.elytraAutoTakeoff,
 						(c, v) -> c.elytraAutoTakeoff = v, d.elytraAutoTakeoff),
 				toggle("elytra.render_path", "elytraRenderPath", true, c -> c.elytraRenderPath,
@@ -1001,7 +1007,23 @@ public final class ConfigEntries {
 						(c, v) -> c.elytraRenderSimulation = v, d.elytraRenderSimulation),
 				toggle("elytra.render_raytraces", "elytraRenderRaytraces", true, c -> c.elytraRenderRaytraces,
 						(c, v) -> c.elytraRenderRaytraces = v, d.elytraRenderRaytraces))));
+		out.add(new Category("nav", key("nav"), nav));
+
+		// WP-98: l'import dei chunk di XaeroPlus (solo in un mondo); WP-105: in una scheda a sé.
+		out.add(new Category("import", key("import"), List.of(
+				new Action(IMPORT_XAEROPLUS, key(IMPORT_XAEROPLUS), tip(IMPORT_XAEROPLUS),
+						key(IMPORT_XAEROPLUS + ".unavailable")))));
 		return List.copyOf(out);
+	}
+
+	/** WP-105: vola il pilota della mod, non Baritone (che vola solo se è scelto e installato). */
+	static boolean modPilot(TeoeMapConfig c, boolean baritoneAvailable) {
+		return c.navElytraEngine.effective(baritoneAvailable) == ElytraEngine.TEOE;
+	}
+
+	/** WP-105: vola il pilota della mod a velocità impostata (Vanilla, Packet): conta la velocità, non i fuochi. */
+	static boolean setSpeedFlight(TeoeMapConfig c, boolean baritoneAvailable) {
+		return modPilot(c, baritoneAvailable) && c.elytraFlightMode != FlightMode.LEGIT;
 	}
 
 	/** La condizione "il navigatore del trail follower è uno di {@code types}" (WP-90). */

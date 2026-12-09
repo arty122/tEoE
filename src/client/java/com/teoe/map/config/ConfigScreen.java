@@ -72,7 +72,7 @@ import java.util.Map;
  */
 public final class ConfigScreen extends Screen {
 	/** Larghezza massima della lista. */
-	static final int LIST_MAX_WIDTH = 320;
+	static final int LIST_MAX_WIDTH = 440;
 	private static final int SIDE = 8;
 	private static final int PAD = 6;
 	private static final int ROW = 22;
