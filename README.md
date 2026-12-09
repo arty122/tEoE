@@ -1,28 +1,30 @@
 # tEoE Map — the Eye of Everything
 
-A client-side Fabric mod for **base hunting**. Every chunk the server sends you is classified as **new** (generated
-just now: nobody was there before) or **old** (it already existed), and saved. A full-screen map and a minimap show
-one cell per chunk, so the paths other players left behind (**trails** of old chunks) stand out and can be followed
-to their bases. The mod also has navigation queues, a built-in Nether elytra pilot and a trail follower to fly those
-trails for you.
+A client-side Fabric mod that helps you **find bases** on anarchy servers.
 
-- Minecraft **1.21.11**, **26.1.2** and **26.2** (one jar per version: `teoe_map-<version>+<minecraft>.jar`).
-- **Client-only**: it works on any server, nothing to install server-side.
+It is meant to be minimal and efficient: it gathers and processes only the information that matters for base hunting,
+while still offering useful tools: a built-in trail follower, an overlay view that shows the Overworld on top of the
+Nether at the ×8 scale, a general navigation and automation system, and a few graphical extras such as drawings, pins
+and checkpoints.
+
+Supported versions:
+
+- Minecraft **1.21.11**, **26.1.2** and **26.2**. The source code in this repository covers all of them from a single
+  tree, with [Stonecutter](https://stonecutter.kikugie.dev).
 
 ## Contents
 
 - [Installation](#installation)
 - [Getting started](#getting-started)
-- [Reading the map](#reading-the-map)
+- [How to read the map](#how-to-read-the-map)
 - [Features](#features)
 - [Configuration](#configuration)
-- [Troubleshooting](#troubleshooting)
 - [For developers](#for-developers)
 - [License](#license)
 
 ## Installation
 
-Put the jar for your Minecraft version in the `mods` folder, together with:
+Download the jar for your Minecraft version from the latest release and put it in the `mods` folder, together with:
 
 | Minecraft | Fabric Loader | Fabric API | Java |
 |---|---|---|---|
@@ -32,10 +34,8 @@ Put the jar for your Minecraft version in the `mods` folder, together with:
 
 Optional:
 
-- **[Mod Menu](https://modrinth.com/mod/modmenu)**: opens the settings from the mod list, also from the title screen.
-  Without it the settings open from the gear button of the map.
-- **Baritone** (for example the one inside Meteor Client): not needed, the Nether elytra pilot is part of the mod. If
-  Baritone is installed you can let it fly instead (*Elytra engine*, see [Configuration](#elytra-engine)).
+- **Baritone**: not needed, since the Nether elytra pilot is part of the mod, but if Baritone is installed you can let
+  it fly instead (*Elytra engine*, see [Configuration](#elytra-engine)).
 
 The mod keeps its data in the game folder:
 
@@ -44,13 +44,14 @@ The mod keeps its data in the game folder:
 | `teoe_map/<world>/` | the map of each server or world, checkpoints, pins, drawings, navigation queues |
 | `config/teoe_map.json` | settings |
 | `config/teoe_map_highways.json` | highway lines (see [Highways file](#highways-file)) |
-| `screenshots/teoe_map/` | area screenshots |
+| `screenshots/teoe_map/` | screenshots |
 
 ## Getting started
 
 ### Keys
 
-Default keys, changeable in *Options → Controls → Key Binds* under **tEoE Map**:
+Once the mod is installed you can use it right away with these default keys, which you can change in *Options →
+Controls → Key Binds* under **tEoE Map**:
 
 | Key | Action |
 |---|---|
@@ -58,31 +59,7 @@ Default keys, changeable in *Options → Controls → Key Binds* under **tEoE Ma
 | `V` | Next map view (Overworld, Nether, End, Overlay OW+Nether) |
 | `C` | Navigation: pause/resume |
 
-`C` is also the vanilla *Save Hotbar Activator* key (it only does something in creative mode): the Controls screen
-shows the conflict in red, but both keys work.
-
-The map is drawn over the game, not in a separate screen: with the map open you can still walk (WASD, jump), while
-Shift and Ctrl are used by the map, so you don't sneak or sprint. `ESC` closes the map.
-
-### Mouse on the map
-
-| Input | What it does |
-|---|---|
-| Drag | Move the map (it keeps sliding a little when you let go) |
-| Wheel | Zoom in and out on the cursor |
-| Right click | Menu of the point: *Copy coordinates*, *Create checkpoint*, *Add a pin*, navigation actions; on a checkpoint or a goal, its own actions |
-| Middle click | *Go here*; on a queued goal: *Skip this goal*; on a pin: remove it |
-| Shift + middle click | A spiral from here (turns and gap from the settings); on a queued goal: *Cancel this action* |
-| Ctrl + middle click | Add a pin on the block under the cursor |
-| Shift + drag | Select an area (it can be larger than the screen: the map scrolls when the cursor nears an edge) |
-| Ctrl + click | Add a corner of a polygon selection; click the first corner (or double click) to close it, Ctrl + right click removes the last one, `ESC` cancels |
-
-When an area or polygon selection is done, its menu offers *Screenshot*, *Load the area* and *Load the Nether trails in
-the OW*.
-
-### Map buttons
-
-Next to the legend (in the corner chosen for the minimap) there is a row of buttons:
+With the map open you can use these buttons:
 
 - **Lock**: keeps the camera on the player while you move.
 - **View**: the letter of the current view (`O` Overworld, `N` Nether, `E` End, `+` overlay, `C` custom dimension);
@@ -91,65 +68,52 @@ Next to the legend (in the corner chosen for the minimap) there is a row of butt
 - **Options** (gear): opens the settings; closing them brings the map back.
 - **Draw** (pencil): drawing mode, see [Features](#drawings).
 
-The bar at the bottom shows the coordinates of the block under the cursor (in the overlay, both Overworld and Nether
-ones); above it, the state of the navigation queue.
+### Mouse on the map
 
-## Reading the map
-
-Each cell is one chunk, colored by its state:
-
-| State | Meaning |
+| Input | What it does |
 |---|---|
-| **New** | Generated when it was sent to you: no player had loaded it before. |
-| **Old** | It already existed: some player loaded it before you. |
-| **Old (pre-1.12)** | Old terrain generated by an old version of Minecraft (before the 1.16 Nether update and the 1.17/1.18 cave update). On old servers these are the oldest parts of the world. |
-| **Old (recently loaded)** | Nether only: an old chunk where liquids were still flowing when you arrived, so someone loaded it a short time ago. |
-| **Presumed old / old (pre-1.12) / new** | Only while a *Load the Nether trails in the OW* action is queued: never-seen chunks filled in from their neighbours (see [Fill the trail gaps](#fill-the-trail-gaps)). Never saved. |
+| Right click | Opens the actions menu |
+| Middle click | Shortcut for *Go here*; on a queued goal, removes it (*Skip this goal*) |
+| Shift + middle click | Shortcut for *Spiral from here*; on a queued goal, removes its whole action (*Cancel this action*) |
+| Ctrl + middle click | Shortcut for adding a pin |
+| Shift + drag | Selects an area |
+| Ctrl + click | Adds a corner of a custom selection; Ctrl + right click removes the last corner |
 
-The state is decided from the chunk data the server sends (the block and biome palettes and the generated terrain).
-Some things to keep in mind:
+## How to read the map
 
-- **The first classification of a chunk wins.** Coming back later does not change it: once you have loaded an area it
-  would look old to you, but the map keeps what it saw the first time. The only later change is *Old* → *Old (recently
-  loaded)* in the Nether.
-- A **trail** is a line of old chunks through new ones: someone travelled there. Old areas that are wide and dense
-  usually mean a base, a farm or a highway nearby.
-- The mod only sees the chunks the server sends you, so the map grows where you go. The classification is a heuristic:
-  a few isolated cells can be wrong.
-- Zoomed out, a cell covers many chunks and takes the color of the first state present in this order: New, Old
-  (pre-1.12), Old (recently loaded), Old.
+Each cell you see is one chunk, colored by its state. The colors below are the defaults; the ones of the first four
+states can be changed in the *Colors* tab of the settings.
 
-**Views.** Overworld, Nether, End and custom dimensions each have their own view; custom dimensions use the
-Overworld colors. The **Overlay OW+Nether** view draws the Nether scaled ×8 under the Overworld, with the Overworld
-chunks as smaller squares on top: Nether trails and Overworld areas line up with their portal coordinates.
+| State | Default color | Meaning |
+|---|---|---|
+| **New** | red | Generated when it was sent to you: no player had loaded it before. |
+| **Old** | green | It already existed: some player loaded it before you. |
+| **Old (pre-1.12)** | yellow | Old terrain generated by an old version of Minecraft (before the 1.16 Nether update and the 1.17/1.18 cave update). On old servers these are the oldest parts of the world. |
+| **Old (recently loaded)** | blue | Nether only: an old chunk where liquids were still flowing when you arrived, so someone loaded it not long ago. |
+| **Presumed old / old (pre-1.12) / new** | teal / orange / magenta | Only while a *Load the Nether trails in the OW* action is queued: never-seen chunks filled in from their neighbours (see [Fill the trail gaps](#fill-the-trail-gaps)). Never saved. |
 
-**Messages.** Errors go to the chat in red; confirmations and progress (coordinates copied, pin added, action queued,
-screenshot progress) go to the action bar above the hotbar, visible with the map open.
+**Views.** The Overworld, the Nether and the End each have their own view. The **Overlay OW+Nether** view draws the
+Nether scaled ×8 under the Overworld, with the Overworld chunks as smaller squares on top.
 
 ## Features
 
-- **Map and minimap** of every chunk you have seen, smooth even with millions of chunks, with Overworld, Nether, End,
-  custom dimension and overlay views.
+- **Map and minimap** of every chunk you have seen, with Overworld, Nether, End and overlay views.
 - **Checkpoints**: named, colored markers (*Create checkpoint* from the right-click menu), editable and deletable from
   their menu.
 - **Pins**: quick flags with no name, `Ctrl + middle click` to add and `middle click` to remove. Other mods can add pins
-  with their own icons.
-- **Area and polygon selection** with **screenshots**: a PNG of the selected area made from the map data (1 pixel per
-  chunk, reduced for huge areas), with checkpoints and pins on top if enabled.
-- **Navigation queues**, one per dimension, saved per world: *Go here*, *Finish here* (when reached, pauses the
-  navigation and **disconnects from the server**), *Spiral from here*, *Load the area* (flies the selected area in rows),
-  *Load the Nether trails in the OW* (finds the trails of old chunks in a Nether selection and plans an Overworld route
-  that follows them ×8). Queued goals are drawn on the map with their order; the status line shows the distance and the
-  estimated time left. The navigation is paused or running for the whole world: queue actions, then press `C`.
-  - In the **Nether** goals are flown by the **elytra pilot**: path finding through the Nether, automatic takeoff,
-    fireworks, elytra swap and emergency landing. It needs an elytra (and, in the default *Legit* mode, fireworks in
-    the hotbar or off hand) and works below the Nether roof. Your camera stays free while it flies.
-  - In the **Overworld** and the **End** the mod turns your view towards the goal ("look there") and you fly.
-- **Trail follower** (*Follow the trail* in the right-click menu, in the view of the dimension you are in): follows a
-  trail of old chunks by itself, with the elytra pilot in the Nether and "look there" in the Overworld and the End. It
-  goes at the end of the queue of your dimension; queuing another action, *Skip* or *Cancel* stops it. When the trail
-  ends it disconnects, like *Finish here* (except with the Skeleton navigator, see
-  [Trail follower](#trail-follower)).
+  with their own icons (see [API.md](API.md)).
+- **Navigation queues**, one per dimension, saved per world: you place goals on the map and, once you start the
+  navigator (`C`), it reaches them in order. The goal types are:
+  - *Go here*: the basic goal, the navigator just takes you there. *Spiral from here*, *Load the area* and *Load the
+    Nether trails in the OW* place several *Go here* goals in specific patterns.
+  - *Finish here*: when it is reached, the navigation pauses and you are disconnected from the server.
+  - *Follow the trail*: from the old chunks you loaded recently, it works out where to go and follows a trail by itself
+    (see [Trail follower](#trail-follower)).
+
+  The navigator behaves differently depending on where you are:
+  - In the **Nether** goals are flown by the **elytra pilot**, with path finding ported from Baritone, automatic
+    takeoff, fireworks, elytra swap and emergency landing.
+  - In the **Overworld** and the **End** the mod turns your view towards the goal and you do the flying.
 - **Highways**: thin lines on the map and minimap for the axes and the diagonals of every
   dimension, plus your own lines from `config/teoe_map_highways.json` (see [Highways file](#highways-file)).
 - <a name="drawings"></a>**Drawing mode** (*Draw* button): segments, infinite lines, rectangles and circles on the chunk
@@ -163,24 +127,16 @@ screenshot progress) go to the action bar above the hotbar, visible with the map
 
 ## Configuration
 
-The settings open from the gear button of the map or from *Mod Menu → tEoE Map*. Every option has a short tooltip on
-its name; the button next to each row resets it to the default. Changes apply with *Done*; *Cancel* and `ESC` discard
-them. Colors are written as `#AARRGGBB` (`AA` is the opacity) or `#RRGGBB`.
-
-This section explains the options that need more than a tooltip.
+The settings open from the gear button of the map. Every option has a short tooltip on its name; this section explains
+the ones that need more than that.
 
 ### Elytra engine
 
 Who flies the Nether actions:
 
-- **tEoE Map** (default): the mod's own pilot, with all the options of the *Elytra* group in the *Navigation* tab.
-- **Baritone**: Baritone's elytra process. Available only if Baritone is in the `mods` folder (for example inside
-  Meteor Client); if it is removed later, the mod's pilot flies. The mod passes Baritone the terrain prediction, the
-  Nether seed, automatic takeoff, elytra swap and minimum durability, minimum fireworks, emergency landing and *Save
-  fireworks*; the rest are Baritone's own settings (`#set …`). Baritone always flies like *Legit*: *Flight mode* and
-  *Flight speed* are hidden while it is chosen, and *Distance from unloaded chunks*, *Re-equip elytra on setbacks*, the
-  lines drawn in the world and `/teoemap elytra dump` don't apply to it. Queues, arrival radius, pause and resume,
-  *Finish here* and the estimated time work the same.
+- **tEoE Map** (default): the mod's own pilot, with all the options of the *Elytra* group in the *Navigation* tab. It
+  has three flight modes, see [Flight mode](#flight-mode).
+- **Baritone**: Baritone's elytra process. Available only if Baritone is in the `mods` folder.
 
 A new engine is used from the next start of the navigation: to switch while flying, pause and resume.
 
@@ -200,9 +156,9 @@ them), so a speed higher than the server can send chunks doesn't help.
 
 ### Trail follower
 
-The *Trail follower* group of the *Navigation* tab. *Trail* chooses which chunks make the trail (by default both kinds of
-old chunks; with only one kind, the other is avoided like new chunks). The *Navigator* decides where the next goal goes;
-only the options of the chosen navigator are shown:
+To start, the follower needs some trail chunks you have already seen (*Direction window*): fly a little along the trail
+first. It has three navigators (the *Navigator* option): use **Skeleton**, the other two are rarely useful (the default
+is still Predictive).
 
 - **Frontier**: flies to the best chunk at the edge of what you have seen along the trail (recent, in the trail
   direction, away from new chunks). Goals are close, about one render distance ahead.
@@ -211,11 +167,8 @@ only the options of the chosen navigator are shown:
   trail doesn't show up there, it comes back to the last known trail chunk.
 - **Skeleton**: looks at the shape of the trail around you and chooses the branch that best continues your flight, with
   the goal always beyond your render distance (*Goal distance*). It renews the goal when the wanted direction changes
-  more than the *Direction tolerance* (5–180°; 180 never renews it). **It doesn't detect the end of a trail**: with no trail around it keeps going
-  straight and never disconnects, so stop it yourself.
-
-To start, the follower needs some trail chunks already seen (*Direction window*): fly a little along the trail first.
-It remembers the latest chunks of each dimension on disk (*Chunk log size*), so it can continue after a restart.
+  more than the *Direction tolerance* (5–180°; 180 never renews it). **It doesn't detect the end of a trail**: with no
+  trail around it keeps going straight and never disconnects, so stop it yourself.
 
 ### Nether trails in the Overworld
 
@@ -223,18 +176,16 @@ It remembers the latest chunks of each dimension on disk (*Chunk log size*), so 
 trails in the selection and plans an Overworld route across them every *Row gap* chunks. Related options in the
 *Navigation* tab (the *Nether trail states* group and, for the others, the *Mirrorer* group):
 
-- **Nether trail states**: which Nether chunks count as trail (none chosen: Old and Old (pre-1.12)).
+- **Nether trail states**: which Nether chunks count as trail (none chosen: Old and Old (pre-1.12)). You can use it to
+  follow only old or only pre-1.12 chunks; the default values are recommended.
 - **Trail edge exclusion**: trail chunks this close to a new chunk are skipped, so the route stays on the middle of
   the trail.
-- <a name="fill-the-trail-gaps"></a>**Fill the trail gaps** (on by default): before planning, never-seen chunks inside
-  the explored area get the state of the nearest known chunk along the direction of the trails around that gap (so
-  crossings, curves and trails going different ways are all followed) and become *presumed* old or new. A presumed old
-  chunk is kept only if known old chunks lie on both sides of it along some direction, so the fill doesn't grow old
-  chunks from the side of a trail into an area closed by new chunks. A presumed old chunk whose nearest known chunk is
-  Old (pre-1.12) is a *presumed old (pre-1.12)* chunk, shown in orange. The route treats presumed old chunks as real
-  trail when their state is among the *Nether trail states* (with the default states, all of them), the map shows them
-  while the action is queued, and they are never saved. *Trail gap fill radius* sets how wide a gap can be filled
-  (larger is slower). Up to 4096 × 4096 Nether chunks.
+- <a name="fill-the-trail-gaps"></a>**Fill the trail gaps** (on by default): before placing the goals, the mod guesses
+  the state of the chunks that were never loaded. It finds the general direction of the trails in the selected area and
+  marks each missing chunk as presumed new, presumed old or presumed old (pre-1.12). The guess is not 100% accurate, so
+  presumed chunks are never saved to disk: they are shown only while the action is queued, and the chunks you actually
+  load are classified as usual. Thanks to this you don't have to load the whole trail in the Nether for the *Mirrorer*
+  to work well.
 - **Skip areas already loaded in OW** (off by default): the route leaves out the stretches where the map already has
   Overworld chunks, and plans the rest. Useful to continue an interrupted scan. It is checked when the action is
   queued, not during the flight.
@@ -255,34 +206,17 @@ is.
 
 ### Import from XaeroPlus
 
-*Import from XaeroPlus…*, in the *Import* tab (only in a world), adds to the map of the current world the
-chunks that XaeroPlus classified. It reads the databases XaeroPlus writes when *Save/Load … to Disk* is on in its
-modules, in the Xaero world folder: `xaero/world-map/<world>/` (for example `Multiplayer_2b2t.org`). *Browse…* opens the
-system folder dialog (on Linux it needs `zenity` or `kdialog`).
+*Import from XaeroPlus…*, in the *Import* tab, adds to the map of the current world the chunks classified by XaeroPlus.
+It reads the databases that XaeroPlus writes when *Save/Load … to Disk* is on. Select the Xaero folder of the world you
+are in, `xaero/world-map/<world>/` (for example `Multiplayer_2b2t.org` on 2b2t). *Browse…* opens the system folder
+dialog (on Linux it needs `zenity` or `kdialog`).
 
-| XaeroPlus database | Becomes |
-|---|---|
-| `XaeroPlusPaletteNewChunks.db` | New |
-| `XaeroPlusPaletteNewChunksInverse.db` | Old |
-| `XaeroPlusOldChunks.db` | Old (pre-1.12) |
-| `XaeroPlusOldBiomes.db` (Overworld only, useful only on 2b2t) | Old (pre-1.12) |
-
-Chunks already on the tEoE map don't change: the import only fills empty cells. The import can be stopped; what was
-imported stays. For a complete import, close XaeroPlus's world first (or turn its modules off): chunks it adds during
-the import may be missed.
+Chunks already on the tEoE map don't change: the import only fills empty cells. The import can be stopped at any time.
 
 **Backup.** Before writing, the mod copies the map of the dimensions it will touch to
-`teoe_map/<world>/backup/pre-import-<date>-<time>/<dimension>/`. To go back, with the game closed, replace the
-dimension folder in `teoe_map/<world>/` with the one from the backup. The backup doesn't include `trail-log.bin` (the
-trail follower's memory): copy it from the current folder if you want to keep it. Backups are never deleted
-automatically.
-
-## Troubleshooting
-
-- **The elytra pilot does something wrong**: run `/teoemap elytra dump` right after it happens. It writes a snapshot of
-  the pilot to `teoe_map/diagnostics/` in the game folder; attach it to the report, with `logs/latest.log`.
-- **A settings file is broken**: an unreadable `config/teoe_map.json` is renamed to `teoe_map.json.corrupt` and the
-  defaults are used.
+`teoe_map/<world>/backup/pre-import-<date>-<time>/<dimension>/`. To restore it, close the game and replace the
+dimension folders in `teoe_map/<world>/` with the ones from the backup. The backup doesn't include `trail-log.bin` (the
+trail follower's memory).
 
 ## For developers
 
