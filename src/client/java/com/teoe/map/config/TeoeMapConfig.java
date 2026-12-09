@@ -84,7 +84,7 @@ public final class TeoeMapConfig {
 	public static final int MAX_MINIMAP_SIZE = 256;
 	public static final MinimapPosition DEFAULT_MINIMAP_POSITION = MinimapPosition.TOP_RIGHT;
 	/** Navigazione (SPEC §15): raggi entro cui un goal è raggiunto, in blocchi. */
-	public static final int DEFAULT_NAV_BARITONE_REACH_RADIUS = 80;
+	public static final int DEFAULT_NAV_BARITONE_REACH_RADIUS = 250;
 	public static final int DEFAULT_NAV_LOOK_REACH_RADIUS = 64;
 	public static final int MIN_NAV_REACH_RADIUS = 16;
 	public static final int MAX_NAV_REACH_RADIUS = 1024;

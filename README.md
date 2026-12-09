@@ -173,14 +173,14 @@ This section explains the options that need more than a tooltip.
 
 Who flies the Nether actions:
 
-- **tEoE Map** (default): the mod's own pilot, with all the options of the *Elytra* tab.
+- **tEoE Map** (default): the mod's own pilot, with all the options of the *Elytra* group in the *Navigation* tab.
 - **Baritone**: Baritone's elytra process. Available only if Baritone is in the `mods` folder (for example inside
   Meteor Client); if it is removed later, the mod's pilot flies. The mod passes Baritone the terrain prediction, the
   Nether seed, automatic takeoff, elytra swap and minimum durability, minimum fireworks, emergency landing and *Save
-  fireworks*; the rest are Baritone's own settings (`#set …`). Baritone always flies like *Legit*: *Flight mode*,
-  *Flight speed*, *Distance from unloaded chunks*, *Re-equip elytra on setbacks*, the lines drawn in the world and
-  `/teoemap elytra dump` don't apply to it. Queues, arrival radius, pause and resume, *Finish here* and the estimated
-  time work the same.
+  fireworks*; the rest are Baritone's own settings (`#set …`). Baritone always flies like *Legit*: *Flight mode* and
+  *Flight speed* are hidden while it is chosen, and *Distance from unloaded chunks*, *Re-equip elytra on setbacks*, the
+  lines drawn in the world and `/teoemap elytra dump` don't apply to it. Queues, arrival radius, pause and resume,
+  *Finish here* and the estimated time work the same.
 
 A new engine is used from the next start of the navigation: to switch while flying, pause and resume.
 
@@ -190,6 +190,9 @@ A new engine is used from the next start of the navigation: to switch while flyi
 - **Vanilla**: sets the speed directly towards the path, at *Flight speed*, without fireworks. The elytra stays open and
   wears out.
 - **Packet**: like Vanilla, but opens and closes the elytra every tick, so it doesn't wear out.
+
+With the mod's pilot, *Flight speed* is shown only in Vanilla and Packet, *Minimum fireworks before landing* and *Save
+fireworks* only in Legit.
 
 Anticheats notice Vanilla and Packet at once: use them only on servers without movement checks. In these two modes the
 pilot waits in the air until the chunks ahead are loaded (*Distance from unloaded chunks* keeps it further away from
@@ -218,7 +221,7 @@ It remembers the latest chunks of each dimension on disk (*Chunk log size*), so 
 
 *Load the Nether trails in the OW* (on a selection in the Nether view or the overlay) estimates the direction of the
 trails in the selection and plans an Overworld route across them every *Row gap* chunks. Related options in the
-*Navigation* tab:
+*Navigation* tab (the *Nether trail states* group and, for the others, the *Mirrorer* group):
 
 - **Nether trail states**: which Nether chunks count as trail (none chosen: Old and Old (pre-1.12)).
 - **Trail edge exclusion**: trail chunks this close to a new chunk are skipped, so the route stays on the middle of
@@ -252,7 +255,7 @@ is.
 
 ### Import from XaeroPlus
 
-*Import from XaeroPlus…*, at the bottom of the *Map* tab (only in a world), adds to the map of the current world the
+*Import from XaeroPlus…*, in the *Import* tab (only in a world), adds to the map of the current world the
 chunks that XaeroPlus classified. It reads the databases XaeroPlus writes when *Save/Load … to Disk* is on in its
 modules, in the Xaero world folder: `xaero/world-map/<world>/` (for example `Multiplayer_2b2t.org`). *Browse…* opens the
 system folder dialog (on Linux it needs `zenity` or `kdialog`).
