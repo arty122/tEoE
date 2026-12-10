@@ -14,6 +14,7 @@ import com.teoe.map.elytra.ElytraPilot;
 import com.teoe.map.elytra.ElytraWorld;
 import com.teoe.map.nav.baritone.BaritoneSupport;
 import com.teoe.map.nav.follow.GoalSelector;
+import com.teoe.map.nav.follow.SkeletonNavigator;
 import com.teoe.map.nav.follow.TrailChunkLog;
 import com.teoe.map.nav.follow.TrailFollower;
 import com.teoe.map.nav.follow.TrailLogs;
@@ -391,7 +392,7 @@ public final class Navigation {
 		return new TrailFollower.Settings(c.navFollowNavigator, c.navFollowTrail, c.navFollowDirectionWindow,
 				c.navFollowPredictDistance, c.navFollowHopWeight, c.navFollowRecencyWeight, c.navFollowDirectionWeight,
 				c.navFollowAvoidWeight, c.navBaritoneReachRadius, c.navLookReachRadius, Client.viewDistanceChunks(),
-				c.navFollowSkeletonGoalMargin, c.navFollowSkeletonTurnTolerance);
+				c.navFollowSkeletonGoalMargin, SkeletonNavigator.NO_RESTEER); // WP-106: re-steering spento
 	}
 
 	/** Il registro caricato della dimensione {@code dim}; {@code null} senza sessione o se non è ancora caricato. */

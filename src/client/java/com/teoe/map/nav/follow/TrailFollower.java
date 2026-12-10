@@ -72,8 +72,9 @@ public final class TrailFollower {
 	 *                          nota
 	 * @param skeletonGoalMargin    {@code navFollowSkeletonGoalMargin}: margine del goal di Skeleton in blocchi
 	 *                              ({@link NavContext#skeletonGoalMargin}, WP-90)
-	 * @param skeletonTurnTolerance {@code navFollowSkeletonTurnTolerance}: tolleranza del re-steering di Skeleton in
-	 *                              gradi ({@link NavContext#skeletonTurnTolerance}, WP-90)
+	 * @param skeletonTurnTolerance tolleranza del re-steering di Skeleton in gradi
+	 *                              ({@link NavContext#skeletonTurnTolerance}, WP-90); in gioco sempre
+	 *                              {@link SkeletonNavigator#NO_RESTEER} (WP-106)
 	 */
 	public record Settings(FollowNavigatorType navigator, GoalSelector.TrailType trail, int directionWindow,
 			double predictDistance, double hopWeight, double recencyWeight, double directionWeight, double avoidWeight,
@@ -91,7 +92,7 @@ public final class TrailFollower {
 			this(navigator, trail, directionWindow, predictDistance, hopWeight, recencyWeight, directionWeight,
 					avoidWeight, elytraReachRadius, lookReachRadius, viewRadius,
 					TeoeMapConfig.DEFAULT_NAV_FOLLOW_SKELETON_GOAL_MARGIN,
-					TeoeMapConfig.DEFAULT_NAV_FOLLOW_SKELETON_TURN_TOLERANCE);
+					SkeletonNavigator.DEFAULT_TURN_TOLERANCE);
 		}
 
 		/** Le opzioni senza la vista ({@code viewRadius} 0, non nota), come prima del WP-89. */
