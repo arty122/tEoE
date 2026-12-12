@@ -5,6 +5,7 @@ import com.teoe.map.compat.GuiCanvas;
 import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.TileKey;
+import com.teoe.map.hide.HiddenAreas;
 import com.teoe.map.storage.DimensionStore;
 import com.teoe.map.view.Camera;
 
@@ -24,6 +25,9 @@ import java.util.Set;
  * {@code coordScale} chunk della vista e il livello dei dati è {@code max(0, livello − log2(coordScale))}: per il
  * Nether nell'overlay, ai livelli Overworld sotto il 3 ogni cella Nether occupa {@code 8 >> L} celle Overworld.
  * Con {@link ChunkLayerStyle#inset()} < 1 le celle si ritagliano nello shader ({@link TilePipelines#forInset}).
+ * <p>
+ * <b>Aree nascoste</b> (WP-108): le celle nascoste sono già trasparenti nelle texture ({@link TileTextureCache}); finché
+ * le aree del mondo non sono caricate ({@link HiddenAreas#ready()}) il layer non disegna nulla.
  */
 public final class ChunkLayer implements MapLayer {
 	/** Oltre questo salto di livelli il fallback sui tile del livello precedente costerebbe troppi blit. */
@@ -64,6 +68,9 @@ public final class ChunkLayer implements MapLayer {
 
 	@Override
 	public void render(GuiCanvas g, LayerRenderContext ctx) {
+		if (!HiddenAreas.ready()) {
+			return; // WP-108: mai un frame con i chunk nascosti all'ingresso nel mondo
+		}
 		DimensionStore store = ctx.session().storage().dimension(dataDim);
 		TileTextureCache cache = ctx.cache();
 		Camera cam = ctx.camera();

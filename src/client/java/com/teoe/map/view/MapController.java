@@ -9,6 +9,7 @@ import com.teoe.map.config.TeoeMapConfig;
 import com.teoe.map.core.CellState;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.TileKey;
+import com.teoe.map.hide.HiddenAreas;
 import com.teoe.map.nav.Navigation;
 import com.teoe.map.render.TileCacheOptions;
 import com.teoe.map.render.TileTextureCache;
@@ -352,11 +353,13 @@ public final class MapController {
 	 * Dal WP-69 la barra informativa non legge più lo snapshot del tile sotto il cursore: un tile che è solo su disco
 	 * dà {@link CellState#EMPTY}.
 	 *
+	 * Un chunk in un'area nascosta (WP-108) vale {@link CellState#EMPTY}, anche prima che le aree siano caricate.
+	 *
 	 * @return {@link CellState#EMPTY} anche se lo stato non è noto, senza sessione o con lo storage chiuso
 	 */
 	public CellState cachedStateAt(DimKey dim, int cx, int cz) {
 		MapSession session = MapSession.current().orElse(null);
-		if (session == null) {
+		if (session == null || !HiddenAreas.ready() || HiddenAreas.mask().hidesCell(dim, 0, cx, cz)) {
 			return CellState.EMPTY;
 		}
 		try {
@@ -393,7 +396,7 @@ public final class MapController {
 	public TileTextureCache cache() {
 		if (cache == null) {
 			TeoeMapConfig config = TeoeMapConfig.get();
-			cache = new TileTextureCache(TileCacheOptions.DEFAULT);
+			cache = new TileTextureCache(TileCacheOptions.DEFAULT, HiddenAreas::mask); // WP-108
 			cache.setPalette(config.palette());
 			paletteSignature = config.paletteSignature();
 		}

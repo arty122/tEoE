@@ -21,6 +21,7 @@ import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.elytra.ElytraDump;
 import com.teoe.map.elytra.ElytraPathPreview;
+import com.teoe.map.hide.HideCommands;
 import com.teoe.map.nav.Navigation;
 import com.teoe.map.nav.follow.TrailChunkLog;
 import com.teoe.map.nav.follow.TrailFollower;
@@ -85,8 +86,9 @@ import java.util.concurrent.TimeUnit;
  * <p>
  * <b>Nascosti</b> (WP-49, richiesta dell'operatore): si registrano solo con l'opzione JVM
  * {@code -D}{@value #ENABLE_PROPERTY}{@code =true} o con {@code teoe_map.autorun} (che li usa); altrimenti
- * per il client esistono solo i comandi pubblici: {@code /teoemap elytra dump [raggio]} (WP-53) e {@code /teoemap debug}
- * (WP-107, richieste dell'operatore).
+ * per il client esistono solo i comandi pubblici: {@code /teoemap elytra dump [raggio]} (WP-53), {@code /teoemap debug}
+ * (WP-107) e i comandi delle aree nascoste {@code /teoemap hide|show|delete <id>} ({@link HideCommands}, WP-108),
+ * richieste dell'operatore.
  */
 public final class DebugCommands {
 	/** L'opzione JVM che rende disponibili i comandi. */
@@ -167,7 +169,7 @@ public final class DebugCommands {
 	}
 
 	static void register(CommandDispatcher<FabricClientCommandSource> dispatcher) {
-		dispatcher.register(literal("teoemap")
+		dispatcher.register(HideCommands.attach(literal("teoemap"))
 				.then(literal("fill")
 						.then(literal("stop").executes(c -> stopFill(c.getSource())))
 						.then(argument("pattern", StringArgumentType.word())
@@ -211,10 +213,11 @@ public final class DebugCommands {
 
 	/**
 	 * I comandi pubblici, sempre disponibili anche con quelli di debug nascosti: {@code /teoemap elytra dump [raggio]}
-	 * (WP-53) e {@code /teoemap debug} (WP-107). Stessi nodi dell'albero completo.
+	 * (WP-53), {@code /teoemap debug} (WP-107) e {@code /teoemap hide|show|delete <id>} (WP-108). Stessi nodi
+	 * dell'albero completo.
 	 */
 	static void registerPublic(CommandDispatcher<FabricClientCommandSource> dispatcher) {
-		dispatcher.register(literal("teoemap")
+		dispatcher.register(HideCommands.attach(literal("teoemap"))
 				.then(literal("elytra").then(dumpNode()))
 				.then(debugNode()));
 	}

@@ -41,7 +41,7 @@ The mod keeps its data in the game folder:
 
 | Path | Content |
 |---|---|
-| `teoe_map/<world>/` | the map of each server or world, checkpoints, pins, drawings, navigation queues |
+| `teoe_map/<world>/` | the map of each server or world, checkpoints, pins, drawings, hidden areas (`hidden-areas.json`), navigation queues |
 | `config/teoe_map.json` | settings |
 | `config/teoe_map_highways.json` | highway lines (see [Highways file](#highways-file)) |
 | `screenshots/teoe_map/` | screenshots |
@@ -85,6 +85,9 @@ With the map open you can use these buttons:
 |---|---|
 | `/teoemap debug` | Shows or hides the debug overlay: zoom level, map frame time, visible and loading tiles, cache, memory |
 | `/teoemap elytra dump [radius]` | Writes a snapshot of the Nether elytra pilot to `teoe_map/diagnostics/` in the game folder, to attach to a bug report; `radius` (0–8, default 4) is the size of the block cube around you that it records |
+| `/teoemap show <name>` | Shows a [hidden area](#hidden-areas) again (suggests the hidden ones) |
+| `/teoemap hide <name>` | Hides a shown area again (suggests the shown ones) |
+| `/teoemap delete <name>` | Deletes a hidden area for good, without asking: its chunks are visible again (suggests all of them) |
 
 ## How to read the map
 
@@ -128,6 +131,16 @@ Nether scaled ×8 under the Overworld, with the Overworld chunks as smaller squa
   world.
 - **Hide coordinates** (setting): every coordinate shown by the map becomes `???`, for streaming or recording.
   *Copy coordinates* still copies the real ones. F3, other mods and old chat messages are not hidden.
+- <a name="hidden-areas"></a>**Hidden areas**, for screenshots and screen sharing (your base, for example): select an
+  area (`Shift + drag` or `Ctrl + click`), choose *Hide area* and give it a name (letters, digits, `_ - .`, up to 32,
+  unique in the world whatever the case). From then on the map, the minimap and the mod's screenshots no longer show,
+  inside the area, the chunks, the presumed trail cells, the checkpoints and the pins (also those of other mods).
+  Overworld and Nether are linked: an Overworld area also hides the Nether chunks above it (÷8), a Nether area the
+  Overworld chunks below it (×8). Zoomed out, a whole map cell that touches the area is hidden, so the hole can be a
+  bit larger than the area. Only the drawing changes: chunks inside are still classified and saved, the API still
+  sees them, and drawings, navigation goals, the player arrow, highways and the grid stay visible. Nothing marks
+  where the area is. Use `/teoemap show`, `hide` and `delete` (see [Commands](#commands)) to manage the areas; they
+  are saved per world in `teoe_map/<world>/hidden-areas.json`.
 - **Import from XaeroPlus**: adds the chunks XaeroPlus already classified (see
   [Import from XaeroPlus](#import-from-xaeroplus)).
 - **API** for other client mods (see [For developers](#api)).
