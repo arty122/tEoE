@@ -408,7 +408,7 @@
 	"teoe_map.hide.action": "Nascondi l'area",
 	"teoe_map.hide.screen.title": "Nascondi l'area",
 	"teoe_map.hide.screen.name": "Nome dell'area",
-	"teoe_map.hide.screen.hint": "Lettere, cifre, _ - . (al massimo 32)",
+	"teoe_map.hide.screen.hint": "Puoi mostrarla di nuovo con /teoemap show <id>",
 	"teoe_map.hide.screen.confirm": "Nascondi",
 	"teoe_map.hide.error.empty": "Scrivi un nome",
 	"teoe_map.hide.error.invalid": "Solo lettere, cifre, _ - .",

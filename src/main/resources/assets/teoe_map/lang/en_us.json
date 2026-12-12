@@ -408,7 +408,7 @@
 	"teoe_map.hide.action": "Hide area",
 	"teoe_map.hide.screen.title": "Hide area",
 	"teoe_map.hide.screen.name": "Area name",
-	"teoe_map.hide.screen.hint": "Letters, digits, _ - . (at most 32)",
+	"teoe_map.hide.screen.hint": "You can show it again with /teoemap show <id>",
 	"teoe_map.hide.screen.confirm": "Hide",
 	"teoe_map.hide.error.empty": "Enter a name",
 	"teoe_map.hide.error.invalid": "Only letters, digits, _ - .",
