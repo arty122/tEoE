@@ -19,10 +19,12 @@ import java.util.List;
 /**
  * Le highway sulla mappa (WP-94): linee di 1 px dalle spezzate di {@link Highways#current()}, sopra i chunk e sotto
  * pin, checkpoint e goal; anche nella minimappa (stessa istanza, nessuno stato legato allo schermo). Ogni highway si
- * disegna una volta sola, nella prima dimensione della vista a cui si applica: lo spazio della vista, poi le altre
- * dimensioni dei suoi chunk (nell'overlay una highway di tutte le dimensioni è quella dell'Overworld, una solo del
- * Nether va ×8). Un vertice sta al centro del suo blocco, come i pin. Colore della highway o, se non ce l'ha, della
- * config ({@code highwayColor}). Spento con {@code showHighways}.
+ * disegna una volta sola, se la vista mostra una dimensione a cui si applica. I vertici di una highway che vale anche
+ * nell'Overworld sono in blocchi dell'Overworld (WP-109): nella vista del Nether vanno ÷8, così la linea sta sopra la
+ * stessa strada in tutte e due le viste; quelli di una highway che non vale nell'Overworld sono in blocchi della
+ * dimensione in cui si disegna (nell'overlay una solo del Nether va ×8). Un vertice sta al centro del suo blocco, come
+ * i pin. Colore della highway o, se non ce l'ha, della config ({@code highwayColor}). Spento con
+ * {@code showHighways}.
  */
 public final class HighwayLayer implements MapLayer {
 	public static final String ID = "teoe_map:highways";
@@ -80,8 +82,23 @@ public final class HighwayLayer implements MapLayer {
 		return out;
 	}
 
-	/** La dimensione in cui disegnare {@code hw} nella vista: lo spazio della vista, poi le altre; altrimenti {@code null}. */
+	/**
+	 * La dimensione delle coordinate dei vertici di {@code hw} nella vista, o {@code null} se la vista non mostra
+	 * nessuna dimensione a cui si applica (lo spazio della vista, poi le altre dimensioni dei suoi chunk). L'Overworld
+	 * se la highway vale anche lì e la vista sa portarci le sue coordinate (WP-109: nel Nether ÷8), altrimenti la prima
+	 * dimensione mostrata.
+	 */
 	static @Nullable DimKey dimFor(Highway hw, MapView view) {
+		DimKey shown = shownDim(hw, view);
+		if (shown != null && !shown.equals(DimKey.OVERWORLD) && hw.appliesTo(DimKey.OVERWORLD)
+				&& view.toViewSpace(DimKey.OVERWORLD, 0, 0) != null) {
+			return DimKey.OVERWORLD;
+		}
+		return shown;
+	}
+
+	/** La prima dimensione della vista a cui si applica {@code hw} (lo spazio della vista, poi le altre), o null. */
+	private static @Nullable DimKey shownDim(Highway hw, MapView view) {
 		if (hw.appliesTo(view.spaceDim())) {
 			return view.spaceDim();
 		}

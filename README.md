@@ -213,8 +213,10 @@ trails in the selection and plans an Overworld route across them every *Row gap*
 ### Highways file
 
 `config/teoe_map_highways.json` is created at the first start with the two axes and the two diagonals, from border to
-border, in every dimension. To add a line, add an entry with its points (in blocks of its dimension), for example a
-ring in the Nether:
+border, in every dimension. To add a line, add an entry with its points. Points are in **Overworld blocks** when the
+line is drawn in the Overworld too (the default): the Nether view divides them by 8, so the line stays on the same road
+in both views (the default axes and diagonals reach ±3,750,000 in the Nether). A line drawn only in the Nether uses
+Nether blocks, for example this ring:
 
 ```json
 {"name": "Ring 1k", "dims": ["the_nether"], "points": [[-1000,-1000],[1000,-1000],[1000,1000],[-1000,1000],[-1000,-1000]], "color": "#C0FF8000"}
