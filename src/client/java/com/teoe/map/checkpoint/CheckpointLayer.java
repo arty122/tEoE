@@ -6,6 +6,8 @@ import com.teoe.map.compat.GuiCanvas;
 import com.teoe.map.core.CoordText;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.DimTransform;
+import com.teoe.map.hide.HiddenAreas;
+import com.teoe.map.hide.HiddenMask;
 import com.teoe.map.render.LayerRenderContext;
 import com.teoe.map.render.MapLayer;
 import com.teoe.map.render.MapTheme;
@@ -35,6 +37,9 @@ import java.util.Set;
  * <p>
  * <b>Hit-test</b> ({@link MarkerHitTester}): il marker più vicino al cursore entro {@link #HIT_RADIUS} px; a pari
  * distanza quello disegnato più in alto.
+ * <p>
+ * <b>Aree nascoste</b> (WP-108): un checkpoint col blocco in un chunk nascosto ({@link HiddenMask#hidesBlock} della sua
+ * dimensione) non si disegna e non risponde al cursore; finché le aree non sono caricate non se ne disegna nessuno.
  */
 public final class CheckpointLayer implements MapLayer, MarkerHitTester {
 	public static final String ID = "teoe_map:checkpoints";
@@ -95,7 +100,7 @@ public final class CheckpointLayer implements MapLayer, MarkerHitTester {
 	/** Disegna marker ed etichette; restituisce tutti i checkpoint piazzati (anche fuori schermo) per il tooltip. */
 	private List<Placed> drawMarkers(GuiCanvas g, LayerRenderContext ctx) {
 		CheckpointStore store = Checkpoints.current();
-		if (store == null) {
+		if (store == null || !HiddenAreas.ready()) {
 			return List.of();
 		}
 		List<Placed> placed = place(visible(store.all()), ctx.view(), ctx.camera());
@@ -133,7 +138,7 @@ public final class CheckpointLayer implements MapLayer, MarkerHitTester {
 	@Override
 	public @Nullable Checkpoint hitTest(MapView view, Camera camera, double guiX, double guiY) {
 		CheckpointStore store = Checkpoints.current();
-		if (store == null) {
+		if (store == null || !HiddenAreas.ready()) {
 			return null;
 		}
 		return hitTest(visible(store.all()), view, camera, guiX, guiY);
@@ -161,9 +166,14 @@ public final class CheckpointLayer implements MapLayer, MarkerHitTester {
 	}
 
 	private List<Checkpoint> visible(List<Checkpoint> all) {
+		return visible(all, dims, HiddenAreas.mask());
+	}
+
+	/** I checkpoint delle dimensioni {@code dims} fuori dalle aree nascoste {@code hidden} (WP-108). Java puro. */
+	static List<Checkpoint> visible(List<Checkpoint> all, Set<DimKey> dims, HiddenMask hidden) {
 		List<Checkpoint> out = new ArrayList<>(all.size());
 		for (Checkpoint c : all) {
-			if (dims.contains(c.dim())) {
+			if (dims.contains(c.dim()) && !hidden.hidesBlock(c.dim(), c.blockX(), c.blockZ())) {
 				out.add(c);
 			}
 		}

@@ -7,6 +7,7 @@ import com.teoe.map.compat.GuiCanvas;
 import com.teoe.map.config.TeoeMapConfig;
 import com.teoe.map.core.CoordText;
 import com.teoe.map.core.DimKey;
+import com.teoe.map.hide.HiddenAreas;
 import com.teoe.map.render.LayerRenderContext;
 import com.teoe.map.render.MapLayer;
 import com.teoe.map.render.MapTheme;
@@ -50,6 +51,9 @@ import java.util.function.UnaryOperator;
  * Con {@code showPins} spento ({@link #isEnabled()}) il layer non si disegna né si colpisce, né nella mappa né nella
  * minimappa. Non implementa {@link MarkerHitTester} (che restituisce un checkpoint): il menu e la rotellina lo
  * interrogano con {@link #hitTest} ({@code MapActions.pointContextAt}).
+ * <p>
+ * <b>Aree nascoste</b> (WP-108): i pin col blocco in un chunk nascosto (anche quelli delle mod) non si disegnano e non
+ * rispondono al cursore ({@link PinDrawPlan} li salta già nel diradamento); finché le aree non sono caricate nessun pin.
  */
 public final class PinLayer implements MapLayer {
 	public static final String ID = TeoeMapClient.MOD_ID + ":pins";
@@ -88,7 +92,7 @@ public final class PinLayer implements MapLayer {
 		if (index.size() == 0) {
 			return;
 		}
-		drawMarkers(g, plan.visible(index, ctx.view(), ctx.camera()));
+		drawMarkers(g, plan.visible(index, HiddenAreas.mask(), ctx.view(), ctx.camera()));
 		MapController controller = MapController.get();
 		MapPopup popup = controller.popup();
 		if (popup != null && popup.isOpen()) {
@@ -96,7 +100,7 @@ public final class PinLayer implements MapLayer {
 		}
 		double mx = controller.input().mouseX();
 		double my = controller.input().mouseY();
-		Pin hovered = plan.hitTest(index, ctx.view(), ctx.camera(), mx, my);
+		Pin hovered = plan.hitTest(index, HiddenAreas.mask(), ctx.view(), ctx.camera(), mx, my);
 		if (hovered != null && !markerAbove(ctx.view(), ctx.camera(), mx, my)) {
 			drawTooltip(g, Minecraft.getInstance().font, tooltipLines(hovered, MapMessages.coordsHidden(),
 					PinLayer::modName), mx, my, ctx.width(), ctx.height());
@@ -107,7 +111,7 @@ public final class PinLayer implements MapLayer {
 	public void renderMarkers(GuiCanvas g, LayerRenderContext ctx) {
 		PinIndex index = indexOrEmpty();
 		if (index.size() > 0) {
-			drawMarkers(g, plan.visible(index, ctx.view(), ctx.camera()));
+			drawMarkers(g, plan.visible(index, HiddenAreas.mask(), ctx.view(), ctx.camera()));
 		}
 	}
 
@@ -120,7 +124,7 @@ public final class PinLayer implements MapLayer {
 			return null;
 		}
 		PinIndex index = indexOrEmpty();
-		return index.size() == 0 ? null : plan.hitTest(index, view, camera, guiX, guiY);
+		return index.size() == 0 ? null : plan.hitTest(index, HiddenAreas.mask(), view, camera, guiX, guiY);
 	}
 
 	/**
@@ -155,9 +159,10 @@ public final class PinLayer implements MapLayer {
 
 	// ------------------------------------------------------------------ interno
 
+	/** L'indice dello store; vuoto senza sessione o finché le aree nascoste non sono caricate (WP-108). */
 	private static PinIndex indexOrEmpty() {
 		PinStore store = Pins.current();
-		return store == null ? PinIndex.EMPTY : store.index();
+		return store == null || !HiddenAreas.ready() ? PinIndex.EMPTY : store.index();
 	}
 
 	private static void drawMarkers(GuiCanvas g, List<PinDrawPlan.Placed> placed) {

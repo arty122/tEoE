@@ -5,6 +5,7 @@ import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.Lod;
 import com.teoe.map.core.TileKey;
+import com.teoe.map.hide.HiddenMask;
 import com.teoe.map.render.ChunkLayerStyle;
 import com.teoe.map.render.ColorPalette;
 import com.teoe.map.storage.DimensionStore;
@@ -37,6 +38,10 @@ import java.util.Objects;
  * del livello dell'immagine è dentro se il suo centro è dentro ({@link ChunkShape#cellSpans}, una riga di intervalli
  * per riga di pixel). La forma è immutabile: si legge dal thread di IO. Senza forma (selezione rettangolare) nulla
  * cambia.
+ * <p>
+ * <b>Aree nascoste</b> (WP-108): ogni layer salta le sue celle nascoste ({@link HiddenMask#maskTile} della sua
+ * dimensione e del suo livello dei dati, una bitmask per tile letto), come le texture della mappa: nell'overlay le
+ * celle del Nether e dell'Overworld spariscono ognuna con la sua regola, così l'immagine è quella della mappa.
  * <p>
  * <b>Marker</b> (WP-81): checkpoint e pin ({@link ScreenshotMarkers}, immutabili) si disegnano sopra ogni striscia,
  * dopo i chunk e la maschera, così un marker sul bordo del poligono non si taglia.
@@ -78,12 +83,22 @@ public final class ScreenshotRenderer {
 	 */
 	public ScreenshotRenderer(ScreenshotPlan plan, List<Layer> layers, ColorPalette palette,
 			@Nullable ChunkShape mask, ScreenshotMarkers markers) {
+		this(plan, layers, palette, mask, markers, HiddenMask.EMPTY);
+	}
+
+	/**
+	 * Come {@link #ScreenshotRenderer(ScreenshotPlan, List, ColorPalette, ChunkShape, ScreenshotMarkers)}, con le celle
+	 * delle aree nascoste {@code hidden} trasparenti (WP-108; immutabile: si legge dal thread di IO).
+	 */
+	public ScreenshotRenderer(ScreenshotPlan plan, List<Layer> layers, ColorPalette palette,
+			@Nullable ChunkShape mask, ScreenshotMarkers markers, HiddenMask hidden) {
+		Objects.requireNonNull(hidden, "hidden");
 		this.plan = Objects.requireNonNull(plan);
 		this.mask = mask;
 		this.markers = Objects.requireNonNull(markers, "markers");
 		this.layers = new LayerState[layers.size()];
 		for (int i = 0; i < layers.size(); i++) {
-			this.layers[i] = new LayerState(layers.get(i), plan, palette);
+			this.layers[i] = new LayerState(layers.get(i), plan, palette, hidden);
 		}
 		this.firstTileZ = plan.cellMinZ() >> Lod.TILE_SHIFT;
 		this.strips = (plan.cellMaxZ() >> Lod.TILE_SHIFT) - firstTileZ + 1;
@@ -178,19 +193,25 @@ public final class ScreenshotRenderer {
 	/** Stato di un layer durante la generazione: tabelle dei colori e tile della riga di tile corrente. */
 	private static final class LayerState {
 		private final DimensionStore store;
+		private final DimKey dim;
+		private final HiddenMask hidden;
 		private final int dataLevel;
 		/** Cella dei dati = cella della vista {@code >> shift}. */
 		private final int shift;
 		private final int[] colors;
 		private final int tileMinX;
 		private final TileSnapshot[] tiles;
+		/** Le celle nascoste dei tile di {@link #tiles} ({@code null} = nessuna). */
+		private final long[][] hiddenCells;
 		private final int cellMinX;
 		private final int width;
 		private int loadedTileZ = Integer.MIN_VALUE;
 		private boolean anyTile;
 
-		LayerState(Layer layer, ScreenshotPlan plan, ColorPalette palette) {
+		LayerState(Layer layer, ScreenshotPlan plan, ColorPalette palette, HiddenMask hidden) {
 			this.store = layer.store();
+			this.dim = layer.dim();
+			this.hidden = hidden;
 			ChunkLayerStyle style = layer.style();
 			this.dataLevel = style.dataLevel(plan.level());
 			this.shift = style.scaleShift() + dataLevel - plan.level();
@@ -213,6 +234,7 @@ public final class ScreenshotRenderer {
 			this.tileMinX = (plan.cellMinX() >> shift) >> Lod.TILE_SHIFT;
 			int tileMaxX = (plan.cellMaxX() >> shift) >> Lod.TILE_SHIFT;
 			this.tiles = new TileSnapshot[tileMaxX - tileMinX + 1];
+			this.hiddenCells = new long[tiles.length][];
 		}
 
 		/** Fonde il layer nelle righe {@code z0..z1} (celle della vista) di {@code buf}. */
@@ -227,11 +249,15 @@ public final class ScreenshotRenderer {
 				int off = (z - z0) * width;
 				for (int px = 0; px < width; px++) {
 					int dx = (cellMinX + px) >> shift;
-					TileSnapshot t = tiles[(dx >> Lod.TILE_SHIFT) - tileMinX];
+					int ti = (dx >> Lod.TILE_SHIFT) - tileMinX;
+					TileSnapshot t = tiles[ti];
 					if (t == null) {
 						continue;
 					}
 					int i = rowBase | (dx & (Lod.TILE_SIZE - 1));
+					if (HiddenMask.isHidden(hiddenCells[ti], i)) {
+						continue;
+					}
 					int c = t instanceof StateTile s ? colors[s.stateId(i)] : colors[((MaskTile) t).mask(i) & 0xFF];
 					if (c != 0) {
 						buf[off + px] = over(c, buf[off + px]);
@@ -256,6 +282,7 @@ public final class ScreenshotRenderer {
 					}
 				}
 				tiles[i] = t;
+				hiddenCells[i] = t == null ? null : hidden.maskTile(dim, dataLevel, tileMinX + i, dataTileZ);
 				anyTile |= t != null;
 			}
 		}

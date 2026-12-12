@@ -10,7 +10,8 @@ import org.jetbrains.annotations.Nullable;
  * Il marker sotto il cursore, per {@link com.teoe.map.action.PointContext#checkpoint()}. Lo implementa un
  * {@link com.teoe.map.render.MapLayer} (il {@code CheckpointLayer} del WP09): al click destro si interrogano i layer
  * abilitati della vista che implementano questa interfaccia, dall'alto verso il basso, e vince il primo risultato non
- * {@code null}. Non serve registrarlo altrove.
+ * {@code null}. Non serve registrarlo altrove. Un marker che non si disegna perché sta in un'area nascosta (WP-108) non
+ * deve rispondere: niente tooltip né menu.
  */
 public interface MarkerHitTester {
 	/**

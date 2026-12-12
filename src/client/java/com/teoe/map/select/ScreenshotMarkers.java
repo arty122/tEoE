@@ -3,6 +3,7 @@ package com.teoe.map.select;
 import com.teoe.map.checkpoint.Checkpoint;
 import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.DimKey;
+import com.teoe.map.hide.HiddenMask;
 import com.teoe.map.pin.Pin;
 
 import org.jetbrains.annotations.Nullable;
@@ -25,7 +26,8 @@ import java.util.Objects;
  * dell'immagine, a ogni livello; quello che sporge dai bordi si taglia.
  * <p>
  * <b>Cosa entra:</b> i marker delle dimensioni dei layer chunk dello screenshot il cui blocco sta in un chunk della
- * vista dentro l'area ({@link ChunkShape#contains}: col poligono, il centro del chunk dentro).
+ * vista dentro l'area ({@link ChunkShape#contains}: col poligono, il centro del chunk dentro) e fuori dalle aree
+ * nascoste (WP-108, {@link HiddenMask#hidesBlock} della dimensione del marker).
  * <p>
  * <b>Ordine di disegno:</b> prima i pin, poi i checkpoint (come sulla mappa: i checkpoint sopra); tra marker dello
  * stesso tipo l'ordine delle liste, quindi il più recente sopra. Per la ricerca per riga i marker hanno anche un
@@ -106,17 +108,29 @@ public final class ScreenshotMarkers {
 	 */
 	public static ScreenshotMarkers of(ScreenshotPlan plan, ChunkShape area, Map<DimKey, Integer> scaleShifts,
 			List<Pin> pins, List<Checkpoint> checkpoints, Sprites sprites) {
+		return of(plan, area, scaleShifts, pins, checkpoints, sprites, HiddenMask.EMPTY);
+	}
+
+	/**
+	 * Come {@link #of(ScreenshotPlan, ChunkShape, Map, List, List, Sprites)}, senza i marker col blocco in un chunk
+	 * nascosto da {@code hidden} (WP-108).
+	 */
+	public static ScreenshotMarkers of(ScreenshotPlan plan, ChunkShape area, Map<DimKey, Integer> scaleShifts,
+			List<Pin> pins, List<Checkpoint> checkpoints, Sprites sprites, HiddenMask hidden) {
 		Objects.requireNonNull(sprites, "sprites");
+		Objects.requireNonNull(hidden, "hidden");
 		List<Marker> out = new ArrayList<>(pins.size() + checkpoints.size());
 		for (Pin p : pins) {
 			Integer shift = scaleShifts.get(p.dim());
-			if (shift != null && inside(area, p.blockX(), p.blockZ(), shift)) {
+			if (shift != null && inside(area, p.blockX(), p.blockZ(), shift)
+					&& !hidden.hidesBlock(p.dim(), p.blockX(), p.blockZ())) {
 				add(out, plan, p.blockX(), p.blockZ(), shift, sprites.pin(p, shift > 0));
 			}
 		}
 		for (Checkpoint c : checkpoints) {
 			Integer shift = scaleShifts.get(c.dim());
-			if (shift != null && inside(area, c.blockX(), c.blockZ(), shift)) {
+			if (shift != null && inside(area, c.blockX(), c.blockZ(), shift)
+					&& !hidden.hidesBlock(c.dim(), c.blockX(), c.blockZ())) {
 				add(out, plan, c.blockX(), c.blockZ(), shift, sprites.checkpoint(c, shift > 0));
 			}
 		}

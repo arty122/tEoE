@@ -6,6 +6,9 @@ import com.mojang.blaze3d.textures.FilterMode;
 import com.teoe.map.TeoeMapClient;
 import com.teoe.map.compat.GuiCanvas;
 import com.teoe.map.core.ChunkRect;
+import com.teoe.map.core.DimKey;
+import com.teoe.map.hide.HiddenAreas;
+import com.teoe.map.hide.HiddenMask;
 import com.teoe.map.nav.plan.TrailGapFiller;
 import com.teoe.map.render.LayerRenderContext;
 import com.teoe.map.render.MapLayer;
@@ -35,6 +38,10 @@ import java.util.UUID;
  * volta (al massimo {@value #BUILDS_PER_FRAME} per frame, solo i blocchi visibili) e disegnata come i tile di
  * {@code ChunkLayer}; i blocchi senza celle presunte non hanno texture. Le texture sono condivise dai layer delle due
  * viste e si rilasciano quando l'esito esce da {@link TrailFillOverlays}. Solo render thread.
+ * <p>
+ * <b>Aree nascoste</b> (WP-108): le celle presunte dentro un'area nascosta (del Nether o dell'Overworld collegato,
+ * {@link HiddenMask}) non si disegnano; quando le aree cambiano le texture di un esito si ricostruiscono da capo (un
+ * blocco non ancora ricostruito non si disegna). Finché le aree non sono caricate il layer non disegna nulla.
  */
 public final class TrailFillLayer implements MapLayer {
 	/** Il colore delle OLD presunte (verde acqua). */
@@ -79,9 +86,10 @@ public final class TrailFillLayer implements MapLayer {
 	public void render(GuiCanvas g, LayerRenderContext ctx) {
 		Map<UUID, TrailFillOverlays.Fill> fills = Navigation.trailFills().snapshot();
 		release(fills.values());
-		if (fills.isEmpty()) {
+		if (fills.isEmpty() || !HiddenAreas.ready()) {
 			return;
 		}
+		HiddenMask hidden = HiddenAreas.mask();
 		Camera cam = ctx.camera();
 		ChunkRect view = cam.visibleRect(ctx.width(), ctx.height());
 		// i chunk del Nether visibili
@@ -92,7 +100,14 @@ public final class TrailFillLayer implements MapLayer {
 		int tint = (Math.round(alpha * 255) << 24) | 0xFFFFFF;
 		int[] budget = {BUILDS_PER_FRAME};
 		for (TrailFillOverlays.Fill fill : fills.values()) {
-			Textures t = TEXTURES.computeIfAbsent(fill, Textures::new);
+			Textures t = TEXTURES.get(fill);
+			if (t == null || t.hidden != hidden) {
+				if (t != null) {
+					t.close(); // aree nascoste cambiate: le celle da togliere sono altre
+				}
+				t = new Textures(fill, hidden);
+				TEXTURES.put(fill, t);
+			}
 			ChunkRect r = fill.netherRect();
 			int bx0 = Math.max(0, Math.floorDiv(vx0 - r.minX(), BLOCK));
 			int bz0 = Math.max(0, Math.floorDiv(vz0 - r.minZ(), BLOCK));
@@ -143,12 +158,17 @@ public final class TrailFillLayer implements MapLayer {
 		private static final int NEW_ABGR = toAbgr(NEW_COLOR);
 
 		final TrailGapFiller.Result cells;
+		final ChunkRect netherRect;
+		/** Le aree nascoste con cui si costruiscono i blocchi. */
+		final HiddenMask hidden;
 		final int bw;
 		final int bh;
 		final TileTexture[] blocks;
 
-		Textures(TrailFillOverlays.Fill fill) {
+		Textures(TrailFillOverlays.Fill fill, HiddenMask hidden) {
 			this.cells = fill.cells();
+			this.netherRect = fill.netherRect();
+			this.hidden = hidden;
 			this.bw = (cells.width() + BLOCK - 1) / BLOCK;
 			this.bh = (cells.height() + BLOCK - 1) / BLOCK;
 			this.blocks = new TileTexture[bw * bh];
@@ -168,8 +188,13 @@ public final class TrailFillLayer implements MapLayer {
 			int z0 = bz * BLOCK;
 			int x1 = Math.min(cells.width(), x0 + BLOCK);
 			int z1 = Math.min(cells.height(), z0 + BLOCK);
+			long[] masked = hidden.maskCells(DimKey.NETHER, 0, netherRect.minX() + x0, netherRect.minZ() + z0, BLOCK,
+					BLOCK);
 			for (int z = z0; z < z1; z++) {
 				for (int x = x0; x < x1; x++) {
+					if (HiddenMask.isHidden(masked, (z - z0) * BLOCK + (x - x0))) {
+						continue;
+					}
 					int c = cells.isOldGen(x, z) ? OLD_GEN_ABGR : cells.isOld(x, z) ? OLD_ABGR
 							: cells.isNew(x, z) ? NEW_ABGR : 0;
 					if (c != 0) {

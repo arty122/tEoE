@@ -6,6 +6,7 @@ import com.mojang.blaze3d.textures.FilterMode;
 import com.teoe.map.TeoeMapClient;
 import com.teoe.map.core.Lod;
 import com.teoe.map.core.TileKey;
+import com.teoe.map.hide.HiddenMask;
 import com.teoe.map.storage.DimensionStore;
 
 import net.minecraft.client.Minecraft;
@@ -19,6 +20,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 
 /**
  * Texture GPU dei tile per il renderer (SPEC §7.2): {@link TileCache} con texture {@link DynamicTexture} 256×256
@@ -27,6 +29,10 @@ import java.util.concurrent.Executors;
  * <b>Thread:</b> tutti i metodi vanno chiamati dal render thread. Le texture espulse vengono rilasciate solo dentro
  * {@link #tickUploads}, {@link #clear} e {@link #close}: chiamando {@code tickUploads} all'inizio del frame, le texture
  * restituite durante il frame restano valide fino alla fine del frame.
+ * <p>
+ * <b>Aree nascoste</b> (WP-108): {@link #tickUploads} legge le aree nascoste attuali dalla sorgente data al costruttore
+ * e, se sono cambiate, le passa alla cache ({@link TileCache#setHiddenMask}) prima degli upload: le celle nascoste
+ * sono trasparenti in tutte le texture, a tutti i livelli.
  */
 public final class TileTextureCache implements AutoCloseable {
 	public static final String THREAD_NAME = "teoe-map-tiles";
@@ -34,12 +40,19 @@ public final class TileTextureCache implements AutoCloseable {
 
 	private final ExecutorService converter;
 	private final TileCache<TileTexture> core;
+	private final Supplier<HiddenMask> hiddenMasks;
 
 	public TileTextureCache() {
 		this(TileCacheOptions.DEFAULT);
 	}
 
 	public TileTextureCache(TileCacheOptions options) {
+		this(options, () -> HiddenMask.EMPTY);
+	}
+
+	/** @param hiddenMasks le aree nascoste attuali (WP-108), lette a ogni {@link #tickUploads} */
+	public TileTextureCache(TileCacheOptions options, Supplier<HiddenMask> hiddenMasks) {
+		this.hiddenMasks = hiddenMasks;
 		converter = Executors.newSingleThreadExecutor(r -> {
 			Thread t = new Thread(r, THREAD_NAME);
 			t.setDaemon(true);
@@ -83,9 +96,18 @@ public final class TileTextureCache implements AutoCloseable {
 		return core.options();
 	}
 
-	/** Render thread, una volta per frame prima di disegnare: al massimo N upload. */
+	/** Render thread, una volta per frame prima di disegnare: aree nascoste aggiornate (WP-108), al massimo N upload. */
 	public void tickUploads() {
+		setHiddenMask(hiddenMasks.get());
 		core.tickUploads();
+	}
+
+	/**
+	 * Cambia le aree nascoste (WP-108, render thread): a differenza della palette, le texture dei tile toccati dalle aree
+	 * nuove si scartano subito ({@link TileCache#setHiddenMask}). Lo chiama {@link #tickUploads}.
+	 */
+	public void setHiddenMask(HiddenMask mask) {
+		core.setHiddenMask(mask);
 	}
 
 	public CacheStats stats() {

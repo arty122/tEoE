@@ -2,6 +2,7 @@ package com.teoe.map.pin;
 
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.DimTransform;
+import com.teoe.map.hide.HiddenMask;
 import com.teoe.map.view.Camera;
 import com.teoe.map.view.MapView;
 
@@ -66,6 +67,7 @@ final class PinDrawPlan {
 	private final Set<DimKey> dims;
 	private @Nullable PinIndex cachedIndex;
 	private @Nullable DimKey cachedSpace;
+	private HiddenMask cachedHidden = HiddenMask.EMPTY;
 	private final Map<Integer, Level> levels = new LinkedHashMap<>(8, 0.75f, true) {
 		@Override
 		protected boolean removeEldestEntry(Map.Entry<Integer, Level> eldest) {
@@ -150,14 +152,23 @@ final class PinDrawPlan {
 
 	/** I pin tenuti al livello {@code level} per la vista {@code view} (dalla cache, o calcolati). */
 	Level level(PinIndex index, MapView view, int level) {
-		if (index != cachedIndex || !view.spaceDim().equals(cachedSpace)) {
+		return level(index, HiddenMask.EMPTY, view, level);
+	}
+
+	/**
+	 * Come {@link #level(PinIndex, MapView, int)}, senza i pin nelle aree nascoste {@code hidden} (WP-108: si saltano già
+	 * nel diradamento, così non tolgono i pin vicini). Un cambio delle aree ricalcola i livelli.
+	 */
+	Level level(PinIndex index, HiddenMask hidden, MapView view, int level) {
+		if (index != cachedIndex || !view.spaceDim().equals(cachedSpace) || hidden != cachedHidden) {
 			levels.clear();
 			cachedIndex = index;
 			cachedSpace = view.spaceDim();
+			cachedHidden = hidden;
 		}
 		Level lv = levels.get(level);
 		if (lv == null) {
-			lv = new Level(level, thin(index, view.spaceDim(), level));
+			lv = new Level(level, thin(index, hidden, view.spaceDim(), level));
 			levels.put(level, lv);
 			levelsBuilt++;
 		}
@@ -171,7 +182,7 @@ final class PinDrawPlan {
 	 * ({@link #iconSize} = 0, WP-86) si salta: non si vedrebbe in quasi tutto il livello e non deve togliere i pin
 	 * più grandi vicini (nella parte alta del livello, sotto il pixel, sparisce un po' prima).
 	 */
-	private PinIndex thin(PinIndex index, DimKey space, int level) {
+	private PinIndex thin(PinIndex index, HiddenMask hidden, DimKey space, int level) {
 		int n = index.size();
 		double levelPpc = Math.scalb(1.0, level);
 		double spacing = MIN_SPACING / levelPpc; // in chunk della vista
@@ -185,7 +196,7 @@ final class PinDrawPlan {
 		int k = 0;
 		for (int o = n - 1; o >= 0; o--) {
 			Pin p = index.pin(o);
-			if (!dims.contains(p.dim())) {
+			if (!dims.contains(p.dim()) || hidden.hidesBlock(p.dim(), p.blockX(), p.blockZ())) {
 				continue;
 			}
 			double s = scaleFor(space, p.dim());
@@ -248,7 +259,12 @@ final class PinDrawPlan {
 	 * (l'ordine di disegno: il più recente sopra).
 	 */
 	List<Placed> visible(PinIndex index, MapView view, Camera cam) {
-		return placedIn(index, view, cam, -MARGIN, -MARGIN, cam.width() + MARGIN, cam.height() + MARGIN);
+		return visible(index, HiddenMask.EMPTY, view, cam);
+	}
+
+	/** Come {@link #visible(PinIndex, MapView, Camera)}, senza i pin nelle aree nascoste {@code hidden} (WP-108). */
+	List<Placed> visible(PinIndex index, HiddenMask hidden, MapView view, Camera cam) {
+		return placedIn(index, hidden, view, cam, -MARGIN, -MARGIN, cam.width() + MARGIN, cam.height() + MARGIN);
 	}
 
 	/**
@@ -257,7 +273,12 @@ final class PinDrawPlan {
 	 * {@code null} se non c'è.
 	 */
 	@Nullable Pin hitTest(PinIndex index, MapView view, Camera cam, double x, double y) {
-		List<Placed> near = placedIn(index, view, cam, x - MARGIN, y - MARGIN, x + MARGIN, y + MARGIN);
+		return hitTest(index, HiddenMask.EMPTY, view, cam, x, y);
+	}
+
+	/** Come {@link #hitTest(PinIndex, MapView, Camera, double, double)}, senza i pin nelle aree nascoste (WP-108). */
+	@Nullable Pin hitTest(PinIndex index, HiddenMask hidden, MapView view, Camera cam, double x, double y) {
+		List<Placed> near = placedIn(index, hidden, view, cam, x - MARGIN, y - MARGIN, x + MARGIN, y + MARGIN);
 		for (int i = near.size() - 1; i >= 0; i--) {
 			Placed p = near.get(i);
 			if (iconContains(p.pin(), p.x(), p.y(), p.size(), x, y)) {
@@ -294,12 +315,12 @@ final class PinDrawPlan {
 	}
 
 	/** I pin tenuti con la punta nel rettangolo dello schermo {@code [x0, x1] × [y0, y1]}, in ordine di disegno. */
-	private List<Placed> placedIn(PinIndex index, MapView view, Camera cam, double x0, double y0, double x1,
-			double y1) {
+	private List<Placed> placedIn(PinIndex index, HiddenMask hidden, MapView view, Camera cam, double x0, double y0,
+			double x1, double y1) {
 		if (index.size() == 0) {
 			return List.of();
 		}
-		Level lv = level(index, view, levelFor(cam.pixelsPerChunk()));
+		Level lv = level(index, hidden, view, levelFor(cam.pixelsPerChunk()));
 		PinIndex kept = lv.kept();
 		DimKey space = view.spaceDim();
 		double vx0 = cam.screenToChunkX(x0);

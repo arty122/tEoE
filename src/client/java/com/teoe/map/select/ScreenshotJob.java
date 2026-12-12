@@ -11,6 +11,8 @@ import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.WorldId;
+import com.teoe.map.hide.HiddenAreas;
+import com.teoe.map.hide.HiddenMask;
 import com.teoe.map.pin.Pin;
 import com.teoe.map.pin.PinIndex;
 import com.teoe.map.pin.PinStore;
@@ -58,6 +60,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * screenshot enorme. Il primo task legge anche le icone dei pin dalle risorse ({@link MarkerSprites#load}) e prepara i
  * marker. Avanzamento, errori e risultato tornano sul main thread ({@code Minecraft.execute}).
  * <p>
+ * <b>Aree nascoste</b> (WP-108): {@link #start} prende sul main thread anche l'istantanea immutabile delle aree
+ * nascoste ({@link HiddenAreas#mask()}): celle e marker nascosti non entrano nell'immagine. Finché le aree del mondo non
+ * sono caricate lo screenshot si rifiuta ({@code teoe_map.hide.loading}).
+ * <p>
  * Il file si scrive come {@code *.png.part} e si rinomina alla fine; in caso di errore (anche disconnessione: lo
  * storage chiuso fa fallire la lettura dei tile) il file parziale si cancella.
  */
@@ -74,6 +80,7 @@ final class ScreenshotJob {
 	private final ColorPalette palette;
 	private final ChunkShape shape;
 	private final MarkerSnapshot snapshot;
+	private final HiddenMask hidden;
 	private final Path dir;
 	private final String fileName;
 	/** Creato dal primo task, sul thread di IO. */
@@ -103,8 +110,10 @@ final class ScreenshotJob {
 	}
 
 	private ScreenshotJob(IoExecutor io, ScreenshotPlan plan, List<ScreenshotRenderer.Layer> layers,
-			ColorPalette palette, ChunkShape shape, MarkerSnapshot snapshot, Path dir, String fileName) {
+			ColorPalette palette, ChunkShape shape, MarkerSnapshot snapshot, HiddenMask hidden, Path dir,
+			String fileName) {
 		this.io = io;
+		this.hidden = hidden;
 		this.plan = plan;
 		this.layers = layers;
 		this.palette = palette;
@@ -136,6 +145,11 @@ final class ScreenshotJob {
 		if (session == null || io == null) {
 			return;
 		}
+		if (!HiddenAreas.ready()) {
+			MapMessages.error(Component.translatable("teoe_map.hide.loading"));
+			return;
+		}
+		HiddenMask hidden = HiddenAreas.mask();
 		ColorPalette palette = MapController.get().cache().palette();
 		List<ScreenshotRenderer.Layer> layers = chunkLayers(ctx.view(), session.storage());
 		TeoeMapConfig config = TeoeMapConfig.get();
@@ -145,10 +159,11 @@ final class ScreenshotJob {
 		String name = fileName(ctx.world(), ctx.view().id(), LocalDateTime.now());
 
 		RUNNING.set(true);
-		ScreenshotJob job = new ScreenshotJob(io, plan, layers, palette, ctx.shape(), snapshot, dir, name);
-		TeoeMapClient.LOGGER.info("Screenshot {}: area {}{}, livello {}, {}×{} px, {} pin e {} checkpoint da guardare",
-				name, plan.area(), ctx.shape().isRect() ? "" : " (poligono " + ctx.shape() + ")", plan.level(),
-				plan.width(), plan.height(), snapshot.pins().size(), snapshot.checkpoints().size());
+		ScreenshotJob job = new ScreenshotJob(io, plan, layers, palette, ctx.shape(), snapshot, hidden, dir, name);
+		TeoeMapClient.LOGGER.info("Screenshot {}: area {}{}, livello {}, {}×{} px, {} pin e {} checkpoint da guardare,"
+				+ " {} aree nascoste", name, plan.area(), ctx.shape().isRect() ? "" : " (poligono " + ctx.shape() + ")",
+				plan.level(), plan.width(), plan.height(), snapshot.pins().size(), snapshot.checkpoints().size(),
+				hidden.areas().size());
 		MapMessages.info(MapMessages.withDetail(Component.translatable("teoe_map.screenshot.progress", 0),
 				sizeMessage(plan)));
 		job.scheduleNext();
@@ -273,12 +288,12 @@ final class ScreenshotJob {
 			MarkerSprites sprites = snapshot.pins().isEmpty() ? new MarkerSprites(null, Map.of())
 					: MarkerSprites.load(snapshot.iconIds());
 			markers = ScreenshotMarkers.of(plan, shape, ScreenshotMarkers.scaleShifts(layers), snapshot.pins(),
-					snapshot.checkpoints(), sprites);
+					snapshot.checkpoints(), sprites, hidden);
 			TeoeMapClient.LOGGER.info("Screenshot {}: {} marker", fileName, markers.size());
 		}
 		// WP-84: con un poligono le celle fuori sono trasparenti; i limiti del piano valgono sul rettangolo che lo contiene
 		ChunkShape mask = shape.isRect() ? null : shape;
-		renderer = new ScreenshotRenderer(plan, layers, palette, mask, markers);
+		renderer = new ScreenshotRenderer(plan, layers, palette, mask, markers, hidden);
 		Files.createDirectories(dir);
 		target = dir.resolve(fileName);
 		String base = fileName.substring(0, fileName.length() - ".png".length());

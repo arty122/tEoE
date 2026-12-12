@@ -2,6 +2,7 @@ package com.teoe.map.render;
 
 import com.teoe.map.core.Lod;
 import com.teoe.map.core.TileKey;
+import com.teoe.map.hide.HiddenMask;
 import com.teoe.map.lod.LodPyramid;
 import com.teoe.map.storage.DimensionStore;
 import com.teoe.map.storage.TileSnapshot;
@@ -36,6 +37,10 @@ import java.util.concurrent.RejectedExecutionException;
  * <b>Invalidazione:</b> il {@link com.teoe.map.storage.TileChangeListener} accoda la chiave; al {@code tickUploads}
  * successivo lo snapshot si toglie dalla cache dati e la texture diventa stale: resta visibile e la prossima
  * {@link #get} la ricarica. Un cambio di palette rende stale tutte le texture, non i dati.
+ * <p>
+ * <b>Aree nascoste</b> (WP-108, {@link #setHiddenMask}): la conversione rende trasparenti le celle nascoste della
+ * {@link HiddenMask} della richiesta. Quando l'insieme cresce le texture dei tile toccati dalle aree nuove si scartano
+ * subito (mai un frame con i chunk nascosti); quando cala diventano stale come per la palette.
  * <p>
  * <b>Thread:</b> tutti i metodi pubblici vanno chiamati dal render thread; solo il listener e la conversione girano
  * altrove e comunicano con code concorrenti.
@@ -81,6 +86,8 @@ public final class TileCache<H> implements AutoCloseable {
 
 	private ColorPalette palette;
 	private int paletteGen;
+	private HiddenMask hiddenMask = HiddenMask.EMPTY;
+	private int maskGen;
 	/** Cambia a ogni {@link #clear}: i risultati delle epoche precedenti si ignorano. */
 	private int epoch;
 	private long frame;
@@ -168,6 +175,44 @@ public final class TileCache<H> implements AutoCloseable {
 
 	public ColorPalette palette() {
 		return palette;
+	}
+
+	/**
+	 * Cambia le aree nascoste (WP-108; render thread, all'inizio del frame: le texture si rilasciano qui). Le texture
+	 * dei tile toccati dalle aree nuove si scartano subito (il tile torna mancante: si vede il fallback o il vuoto, mai
+	 * le celle nascoste), quelle dei tile toccati dalle aree tolte diventano stale; i caricamenti in corso e gli upload in
+	 * coda si scartano. Con lo stesso oggetto non fa nulla.
+	 */
+	public void setHiddenMask(HiddenMask m) {
+		checkOpen();
+		Objects.requireNonNull(m);
+		if (m == hiddenMask) {
+			return;
+		}
+		HiddenMask added = m.addedSince(hiddenMask);
+		HiddenMask removed = hiddenMask.addedSince(m);
+		hiddenMask = m;
+		maskGen++;
+		for (Done d : pendingUploads) {
+			discard(d);
+		}
+		pendingUploads.clear();
+		for (Key k : textures.keys()) {
+			Entry<H> e = textures.peek(k);
+			TileKey t = k.tile;
+			if (!added.isEmpty() && added.maskTile(k.store.dim(), t.level(), t.x(), t.z()) != null) {
+				textures.remove(k);
+				if (e.handle != null) {
+					backend.release(e.handle);
+				}
+			} else if (!removed.isEmpty() && removed.maskTile(k.store.dim(), t.level(), t.x(), t.z()) != null) {
+				e.stale = true;
+			}
+		}
+	}
+
+	public HiddenMask hiddenMask() {
+		return hiddenMask;
 	}
 
 	/**
@@ -289,7 +334,7 @@ public final class TileCache<H> implements AutoCloseable {
 		if (cached != null) {
 			dataHits++;
 		}
-		r = new Request(k, frame, paletteGen, epoch, palette, cached != null);
+		r = new Request(k, frame, paletteGen, epoch, palette, maskGen, hiddenMask, cached != null);
 		inFlight.put(k, r);
 		loads++;
 		Request req = r;
@@ -317,7 +362,9 @@ public final class TileCache<H> implements AutoCloseable {
 			if (pixels == null) {
 				pixels = new int[TilePixels.COUNT];
 			}
-			TilePixels.fill(snapshot, r.key.store.dim(), r.palette, pixels);
+			TileKey t = r.key.tile;
+			long[] hidden = r.mask.maskTile(r.key.store.dim(), t.level(), t.x(), t.z());
+			TilePixels.fill(snapshot, r.key.store.dim(), r.palette, hidden, pixels);
 		}
 		completed.add(new Done(r, snapshot, pixels, null));
 	}
@@ -363,7 +410,8 @@ public final class TileCache<H> implements AutoCloseable {
 			if (!r.fromData && !r.reloadAfter) {
 				data.put(r.key, d.snapshot);
 			}
-			boolean unusable = r.cancelled || r.gen != paletteGen || (d.pixels == null && !d.snapshot.isEmpty());
+			boolean unusable = r.cancelled || r.gen != paletteGen || r.maskGen != maskGen
+					|| (d.pixels == null && !d.snapshot.isEmpty());
 			if (unusable) {
 				discard(d);
 			} else {
@@ -450,18 +498,24 @@ public final class TileCache<H> implements AutoCloseable {
 		final int gen;
 		final int epoch;
 		final ColorPalette palette;
+		final int maskGen;
+		/** Le aree nascoste della richiesta (immutabili: la conversione le legge dal thread dei tile). */
+		final HiddenMask mask;
 		final boolean fromData;
 		long lastWanted;
 		/** I dati sono cambiati durante il caricamento: dopo l'upload la texture resta stale. */
 		boolean reloadAfter;
 		volatile boolean cancelled;
 
-		Request(Key key, long frame, int gen, int epoch, ColorPalette palette, boolean fromData) {
+		Request(Key key, long frame, int gen, int epoch, ColorPalette palette, int maskGen, HiddenMask mask,
+				boolean fromData) {
 			this.key = key;
 			this.lastWanted = frame;
 			this.gen = gen;
 			this.epoch = epoch;
 			this.palette = palette;
+			this.maskGen = maskGen;
+			this.mask = mask;
 			this.fromData = fromData;
 		}
 	}

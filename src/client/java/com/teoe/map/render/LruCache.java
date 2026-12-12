@@ -42,6 +42,11 @@ final class LruCache<K, V> {
 		return node.value;
 	}
 
+	/** Le chiavi, dalla meno usata di recente (copia: si può modificare la cache mentre la si scorre). */
+	List<K> keys() {
+		return new ArrayList<>(map.keySet());
+	}
+
 	/** Valore senza toccare l'ordine LRU. */
 	V peek(K key) {
 		Node<V> node = map.get(key);
