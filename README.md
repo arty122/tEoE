@@ -79,6 +79,13 @@ With the map open you can use these buttons:
 | Shift + drag | Selects an area |
 | Ctrl + click | Adds a corner of a custom selection; Ctrl + right click removes the last corner |
 
+### Commands
+
+| Command | What it does |
+|---|---|
+| `/teoemap debug` | Shows or hides the debug overlay: zoom level, map frame time, visible and loading tiles, cache, memory |
+| `/teoemap elytra dump [radius]` | Writes a snapshot of the Nether elytra pilot to `teoe_map/diagnostics/` in the game folder, to attach to a bug report; `radius` (0–8, default 4) is the size of the block cube around you that it records |
+
 ## How to read the map
 
 Each cell you see is one chunk, colored by its state. The colors below are the defaults; the ones of the first four

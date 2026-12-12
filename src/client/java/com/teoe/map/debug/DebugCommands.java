@@ -85,7 +85,8 @@ import java.util.concurrent.TimeUnit;
  * <p>
  * <b>Nascosti</b> (WP-49, richiesta dell'operatore): si registrano solo con l'opzione JVM
  * {@code -D}{@value #ENABLE_PROPERTY}{@code =true} o con {@code teoe_map.autorun} (che li usa); altrimenti
- * per il client esiste solo {@code /teoemap elytra dump [raggio]} (WP-53, richiesta dell'operatore).
+ * per il client esistono solo i comandi pubblici: {@code /teoemap elytra dump [raggio]} (WP-53) e {@code /teoemap debug}
+ * (WP-107, richieste dell'operatore).
  */
 public final class DebugCommands {
 	/** L'opzione JVM che rende disponibili i comandi. */
@@ -127,10 +128,10 @@ public final class DebugCommands {
 		return Boolean.getBoolean(ENABLE_PROPERTY) || AUTORUN.length > 0;
 	}
 
-	/** Chiamato una volta da {@code onInitializeClient}: senza {@link #enabled()} registra solo {@code elytra dump}. */
+	/** Chiamato una volta da {@code onInitializeClient}: senza {@link #enabled()} registra solo i comandi pubblici. */
 	public static void init() {
 		if (!enabled()) {
-			ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> registerDumpOnly(dispatcher));
+			ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> registerPublic(dispatcher));
 			return;
 		}
 		TeoeMapClient.LOGGER.info("Comandi di debug /teoemap attivi ({})", ENABLE_PROPERTY);
@@ -205,16 +206,25 @@ public final class DebugCommands {
 														IntegerArgumentType.getInteger(c, "count"),
 														IntegerArgumentType.getInteger(c, "radius"))))))
 						.then(literal("clear").executes(c -> pinsClear(c.getSource()))))
-				.then(literal("debug").executes(c -> {
-					boolean on = DebugOverlay.toggle();
-					c.getSource().sendFeedback(Component.literal("Overlay di debug " + (on ? "attivo" : "spento")));
-					return 1;
-				})));
+				.then(debugNode()));
 	}
 
-	/** WP-53: solo {@code /teoemap elytra dump [raggio]}, sempre disponibile anche con i comandi nascosti. */
-	static void registerDumpOnly(CommandDispatcher<FabricClientCommandSource> dispatcher) {
-		dispatcher.register(literal("teoemap").then(literal("elytra").then(dumpNode())));
+	/**
+	 * I comandi pubblici, sempre disponibili anche con quelli di debug nascosti: {@code /teoemap elytra dump [raggio]}
+	 * (WP-53) e {@code /teoemap debug} (WP-107). Stessi nodi dell'albero completo.
+	 */
+	static void registerPublic(CommandDispatcher<FabricClientCommandSource> dispatcher) {
+		dispatcher.register(literal("teoemap")
+				.then(literal("elytra").then(dumpNode()))
+				.then(debugNode()));
+	}
+
+	private static LiteralArgumentBuilder<FabricClientCommandSource> debugNode() {
+		return literal("debug").executes(c -> {
+			boolean on = DebugOverlay.toggle();
+			c.getSource().sendFeedback(Component.literal("Overlay di debug " + (on ? "attivo" : "spento")));
+			return 1;
+		});
 	}
 
 	private static LiteralArgumentBuilder<FabricClientCommandSource> dumpNode() {
