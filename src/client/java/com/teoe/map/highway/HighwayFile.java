@@ -31,7 +31,8 @@ import java.util.List;
  * <p>
  * Formato: {@code {"version": 1, "highways": [...]}}, una highway per riga; voce
  * {@code {"name"?, "dims"?, "points": [[x, z], [x, z], ...], "color"?}}: {@code points} sono almeno due vertici di una
- * spezzata in blocchi della dimensione, {@code dims} gli id delle dimensioni (assente = tutte; senza namespace vale
+ * spezzata in blocchi dell'Overworld se la highway vale anche lì (nel Nether ÷8, WP-109), altrimenti della dimensione
+ * in cui si disegna, {@code dims} gli id delle dimensioni (assente = tutte; senza namespace vale
  * {@code minecraft:}, es. {@code "the_nether"}), {@code color}
  * {@code "#AARRGGBB"} o {@code "#RRGGBB"} (assente = il colore della config, {@code highwayColor}), {@code name} solo
  * per chi legge.
