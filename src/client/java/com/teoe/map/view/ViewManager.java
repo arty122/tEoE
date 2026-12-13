@@ -17,6 +17,8 @@ import com.teoe.map.render.PlayerLayer;
 
 import net.minecraft.network.chat.Component;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -118,6 +120,23 @@ public final class ViewManager {
 		}
 		views.add(overlay());
 		return views;
+	}
+
+	/**
+	 * La vista con cui riaprire la mappa dopo una {@code Screen} aperta dalla mappa ({@link MapController#resume()}):
+	 * quella di prima, cercata per id in {@code cycle} (l'istanza può essere stata ricreata, es. l'overlay dopo un
+	 * cambio di config), finché è ancora fra le viste del ciclo, anche se non mostra la dimensione del giocatore (la
+	 * vista OW stando nel Nether); altrimenti {@code fallback} (es. la vista di una dimensione custom lasciata).
+	 */
+	static MapView resumeView(@Nullable MapView current, List<MapView> cycle, MapView fallback) {
+		if (current != null) {
+			for (MapView v : cycle) {
+				if (v.id().equals(current.id())) {
+					return v;
+				}
+			}
+		}
+		return fallback;
 	}
 
 	/** La vista dopo {@code current} in {@link #cycle}; la prima se {@code current} non c'è. */
