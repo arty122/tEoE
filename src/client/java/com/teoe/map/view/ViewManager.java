@@ -26,8 +26,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Le viste disponibili (SPEC §7.3): Overworld, Nether, End e l'overlay OW+Nether, in quest'ordine nel ciclo del tasto
- * vista. Una dimensione custom ha la sua vista, che entra nel ciclo (dopo l'End) solo mentre il giocatore è lì.
+ * Le viste disponibili (SPEC §7.3): Overworld, Nether, l'overlay OW+Nether ed End, in quest'ordine nel ciclo del tasto
+ * vista (WP-113: l'overlay prima dell'End, accanto alle viste che mostra). Una dimensione custom ha la sua vista, che
+ * entra nel ciclo (dopo l'End) solo mentre il giocatore è lì.
  * Le viste si creano al primo uso e restano le stesse istanze; la camera, unica per tutte le viste (WP-112), la tiene
  * {@link MapController}.
  * <p>
@@ -112,13 +113,13 @@ public final class ViewManager {
 	/** Le viste tra cui cicla il tasto vista quando il giocatore è in {@code playerDim}. */
 	public List<MapView> cycle(DimKey playerDim) {
 		List<MapView> views = new ArrayList<>(5);
-		for (DimKey d : VANILLA) {
-			views.add(viewFor(d));
-		}
+		views.add(viewFor(DimKey.OVERWORLD));
+		views.add(viewFor(DimKey.NETHER));
+		views.add(overlay()); // WP-113: prima dell'End
+		views.add(viewFor(DimKey.END));
 		if (!VANILLA.contains(playerDim)) {
 			views.add(viewFor(playerDim));
 		}
-		views.add(overlay());
 		return views;
 	}
 

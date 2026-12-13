@@ -56,7 +56,7 @@ Controls → Key Binds* under **tEoE Map**:
 | Key | Action |
 |---|---|
 | `M` | Open/close map |
-| `V` | Next map view (Overworld, Nether, End, Overlay OW+Nether) |
+| `V` | Next map view (Overworld, Nether, Overlay OW+Nether, End) |
 | `C` | Navigation: pause/resume |
 
 With the map open you can use these buttons:
