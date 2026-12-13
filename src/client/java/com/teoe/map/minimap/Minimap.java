@@ -47,9 +47,9 @@ import java.util.WeakHashMap;
  * <p>
  * <b>Vista:</b> quella selezionata per ultima nella mappa grande ({@link MapController#currentView()}, anche
  * l'overlay) se mostra la dimensione del giocatore, altrimenti {@link ViewManager#defaultFor} della sua dimensione
- * ({@link #viewFor}). <b>Zoom:</b> quello della camera della mappa grande per la stessa vista
- * ({@link MapController#pixelsPerChunkFor}), letto a ogni frame: la minimappa ha una sua {@link Camera}, che non
- * modifica quelle della mappa.
+ * ({@link #viewFor}). <b>Zoom:</b> quello della mappa grande nello spazio della stessa vista,
+ * alla stessa scala del mondo (WP-112: ×8 nel Nether; {@link MapController#pixelsPerChunkFor}), letto a ogni frame:
+ * la minimappa ha una sua {@link Camera}, che non modifica quella della mappa.
  * <p>
  * <b>Layer:</b> quelli della vista con gli stessi stili; i {@link ChunkLayer} sono istanze proprie (lo stato del
  * fallback durante lo zoom resta separato da quello della mappa grande), i checkpoint e i goal della navigazione

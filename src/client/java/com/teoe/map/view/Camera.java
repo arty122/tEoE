@@ -19,7 +19,8 @@ public final class Camera {
 	public static final double MAX_CHUNKS_PER_PHYSICAL_PIXEL = 1 << Lod.MAX_LEVEL;
 	/** Il centro resta entro ±2^22 chunk (oltre il bordo del mondo, ±1,875M chunk): niente overflow negli int. */
 	public static final double MAX_CENTER = 1 << 22;
-	private static final double DEFAULT_PIXELS_PER_CHUNK = 4;
+	/** Lo zoom di una camera nuova (WP-112: quello della prima vista aperta, {@link SharedCamera}). */
+	static final double DEFAULT_PIXELS_PER_CHUNK = 4;
 
 	private double centerX;
 	private double centerZ;

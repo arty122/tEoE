@@ -26,11 +26,8 @@ import net.minecraft.world.phys.Vec3;
 
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
-import java.util.Map;
-
 /**
- * La mappa a tutto schermo (SPEC §7.4): apertura e chiusura, vista attuale e camera di ogni vista. Singleton,
+ * La mappa a tutto schermo (SPEC §7.4): apertura e chiusura, vista attuale e camera. Singleton,
  * {@link #get()}; si usa solo dal main/render thread.
  * <p>
  * <b>Senza {@code Screen}:</b> all'apertura il mouse viene sganciato ({@code releaseMouse}) e i tasti restano al gioco,
@@ -38,18 +35,21 @@ import java.util.Map;
  * {@code ESC} alla mappa ({@link MapInputHooks}). La mappa si chiude da sola quando si apre una qualsiasi
  * {@code Screen} e alla disconnessione.
  * <p>
- * La camera di ogni vista si ricorda tra un'apertura e l'altra (fino alla disconnessione): a ogni apertura e a ogni
- * cambio vista si centra sul giocatore e solo lo zoom resta quello della vista (WP-60). Possiede l'unica
- * {@link TileTextureCache} della mappa.
+ * <b>Camera unica (WP-112):</b> una sola {@link Camera} per tutte le viste, con lo stato in {@link SharedCamera}: cambiando
+ * vista si resta sullo stesso posto del mondo alla stessa scala (nella vista del Nether centro ÷8 e zoom ×8; End e
+ * dimensioni custom hanno lo zoom in comune e ciascuna la sua posizione), senza centrare sul giocatore. All'apertura la
+ * camera si centra sul giocatore con lo zoom di prima. Lo stato resta tra un'apertura e l'altra fino alla
+ * disconnessione (fino al WP-111 c'era una camera per vista, centrata sul giocatore anche al cambio vista, WP-60).
+ * Possiede l'unica {@link TileTextureCache} della mappa.
  * <p>
  * <b>Lucchetto (WP-62):</b> {@link #isCameraLocked()} è un solo valore per tutte le viste, in RAM: resta alla chiusura
  * della mappa e al cambio di vista e si azzera alla disconnessione, con le camere. Col blocco {@link MapHud} centra la
  * camera sul giocatore a ogni frame, senza toccare lo zoom; se la vista non può mostrarlo la camera sta ferma.
  * <p>
- * <b>Spostamento animato (WP-70, {@link CenterGlide}):</b> quando {@link #setView} (apertura, cambio vista) o
- * l'attivazione del lucchetto centrano la camera sul giocatore, la camera scorre fin lì in 300 ms invece di saltare,
+ * <b>Spostamento animato (WP-70, {@link CenterGlide}):</b> quando l'apertura della mappa o l'attivazione del lucchetto
+ * centrano la camera sul giocatore, la camera scorre fin lì in 300 ms invece di saltare,
  * se il giocatore è entro due schermi; altrimenti salta come prima. Un trascinamento (pan o selezione), la chiusura
- * della mappa, lo sblocco e {@link #resume()} (che riapre la mappa com'era) lo fermano. {@link #updateCamera} lo fa
+ * della mappa, il cambio vista, lo sblocco e {@link #resume()} (che riapre la mappa com'era) lo fermano. {@link #updateCamera} lo fa
  * avanzare a ogni frame, prima del blocco.
  * <p>
  * <b>Config:</b> applica colori, priorità, overlay e budget della cache a ogni salvataggio, senza riaprire la mappa.
@@ -75,12 +75,14 @@ public final class MapController {
 	private static final long BENCH_PERIOD_NANOS = 5_000_000_000L;
 
 	private final ViewManager views = new ViewManager();
-	private final Map<String, Camera> cameras = new HashMap<>();
+	/** Lo stato della camera comune a tutte le viste (WP-112). */
+	private final SharedCamera shared = new SharedCamera();
 	private final MapInputController input = new MapInputController(this::camera, this::popup,
 			this::isCameraLocked, this::toggleCameraLock, this::cycleView, Navigation::togglePause,
 			() -> this.hud.controls());
 	private final MapHud hud = new MapHud(this);
-	private final Camera detached = new Camera();
+	/** L'unica camera della mappa (WP-112), quella dell'input, dei layer e delle azioni. */
+	private Camera camera = new Camera();
 	private final CenterGlide glide = new CenterGlide();
 	private TileTextureCache cache;
 	private String paletteSignature;
@@ -139,7 +141,7 @@ public final class MapController {
 		if (open || Client.screen() != null || mc.player == null || dim == null) {
 			return open;
 		}
-		setView(viewOnOpen(dim));
+		showView(viewOnOpen(dim), true);
 		holdDrawMode = false;
 		input.exitDrawMode(); // WP-95: riaprendo la mappa la modalità disegno è spenta
 		open = true;
@@ -175,15 +177,15 @@ public final class MapController {
 		}
 		MapView v = ViewManager.resumeView(currentView, views.cycle(dim), views.defaultFor(dim));
 		glide.cancel();
-		if (currentView != null && v.id().equals(currentView.id()) && cameras.containsKey(v.id())) {
+		if (currentView != null && v.id().equals(currentView.id())) {
 			currentView = v; // stessa camera, ricentrata solo col blocco
 			if (cameraLocked) {
-				centerOnPlayer(camera(), v);
+				centerOnPlayer(camera, v);
 			}
 			input.reset();
 			closePopup();
 		} else {
-			setView(v);
+			showView(v, currentView == null); // WP-112: un'altra vista (custom lasciata) è un cambio vista
 		}
 		holdDrawMode = false; // WP-95: la modalità disegno tenuta per la finestra di modifica resta
 		open = true;
@@ -230,6 +232,9 @@ public final class MapController {
 		if (!holdDrawMode) {
 			input.exitDrawMode(); // WP-95
 		}
+		if (currentView != null) {
+			shared.capture(currentView.spaceDim(), camera); // WP-112: la minimappa legge lo zoom da qui
+		}
 		glide.cancel();
 		lockSuspended = false;
 		closePopup();
@@ -240,13 +245,27 @@ public final class MapController {
 	}
 
 	/**
-	 * Cambia vista: la camera della vista si centra sul giocatore, scorrendo se è vicino (WP-70), e lo zoom resta.
+	 * Mostra la vista {@code v} (WP-112): la camera passa dallo spazio della vista attuale a quello di {@code v} restando
+	 * sullo stesso posto del mondo alla stessa scala ({@link SharedCamera}). Con {@code centerOnPlayer} (apertura) poi si
+	 * centra sul giocatore, scorrendo se è vicino (WP-70); senza (cambio vista) resta lì. Se lo spazio di {@code v} non ha
+	 * ancora una posizione (l'End la prima volta) la camera va subito sul giocatore, se la vista lo può mostrare.
 	 */
-	public void setView(MapView v) {
+	private void showView(MapView v, boolean centerOnPlayer) {
+		input.reset(); // prima della cattura: completa lo zoom fluido (WP-100)
+		if (currentView != null) {
+			shared.capture(currentView.spaceDim(), camera);
+		}
 		currentView = v;
 		lockSuspended = false;
-		glideToPlayer(cameras.computeIfAbsent(v.id(), id -> detached.copy()), v);
-		input.reset();
+		boolean placed = shared.apply(v.spaceDim(), camera);
+		if (placed && centerOnPlayer) {
+			glideToPlayer(camera, v);
+		} else {
+			glide.cancel();
+			if (!placed) {
+				centerOnPlayer(camera, v);
+			}
+		}
 		closePopup();
 	}
 
@@ -312,19 +331,18 @@ public final class MapController {
 		}
 	}
 
-	/** La camera della vista attuale (una camera staccata se non c'è ancora una vista). */
+	/** L'unica camera della mappa (WP-112), nello spazio della vista attuale. */
 	public Camera camera() {
-		Camera c = currentView == null ? null : cameras.get(currentView.id());
-		return c != null ? c : detached;
+		return camera;
 	}
 
 	/**
-	 * Lo zoom della camera di {@code v} (WP-14: la minimappa usa lo stesso). Se la vista non ha ancora una camera, lo
-	 * zoom con cui {@link #setView} ne creerebbe una nuova. Non crea camere.
+	 * Lo zoom della mappa nello spazio di {@code v}, alla stessa scala del mondo (WP-14: la minimappa usa lo stesso;
+	 * WP-112: ×8 nel Nether), senza i limiti di una camera. Aggiornato al cambio vista e alla chiusura della mappa: con
+	 * la mappa aperta la minimappa è nascosta.
 	 */
 	public double pixelsPerChunkFor(MapView v) {
-		Camera c = cameras.get(v.id());
-		return (c != null ? c : detached).pixelsPerChunk();
+		return shared.pixelsPerChunkFor(v.spaceDim());
 	}
 
 	/** Installa il popup disegnato sopra la mappa (WP08: il menu contestuale); {@code null} lo rimuove. */
@@ -404,7 +422,7 @@ public final class MapController {
 	public void cycleView() {
 		DimKey dim = MapSession.current().map(MapSession::activeDim).orElse(null);
 		if (currentView != null && dim != null) {
-			setView(views.next(currentView, dim));
+			showView(views.next(currentView, dim), false); // WP-112: senza centrare sul giocatore
 		}
 	}
 
@@ -482,12 +500,9 @@ public final class MapController {
 			hud.perf().reset();
 		} else if (now >= benchSwitchAt) {
 			benchSwitchAt = now + BENCH_PERIOD_NANOS;
-			Camera prev = camera();
-			hud.perf().logAndReset(currentView, prev);
+			hud.perf().logAndReset(currentView, camera);
 			cycleView();
-			Camera c = camera();
-			c.setViewport(prev.width(), prev.height(), prev.guiScale());
-			c.setPixelsPerChunk(c.minPixelsPerChunk());
+			camera.setPixelsPerChunk(camera.minPixelsPerChunk());
 		}
 	}
 
@@ -497,7 +512,8 @@ public final class MapController {
 		input.exitDrawMode(); // WP-95
 		glide.cancel();
 		benchSwitchAt = 0;
-		cameras.clear();
+		shared.clear();
+		camera = new Camera();
 		cameraLocked = false;
 		currentView = null;
 		if (cache != null) {

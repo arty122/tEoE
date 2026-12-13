@@ -16,7 +16,7 @@ import java.util.Set;
 
 /**
  * Una vista della mappa (SPEC §3, §7.3): lo spazio delle coordinate ({@link #spaceDim()}, in chunk) e i layer in
- * ordine dal basso verso l'alto. La camera di ogni vista la tiene {@link MapController}.
+ * ordine dal basso verso l'alto. La camera, unica per tutte le viste (WP-112), la tiene {@link MapController}.
  */
 public final class MapView {
 	private final String id;
