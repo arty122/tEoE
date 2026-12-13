@@ -103,7 +103,10 @@ states can be changed in the *Colors* tab of the settings.
 | **Presumed old / old (pre-1.12) / new** | teal / orange / magenta | Only while a *Load the Nether trails in the OW* action is queued: never-seen chunks filled in from their neighbours (see [Fill the trail gaps](#fill-the-trail-gaps)). Never saved. |
 
 **Views.** The Overworld, the Nether and the End each have their own view. The **Overlay OW+Nether** view draws the
-Nether scaled ×8 under the Overworld, with the Overworld chunks as smaller squares on top.
+Nether scaled ×8 under the Overworld, with the Overworld chunks as smaller squares on top. Switching view keeps the
+same place of the world at the same scale (in the Nether view a chunk is 8 times bigger), so you can compare the views;
+the End and custom dimensions keep their own position. Opening the map centers it on you, with the zoom you left. The
+minimap uses the same scale.
 
 ## Features
 

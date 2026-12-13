@@ -28,8 +28,8 @@ import java.util.Set;
 /**
  * Le viste disponibili (SPEC §7.3): Overworld, Nether, End e l'overlay OW+Nether, in quest'ordine nel ciclo del tasto
  * vista. Una dimensione custom ha la sua vista, che entra nel ciclo (dopo l'End) solo mentre il giocatore è lì.
- * Le viste si creano al primo uso e restano le stesse istanze: la camera di ogni vista la tiene {@link MapController},
- * per {@link MapView#id()}.
+ * Le viste si creano al primo uso e restano le stesse istanze; la camera, unica per tutte le viste (WP-112), la tiene
+ * {@link MapController}.
  * <p>
  * L'overlay ha lo spazio dell'Overworld: sotto il Nether in coordinate Overworld (riempimento con alpha ridotto), sopra
  * l'Overworld come tracce sottili (celle ridotte all'inset, centrate).

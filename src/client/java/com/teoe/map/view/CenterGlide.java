@@ -1,9 +1,9 @@
 package com.teoe.map.view;
 
 /**
- * Spostamento animato della camera verso un bersaglio (WP-70): quando la mappa si centra sul giocatore (apertura, cambio
- * vista, lucchetto attivato) la camera scorre fin lì in {@link #DURATION_NANOS} ns, rallentando alla fine
- * ({@link #ease}), invece di saltare. Lo zoom non cambia.
+ * Spostamento animato della camera verso un bersaglio (WP-70): quando la mappa si centra sul giocatore (apertura,
+ * lucchetto attivato; fino al WP-111 anche il cambio vista) la camera scorre fin lì in {@link #DURATION_NANOS} ns,
+ * rallentando alla fine ({@link #ease}), invece di saltare. Lo zoom non cambia.
  * <p>
  * Il bersaglio si passa a ogni passo ({@link #step}), così un giocatore che si muove durante lo spostamento resta il
  * punto d'arrivo. Un bersaglio a più di {@link #MAX_SCREENS} schermi di distanza (al zoom attuale) non si anima: chi

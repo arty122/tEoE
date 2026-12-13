@@ -595,8 +595,9 @@ public final class MapInputController {
 	/**
 	 * Annulla trascinamenti, selezioni, poligoni e forme in costruzione e scivolate in corso (alla chiusura della mappa
 	 * o al cambio di vista). La modalità disegno resta accesa (WP-95: la spegne {@link #exitDrawMode()}). Lo zoom fluido
-	 * (WP-100) arriva subito al bersaglio sulla camera su cui stava andando, anche se {@link MapController#setView} ha
-	 * già cambiato la camera della vista: uno scatto non si perde a metà.
+	 * (WP-100) arriva subito al bersaglio sulla camera su cui stava andando: uno scatto non si perde a metà (WP-112:
+	 * al cambio vista {@link MapController} chiama questo metodo prima di riportare la camera nello spazio della vista
+	 * nuova).
 	 */
 	void reset() {
 		zoom.finish(followsPlayer());
