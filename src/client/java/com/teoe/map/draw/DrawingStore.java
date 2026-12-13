@@ -38,11 +38,16 @@ import java.util.concurrent.Executor;
  * apre {@link Drawings} al JOIN, come i checkpoint.
  * <p>
  * <b>File:</b> {@code {"version": 1, "drawings": [...]}}, <b>una forma per riga</b> (come {@code pins.json}); voce
- * {@code {"id", "type", "dim", "cell"?, "x1", "z1", "x2", "z2", "color", "width"?, "createdAt"}}: {@code type} è
- * {@link DrawingKind#id()}, {@code cell} la grandezza della cella in blocchi (scritta solo se non è 16),
- * {@code x1}..{@code z2} gli indici delle due celle, {@code color} {@code "#AARRGGBB"}, {@code width} solo per segmento
- * e retta. Una voce non valida (tipo sconosciuto, cella diversa da 16 e 2 o di 2 fuori dal Nether, coordinate oltre
- * ±{@value Drawing#MAX_INDEX}, segmento o retta con le due celle uguali, colore non valido) si scarta con un warning;
+ * {@code {"id", "type", "dim", "view"?, "x1", "z1", "x2", "z2", "color", "width"?, "createdAt"}}: {@code type} è
+ * {@link DrawingKind#id()}, {@code view} {@value #VIEW_OVERLAY} per le forme dell'overlay (WP-110, con {@code dim}
+ * l'Overworld; mancante = la vista di {@code dim}), {@code x1}..{@code z2} gli indici delle due celle (i chunk di
+ * {@code dim}), {@code color} {@code "#AARRGGBB"}, {@code width} solo per segmento e retta.
+ * <b>Migrazione (WP-110):</b> la voce di prima del WP-110 con {@code "cell": 2} (forma del Nether fatta dall'overlay,
+ * celle di 2 blocchi del Nether) diventa una forma dell'overlay con gli stessi indici (la cella {@code c} è il chunk
+ * dell'Overworld {@code c}) e si riscrive col formato nuovo alla prima modifica; {@code cell} non si scrive più.
+ * Una voce non valida (tipo sconosciuto, {@code view} sconosciuta o {@value #VIEW_OVERLAY} fuori dall'Overworld,
+ * {@code cell} diversa da 16 e 2 o 2 fuori dal Nether, coordinate oltre ±{@value Drawing#MAX_INDEX}, segmento o
+ * retta con le due celle uguali, colore non valido) si scarta con un warning;
  * uno spessore mancante o fuori intervallo diventa {@value Drawing#DEFAULT_WIDTH} con un warning; un id ripetuto tiene
  * la prima voce. Un file illeggibile o di un'altra versione si rinomina in {@code drawings.json.corrupt} e lo store
  * parte vuoto.
@@ -59,6 +64,11 @@ import java.util.concurrent.Executor;
 public final class DrawingStore {
 	public static final String FILE_NAME = "drawings.json";
 	public static final int FORMAT_VERSION = 1;
+	/** Il valore di {@code view} delle forme dell'overlay (WP-110). */
+	static final String VIEW_OVERLAY = "overlay";
+	/** La cella di 2 blocchi del Nether delle forme dell'overlay di prima del WP-110 (il chunk dell'Overworld). */
+	private static final int LEGACY_OVERLAY_CELL = 2;
+	private static final int CHUNK_CELL = 16;
 
 	private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
@@ -278,8 +288,8 @@ public final class DrawingStore {
 			o.addProperty("id", d.id().toString());
 			o.addProperty("type", d.kind().id());
 			o.addProperty("dim", d.dim().id());
-			if (d.cell() != Drawing.CHUNK_CELL) {
-				o.addProperty("cell", d.cell());
+			if (d.overlay()) {
+				o.addProperty("view", VIEW_OVERLAY);
 			}
 			o.addProperty("x1", d.x1());
 			o.addProperty("z1", d.z1());
@@ -339,7 +349,21 @@ public final class DrawingStore {
 			throw new IllegalArgumentException("tipo sconosciuto");
 		}
 		DimKey dim = new DimKey(o.get("dim").getAsString());
-		int cell = o.has("cell") ? exactInt(o.get("cell")) : Drawing.CHUNK_CELL;
+		boolean overlay = false;
+		if (o.has("view")) {
+			if (!VIEW_OVERLAY.equals(o.get("view").getAsString())) {
+				throw new IllegalArgumentException("vista sconosciuta");
+			}
+			overlay = true;
+		}
+		int cell = o.has("cell") ? exactInt(o.get("cell")) : CHUNK_CELL;
+		if (cell == LEGACY_OVERLAY_CELL && dim.isNether() && !overlay) {
+			// prima del WP-110: forma del Nether fatta dall'overlay, la cella c è il chunk dell'Overworld c
+			dim = DimKey.OVERWORLD;
+			overlay = true;
+		} else if (cell != CHUNK_CELL) {
+			throw new IllegalArgumentException("cella di " + cell + " blocchi non valida in " + dim.id());
+		}
 		Integer argb = TeoeMapConfig.parseColor(o.get("color").getAsString());
 		if (argb == null) {
 			throw new IllegalArgumentException("colore non valido");
@@ -353,7 +377,7 @@ public final class DrawingStore {
 			width = parseWidth(o.get("width"), id);
 		}
 		long createdAt = o.has("createdAt") ? o.get("createdAt").getAsLong() : 0L;
-		Drawing d = new Drawing(id, kind, dim, cell, x1, z1, x2, z2, argb, width, createdAt);
+		Drawing d = new Drawing(id, kind, dim, overlay, x1, z1, x2, z2, argb, width, createdAt);
 		if (d.degenerate()) {
 			throw new IllegalArgumentException("le due celle sono uguali");
 		}

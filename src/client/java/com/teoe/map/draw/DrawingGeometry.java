@@ -17,10 +17,9 @@ import java.util.List;
  * ({@link #outline}).
  * <p>
  * <b>Celle nella vista:</b> la cella {@code i} di una forma copre {@code [i * k, (i + 1) * k)} chunk dello spazio della
- * vista, con {@code k} = {@link #scale} = {@code cell / 16} chunk della dimensione della forma portati nella vista
- * ({@link MapView#toViewSpace}): 1 per una forma di 16 blocchi nella sua vista, 8 per il Nether nell'overlay, 1 anche
- * per una forma del Nether con celle di 2 blocchi nell'overlay (i chunk dell'Overworld su cui è stata disegnata) e 1/8
- * per la stessa forma nella vista Nether.
+ * vista, con {@code k} = {@link #scale}: 1 nella vista della forma, 0 nelle altre (WP-110: ogni forma si vede solo
+ * nella vista in cui è stata disegnata, quindi la cella è sempre il chunk della vista; {@code k} resta un parametro
+ * della geometria).
  * <p>
  * Tutto si calcola in {@code double} e si ritaglia allo schermo prima di passare agli interi e ai {@code float} della
  * GUI (una forma può essere grande milioni di pixel).
@@ -42,20 +41,18 @@ public final class DrawingGeometry {
 	}
 
 	/**
-	 * Chunk della vista per cella di una forma di {@code dim} con celle di {@code cell} blocchi; 0 se la vista non mostra
-	 * {@code dim} (la forma non si disegna).
+	 * Chunk della vista per cella di una forma di {@code dim} ({@code overlay}: dell'overlay): 1 nella vista della forma
+	 * (l'overlay per le forme dell'overlay, altrimenti la vista non overlay con lo spazio di {@code dim}), 0 nelle altre
+	 * (la forma non si disegna, WP-110).
 	 */
-	public static double scale(DimKey dim, int cell, MapView view) {
-		if (!view.shows(dim)) {
-			return 0;
-		}
-		double[] unit = view.toViewSpace(dim, 1, 1);
-		return unit == null ? 0 : cell / 16.0 * unit[0];
+	public static double scale(DimKey dim, boolean overlay, MapView view) {
+		boolean own = overlay ? view.isOverlay() : !view.isOverlay() && view.spaceDim().equals(dim);
+		return own ? 1 : 0;
 	}
 
 	/** {@link #scale} della forma {@code d}. */
 	public static double scale(Drawing d, MapView view) {
-		return scale(d.dim(), d.cell(), view);
+		return scale(d.dim(), d.overlay(), view);
 	}
 
 	/**
@@ -485,7 +482,7 @@ public final class DrawingGeometry {
 	}
 
 	/**
-	 * La forma colpita dal punto {@code (mx, my)} tra quelle di {@code drawings} che la vista mostra: vince la più
+	 * La forma colpita dal punto {@code (mx, my)} tra quelle di {@code drawings} della vista (WP-110): vince la più
 	 * recente (l'ultima della lista, disegnata sopra); {@code null} se nessuna.
 	 */
 	public static @Nullable Drawing hitTest(List<Drawing> drawings, MapView view, Camera cam, int w, int h, double mx,

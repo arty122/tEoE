@@ -16,8 +16,8 @@ import java.util.List;
 /**
  * Le forme disegnate sulla mappa (WP-95), dallo store del mondo ({@link Drawings#current()}): sopra le highway, sotto
  * pin, checkpoint, goal e giocatore; in tutte le viste e nella minimappa (stessa istanza, nessuno stato legato a
- * schermo o mouse, come l'{@code HighwayLayer}). Ogni forma si disegna nelle viste che mostrano la sua dimensione
- * (nell'overlay quelle dell'Overworld e quelle del Nether ×8), in ordine di inserimento: la più recente sopra.
+ * schermo o mouse, come l'{@code HighwayLayer}). Ogni forma si disegna solo nella vista in cui è stata disegnata
+ * (WP-110: l'overlay o la vista della sua dimensione), in ordine di inserimento: la più recente sopra.
  * Segmento e retta: linea dello spessore della forma in pixel della GUI ({@link MapTheme#line(GuiCanvas, double,
  * double, double, double, double, int)}); rettangolo: un riempimento; cerchio: strisce per riga. Rettangolo e cerchio
  * hanno un bordo di 1 px dentro la forma, del colore della forma reso opaco (WP-97, {@link #borderArgb}: nessun campo
@@ -48,7 +48,7 @@ public final class DrawingLayer implements MapLayer {
 		}
 		List<Drawing> drawings = store.all();
 		for (Drawing d : drawings) {
-			draw(g, d.kind(), d.dim(), d.cell(), d.x1(), d.z1(), d.x2(), d.z2(), d.argb(), d.width(), ctx.view(),
+			draw(g, d.kind(), d.dim(), d.overlay(), d.x1(), d.z1(), d.x2(), d.z2(), d.argb(), d.width(), ctx.view(),
 					ctx.camera(), ctx.width(), ctx.height());
 		}
 	}
@@ -57,11 +57,11 @@ public final class DrawingLayer implements MapLayer {
 	 * L'anteprima della forma in costruzione (disegnata da {@code MapHud} sopra i layer), con lo stile delle forme
 	 * nuove dalla config (WP-97: col bordo opaco, come le forme finite).
 	 */
-	public static void renderPreview(GuiCanvas g, DrawingKind kind, DimKey dim, int cell, int x1, int z1, int x2,
+	public static void renderPreview(GuiCanvas g, DrawingKind kind, DimKey dim, boolean overlay, int x1, int z1, int x2,
 			int z2, MapView view, Camera cam, int w, int h) {
 		TeoeMapConfig c = TeoeMapConfig.get();
 		int argb = kind.isLine() ? c.drawingLineArgb() : c.drawingFillArgb();
-		draw(g, kind, dim, cell, x1, z1, x2, z2, argb, c.drawingLineWidth, view, cam, w, h);
+		draw(g, kind, dim, overlay, x1, z1, x2, z2, argb, c.drawingLineWidth, view, cam, w, h);
 	}
 
 	/**
@@ -92,10 +92,10 @@ public final class DrawingLayer implements MapLayer {
 		return argb | 0xFF000000;
 	}
 
-	/** Disegna una forma nella vista, se la vista mostra la sua dimensione. */
-	static void draw(GuiCanvas g, DrawingKind kind, DimKey dim, int cell, int x1, int z1, int x2, int z2, int argb,
+	/** Disegna una forma nella vista, se è la sua vista (WP-110). */
+	static void draw(GuiCanvas g, DrawingKind kind, DimKey dim, boolean overlay, int x1, int z1, int x2, int z2, int argb,
 			int width, MapView view, Camera cam, int w, int h) {
-		double k = DrawingGeometry.scale(dim, cell, view);
+		double k = DrawingGeometry.scale(dim, overlay, view);
 		if (k <= 0) {
 			return;
 		}

@@ -368,7 +368,6 @@
 	"teoe_map.draw.edit": "Modifica…",
 	"teoe_map.draw.delete": "Elimina",
 	"teoe_map.draw.deleted": "Forma eliminata",
-	"teoe_map.draw.no_dimension": "Disegno: nell'overlay si disegna solo dall'Overworld o dal Nether",
 	"teoe_map.draw.help.first": "Click: primo punto · Trascina: sposta la mappa",
 	"teoe_map.draw.help.second": "Click: secondo punto · Destro o ESC: annulla",
 	"teoe_map.draw.screen.title": "Modifica: %s",

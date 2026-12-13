@@ -1,7 +1,6 @@
 package com.teoe.map.draw;
 
 import com.teoe.map.TeoeMapClient;
-import com.teoe.map.action.MapMessages;
 import com.teoe.map.config.TeoeMapConfig;
 import com.teoe.map.session.MapSession;
 import com.teoe.map.session.SessionManager;
@@ -13,7 +12,6 @@ import com.teoe.map.view.MapView;
 
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -38,17 +36,7 @@ public final class Drawings {
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(Drawings::current));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> store = null));
 		MapInputController input = MapController.get().input();
-		input.setDrawHandler(new MapInputController.DrawHandler() {
-			@Override
-			public void onDrawn(DrawMode.Shape shape) {
-				Drawings.onDrawn(shape);
-			}
-
-			@Override
-			public void onNoDimension() {
-				MapMessages.error(Component.translatable("teoe_map.draw.no_dimension"));
-			}
-		});
+		input.setDrawHandler(Drawings::onDrawn);
 		input.setDrawRightClickHandler(Drawings::onRightClick);
 	}
 
@@ -76,7 +64,7 @@ public final class Drawings {
 	/** La forma nuova di {@code shape} con lo stile della config: colore della linea o del riempimento, spessore. */
 	static Drawing create(DrawMode.Shape shape, TeoeMapConfig config, UUID id, long now) {
 		int argb = shape.kind().isLine() ? config.drawingLineArgb() : config.drawingFillArgb();
-		return new Drawing(id, shape.kind(), shape.dim(), shape.cell(), shape.x1(), shape.z1(), shape.x2(), shape.z2(),
+		return new Drawing(id, shape.kind(), shape.dim(), shape.overlay(), shape.x1(), shape.z1(), shape.x2(), shape.z2(),
 				argb, config.drawingLineWidth, now);
 	}
 

@@ -115,14 +115,10 @@ public final class MapInputController {
 	}
 
 	/** Chi riceve le forme finite della modalità disegno (WP-95). */
+	@FunctionalInterface
 	public interface DrawHandler {
 		/** Una forma finita al secondo click, da salvare. */
-		default void onDrawn(DrawMode.Shape shape) {
-		}
-
-		/** Un primo click nell'overlay col giocatore fuori da Overworld e Nether: nessuna forma. */
-		default void onNoDimension() {
-		}
+		void onDrawn(DrawMode.Shape shape);
 	}
 
 	private final Supplier<Camera> camera;
@@ -147,7 +143,7 @@ public final class MapInputController {
 	private Runnable configButtonHandler = () -> {
 	};
 	private Supplier<DrawMode.@Nullable Target> drawTarget = () -> null;
-	private DrawHandler drawHandler = new DrawHandler() {
+	private DrawHandler drawHandler = shape -> {
 	};
 	private RightClickHandler drawRightClickHandler = (x, y) -> {
 	};
@@ -227,8 +223,8 @@ public final class MapInputController {
 	}
 
 	/**
-	 * Dove va una forma della modalità disegno (WP-95), chiesto al primo click: la dimensione e la grandezza della
-	 * cella; {@code null} = nessuna dimensione. Di default nessuna.
+	 * Dove va una forma della modalità disegno (WP-95), chiesto al primo click: la vista (WP-110); {@code null} = nessuna
+	 * vista, il click non fa nulla. Di default nessuna.
 	 */
 	public void setDrawTarget(Supplier<DrawMode.@Nullable Target> target) {
 		drawTarget = Objects.requireNonNull(target);
@@ -478,7 +474,6 @@ public final class MapInputController {
 				edgePan.stop();
 				drawHandler.onDrawn(draw.lastShape());
 			}
-			case NO_DIMENSION -> drawHandler.onNoDimension();
 			case IGNORED -> {
 			}
 		}
@@ -548,7 +543,7 @@ public final class MapInputController {
 		Camera cam = camera.get();
 		long bx = Math.clamp(DrawMode.cellIndex(cam.screenToChunkX(mouseX)), -Drawing.MAX_INDEX, Drawing.MAX_INDEX);
 		long bz = Math.clamp(DrawMode.cellIndex(cam.screenToChunkZ(mouseY)), -Drawing.MAX_INDEX, Drawing.MAX_INDEX);
-		return new DrawMode.Shape(tool, t.dim(), t.cell(), draw.firstX(), draw.firstZ(), (int) bx, (int) bz);
+		return new DrawMode.Shape(tool, t.dim(), t.overlay(), draw.firstX(), draw.firstZ(), (int) bx, (int) bz);
 	}
 
 	/** L'angolo di chunk più vicino alla coordinata {@code c} (in chunk) dello spazio della vista. */

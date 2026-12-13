@@ -200,15 +200,11 @@ public final class MapController {
 	}
 
 	/**
-	 * Dove va una forma disegnata adesso (WP-95, {@link DrawMode#target}): la vista attuale e la dimensione del
-	 * giocatore; {@code null} senza vista o nell'overlay col giocatore fuori da Overworld e Nether.
+	 * Dove va una forma disegnata adesso (WP-95, {@link DrawMode#target}): la vista attuale (WP-110); {@code null} senza
+	 * vista.
 	 */
 	DrawMode.@Nullable Target drawTarget() {
-		DimKey dim = MapSession.current().map(MapSession::activeDim).orElse(null);
-		if (currentView == null) {
-			return null;
-		}
-		return DrawMode.target(currentView.spaceDim(), HoverHighlight.isOverlay(currentView), dim);
+		return currentView == null ? null : DrawMode.target(currentView.spaceDim(), currentView.isOverlay());
 	}
 
 	/**
