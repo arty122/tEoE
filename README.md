@@ -129,7 +129,11 @@ Nether scaled ×8 under the Overworld, with the Overworld chunks as smaller squa
 - <a name="drawings"></a>**Drawing mode** (*Draw* button): segments, infinite lines, rectangles and circles on the chunk
   grid, two clicks each. Right click a shape to change its color, width or fill, or to delete it. Shapes are saved per
   world, and each view has its own: a shape drawn in the Overlay is shown only in the Overlay, one drawn in the
-  Overworld view only there (the minimap shows the shapes of the view it shows).
+  Overworld view only there (the minimap shows the shapes of the view it shows). *Edit* can also move a shape to
+  another view (Overworld, Nether or Overlay; shapes in the End and in custom dimensions stay where they are): it
+  keeps its place in the world (×8 or ÷8 between Overworld and Nether, so a shape moved to the Nether loses detail
+  below 8 chunks) and disappears from the view you are in. A line shorter than one Nether cell can't be moved to the
+  Nether.
 - **Hide coordinates** (setting): every coordinate shown by the map becomes `???`, for streaming or recording.
   *Copy coordinates* still copies the real ones. F3, other mods and old chat messages are not hidden.
 - <a name="hidden-areas"></a>**Hidden areas**, for screenshots and screen sharing (your base, for example): select an
