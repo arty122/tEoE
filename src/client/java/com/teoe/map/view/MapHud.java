@@ -198,7 +198,7 @@ final class MapHud {
 		}
 		DrawMode.Shape preview = input.drawPreview();
 		if (preview != null) {
-			DrawingLayer.renderPreview(g, preview.kind(), preview.dim(), preview.cell(), preview.x1(), preview.z1(),
+			DrawingLayer.renderPreview(g, preview.kind(), preview.dim(), preview.overlay(), preview.x1(), preview.z1(),
 					preview.x2(), preview.z2(), view, cam, w, h); // WP-95
 		}
 		// WP-97: la forma che il tasto destro aprirebbe, col bordo d'accento; il riquadro della colonna (WP-96) è

@@ -128,7 +128,8 @@ Nether scaled ×8 under the Overworld, with the Overworld chunks as smaller squa
   dimension, plus your own lines from `config/teoe_map_highways.json` (see [Highways file](#highways-file)).
 - <a name="drawings"></a>**Drawing mode** (*Draw* button): segments, infinite lines, rectangles and circles on the chunk
   grid, two clicks each. Right click a shape to change its color, width or fill, or to delete it. Shapes are saved per
-  world.
+  world, and each view has its own: a shape drawn in the Overlay is shown only in the Overlay, one drawn in the
+  Overworld view only there (the minimap shows the shapes of the view it shows).
 - **Hide coordinates** (setting): every coordinate shown by the map becomes `???`, for streaming or recording.
   *Copy coordinates* still copies the real ones. F3, other mods and old chat messages are not hidden.
 - <a name="hidden-areas"></a>**Hidden areas**, for screenshots and screen sharing (your base, for example): select an

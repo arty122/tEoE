@@ -55,7 +55,7 @@ public final class HoverHighlight {
 
 	/** {@code true} se {@code view} è l'overlay OW+Nether (stesso criterio della barra informativa). */
 	static boolean isOverlay(MapView view) {
-		return view.spaceDim().equals(DimKey.OVERWORLD) && view.shows(DimKey.NETHER);
+		return view.isOverlay();
 	}
 
 	/**

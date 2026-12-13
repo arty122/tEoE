@@ -12,29 +12,35 @@ import java.util.function.Supplier;
 /**
  * La modalità disegno della mappa aperta (WP-95), in Java puro: accesa o spenta, lo strumento scelto e la forma in
  * costruzione a due click. Le celle sono quelle della vista: l'indice di una cella è {@code floor} della coordinata in
- * chunk dello spazio della vista, quindi nell'overlay sempre i chunk dell'Overworld; a quale dimensione e a quale
- * grandezza di cella appartiene la forma lo dice il {@link Target} preso al primo click ({@link #target}).
+ * chunk dello spazio della vista, quindi nell'overlay sempre i chunk dell'Overworld; a quale vista appartiene la forma
+ * (WP-110) lo dice il {@link Target} preso al primo click ({@link #target}).
  * <p>
  * Lo stato è in RAM (lo tiene {@link MapInputController}), non in config. Solo render thread.
  */
 public final class DrawMode {
-	/** Dove va una forma: la sua dimensione e la grandezza della cella in blocchi di quella dimensione. */
-	public record Target(DimKey dim, int cell) {
+	/**
+	 * Dove va una forma (WP-110): la vista in cui si disegna, cioè l'overlay ({@code overlay}, con {@code dim}
+	 * l'Overworld) o la vista della dimensione {@code dim}.
+	 */
+	public record Target(DimKey dim, boolean overlay) {
 		public Target {
 			Objects.requireNonNull(dim, "dim");
+			if (overlay && !DimKey.OVERWORLD.equals(dim)) {
+				throw new IllegalArgumentException("l'overlay è nello spazio dell'Overworld, non in " + dim.id());
+			}
 		}
 	}
 
 	/** Una forma finita, da salvare: tipo, {@link Target} e celle A e B. */
-	public record Shape(DrawingKind kind, DimKey dim, int cell, int x1, int z1, int x2, int z2) {
+	public record Shape(DrawingKind kind, DimKey dim, boolean overlay, int x1, int z1, int x2, int z2) {
 	}
 
 	/** L'esito di un click con uno strumento. */
 	enum Click {
-		/** Niente: modalità spenta, nessuno strumento, cella fuori, o un segmento o una retta con A = B. */
+		/**
+		 * Niente: modalità spenta, nessuno strumento, cella fuori, nessuna vista, o un segmento o una retta con A = B.
+		 */
 		IGNORED,
-		/** Overlay col giocatore fuori da Overworld e Nether: la forma non ha una dimensione. */
-		NO_DIMENSION,
 		/** Primo punto: inizia la costruzione. */
 		FIRST,
 		/** Secondo punto: la forma è finita ({@link #lastShape()}). */
@@ -49,23 +55,12 @@ public final class DrawMode {
 	private @Nullable Shape lastShape;
 
 	/**
-	 * La dimensione e la grandezza della cella di una forma disegnata in una vista con lo spazio {@code spaceDim}
-	 * (regola dei pin, GUIDE §12.1): vista di una dimensione → quella dimensione, celle di 16 blocchi (i suoi chunk);
-	 * overlay col giocatore nell'Overworld → Overworld, 16; overlay col giocatore nel Nether → Nether con celle di 2
-	 * blocchi (il chunk dell'Overworld portato nel Nether: nessuna perdita di precisione); overlay col giocatore
-	 * altrove (o ignoto) → {@code null}.
+	 * La vista di una forma disegnata nella vista con lo spazio {@code spaceDim} (WP-110): l'overlay ({@code overlay},
+	 * lo spazio è l'Overworld) o la vista della dimensione. Si disegna in ogni vista, l'overlay compreso da qualsiasi
+	 * dimensione: le celle sono sempre i chunk della vista.
 	 */
-	static @Nullable Target target(DimKey spaceDim, boolean overlay, @Nullable DimKey playerDim) {
-		if (!overlay) {
-			return new Target(spaceDim, Drawing.CHUNK_CELL);
-		}
-		if (DimKey.OVERWORLD.equals(playerDim)) {
-			return new Target(DimKey.OVERWORLD, Drawing.CHUNK_CELL);
-		}
-		if (playerDim != null && playerDim.isNether()) {
-			return new Target(playerDim, Drawing.OVERWORLD_CHUNK_IN_NETHER);
-		}
-		return null;
+	static Target target(DimKey spaceDim, boolean overlay) {
+		return new Target(spaceDim, overlay);
 	}
 
 	/** L'indice della cella della vista alla coordinata {@code c} (chunk dello spazio della vista). */
@@ -145,7 +140,7 @@ public final class DrawMode {
 
 	/**
 	 * Un click sulla cella {@code (cx, cz)} della vista. Al primo punto la forma prende il {@link Target} di
-	 * {@code targetOf}; al secondo è finita ({@link #lastShape()}) e lo strumento resta scelto. Una cella oltre
+	 * {@code targetOf} (con {@code null}, nessuna vista, il click non fa nulla); al secondo è finita ({@link #lastShape()}) e lo strumento resta scelto. Una cella oltre
 	 * ±{@value Drawing#MAX_INDEX} si ignora; un segmento o una retta con A = B si ignora e la costruzione continua.
 	 */
 	Click click(long cx, long cz, Supplier<@Nullable Target> targetOf) {
@@ -155,7 +150,7 @@ public final class DrawMode {
 		if (target == null) {
 			Target t = targetOf.get();
 			if (t == null) {
-				return Click.NO_DIMENSION;
+				return Click.IGNORED;
 			}
 			target = t;
 			ax = (int) cx;
@@ -165,7 +160,7 @@ public final class DrawMode {
 		if (tool.isLine() && cx == ax && cz == az) {
 			return Click.IGNORED;
 		}
-		lastShape = new Shape(tool, target.dim(), target.cell(), ax, az, (int) cx, (int) cz);
+		lastShape = new Shape(tool, target.dim(), target.overlay(), ax, az, (int) cx, (int) cz);
 		target = null;
 		return Click.DONE;
 	}

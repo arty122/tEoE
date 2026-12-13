@@ -68,6 +68,14 @@ public final class MapView {
 	}
 
 	/**
+	 * {@code true} se è l'overlay OW+Nether: spazio dell'Overworld e chunk del Nether (stesso criterio della barra
+	 * informativa). I disegni dell'overlay sono suoi e basta (WP-110).
+	 */
+	public boolean isOverlay() {
+		return spaceDim.equals(DimKey.OVERWORLD) && shows(DimKey.NETHER);
+	}
+
+	/**
 	 * Converte una posizione in chunk della dimensione {@code dim} nello spazio della vista: identità nella stessa
 	 * dimensione, ×8 o ÷8 tra Nether e Overworld (SPEC §7.3).
 	 *

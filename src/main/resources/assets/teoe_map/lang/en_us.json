@@ -368,7 +368,6 @@
 	"teoe_map.draw.edit": "Edit…",
 	"teoe_map.draw.delete": "Delete",
 	"teoe_map.draw.deleted": "Shape deleted",
-	"teoe_map.draw.no_dimension": "Drawing: in the overlay you can only draw from the Overworld or the Nether",
 	"teoe_map.draw.help.first": "Click: first point · Drag: move the map",
 	"teoe_map.draw.help.second": "Click: second point · Right click or ESC: cancel",
 	"teoe_map.draw.screen.title": "Edit: %s",
