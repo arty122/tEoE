@@ -1,10 +1,13 @@
 package com.teoe.map.draw;
 
+import com.teoe.map.action.MapMessages;
 import com.teoe.map.checkpoint.CheckpointEditScreen;
 import com.teoe.map.compat.Client;
 import com.teoe.map.compat.GuiCanvas;
 import com.teoe.map.config.TeoeMapConfig;
+import com.teoe.map.draw.DrawingViews.View;
 import com.teoe.map.view.MapController;
+import com.teoe.map.view.ViewManager;
 
 //? if >=26.1 {
 /*import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -12,7 +15,9 @@ import com.teoe.map.view.MapController;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.CommonComponents;
@@ -28,8 +33,11 @@ import java.util.List;
  * La finestra di modifica di una forma (WP-95), sul modello di {@link CheckpointEditScreen}: per segmento e retta il
  * colore della linea e lo spessore (cursore {@value Drawing#MIN_WIDTH}..{@value Drawing#MAX_WIDTH} px), per rettangolo
  * e cerchio il colore del riempimento. Il colore si sceglie dalla palette di 8 colori (cambia RGB e tiene l'alpha del
- * campo hex) o si scrive nel campo hex ({@code #AARRGGBB} o {@code #RRGGBB}). <i>Fatto</i> (o Invio) salva,
- * <i>Annulla</i> ed {@code ESC} no.
+ * campo hex) o si scrive nel campo hex ({@code #AARRGGBB} o {@code #RRGGBB}). Per tutte le forme la vista (WP-111,
+ * {@link DrawingViews}): overlay, Overworld o Nether, spenta per le forme dell'End e delle dimensioni custom; una vista
+ * in cui la forma non si può spostare mostra l'errore sotto il bottone e spegne <i>Fatto</i>. <i>Fatto</i> (o Invio)
+ * salva, <i>Annulla</i> ed {@code ESC} no. Una forma spostata sparisce dalla vista della mappa, che resta quella di
+ * prima, con un avviso nell'action bar.
  * <p>
  * Aprirla chiude la mappa ({@link MapController#openKeepingDrawMode}: la modalità disegno resta); alla chiusura la
  * mappa si riapre com'era con {@link MapController#resume()}. Il gioco non va in pausa.
@@ -44,10 +52,13 @@ public final class DrawingEditScreen extends Screen {
 	private static final int FIELD_WIDTH = PALETTE.length * SWATCH + (PALETTE.length - 1) * SWATCH_GAP;
 	private static final int CHECKER_LIGHT = 0xFFC0C0C0;
 	private static final int CHECKER_DARK = 0xFF808080;
+	static final String MOVED_KEY = "teoe_map.draw.moved";
 
 	private final Drawing editing;
 	private @Nullable Integer argb;
 	private int lineWidth;
+	private View view;
+	private DrawingViews.@Nullable Error viewError;
 
 	private EditBox hexBox;
 	private Button doneButton;
@@ -60,9 +71,10 @@ public final class DrawingEditScreen extends Screen {
 		this.editing = editing;
 		this.argb = editing.argb();
 		this.lineWidth = editing.kind().isLine() ? editing.width() : Drawing.DEFAULT_WIDTH;
+		this.view = DrawingViews.viewOf(editing);
 	}
 
-	/** La finestra per modificare {@code d} (posizione, tipo e dimensione restano). */
+	/** La finestra per modificare {@code d} (posizione e tipo restano; la vista si può cambiare, WP-111). */
 	public static DrawingEditScreen edit(Drawing d) {
 		return new DrawingEditScreen(d);
 	}
@@ -85,7 +97,7 @@ public final class DrawingEditScreen extends Screen {
 		int cx = width / 2;
 		int left = cx - FIELD_WIDTH / 2;
 		boolean line = editing.kind().isLine();
-		top = Math.max(8, height / 2 - (line ? 70 : 56));
+		top = Math.max(8, height / 2 - (line ? 88 : 74));
 		int y = top + 20;
 
 		for (int i = 0; i < PALETTE.length; i++) {
@@ -112,6 +124,17 @@ public final class DrawingEditScreen extends Screen {
 			addRenderableWidget(new WidthSlider(left, y, FIELD_WIDTH, 20));
 			y += 26;
 		}
+
+		List<View> choices = DrawingViews.choices(editing);
+		CycleButton<View> viewButton = CycleButton.builder(DrawingEditScreen::viewName, view)
+				.withValues(choices.isEmpty() ? List.of(view) : choices)
+				.withTooltip(v -> choices.isEmpty()
+						? Tooltip.create(Component.translatable("teoe_map.draw.screen.view_fixed")) : null)
+				.create(left, y, FIELD_WIDTH, 20, Component.translatable("teoe_map.draw.screen.view"),
+						(btn, value) -> selectView(value));
+		viewButton.active = !choices.isEmpty();
+		addRenderableWidget(viewButton);
+		y += 24 + 12; // riga dell'errore della vista, sempre riservata
 		y += 4;
 
 		int half = (FIELD_WIDTH - 4) / 2;
@@ -127,9 +150,15 @@ public final class DrawingEditScreen extends Screen {
 		hexBox.setValue(hexOf(withAlphaOf(paletteRgb, argb, editing.argb()))); // il responder aggiorna argb
 	}
 
+	private void selectView(View v) {
+		view = v;
+		viewError = DrawingViews.moveTo(editing, v).error(); // la geometria non dipende da colore e spessore
+		updateDone();
+	}
+
 	private void updateDone() {
 		if (doneButton != null) {
-			doneButton.active = argb != null;
+			doneButton.active = argb != null && viewError == null;
 		}
 	}
 
@@ -137,11 +166,32 @@ public final class DrawingEditScreen extends Screen {
 		if (argb == null) {
 			return;
 		}
+		Drawing moved = DrawingViews.moveTo(editing.with(argb, lineWidth), view).drawing();
+		if (moved == null) {
+			return;
+		}
 		DrawingStore store = Drawings.current();
 		if (store != null) {
-			store.update(editing.with(argb, lineWidth));
+			store.update(moved);
+			if (!view.equals(DrawingViews.viewOf(editing))) {
+				MapMessages.info(MapMessages.withDetail(Component.translatable(MOVED_KEY), viewName(view)));
+			}
 		}
 		onClose();
+	}
+
+	/** Il nome della vista {@code v}: quello del bottone delle viste della mappa. */
+	static Component viewName(View v) {
+		return v.overlay() ? Component.translatable("teoe_map.view.overlay") : ViewManager.dimName(v.dim());
+	}
+
+	/** La chiave del messaggio d'errore per una vista in cui la forma non si sposta. */
+	static String errorKey(DrawingViews.Error e) {
+		return switch (e) {
+			case TOO_FAR -> "teoe_map.draw.screen.view_too_far";
+			case DEGENERATE -> "teoe_map.draw.screen.view_degenerate";
+			case UNRELATED -> "teoe_map.draw.screen.view_fixed";
+		};
 	}
 
 	@Override
@@ -192,6 +242,9 @@ public final class DrawingEditScreen extends Screen {
 				}
 			}
 			g.fill(px, py, px + 16, py + 16, argb);
+		}
+		if (viewError != null) {
+			g.drawCenteredString(font, Component.translatable(errorKey(viewError)), cx, doneButton.getY() - 16, TEXT_ERROR);
 		}
 	}
 

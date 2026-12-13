@@ -160,9 +160,10 @@ public final class MapController {
 	}
 
 	/**
-	 * Riapre la mappa com'era quando si è chiusa: stessa vista (se mostra ancora la dimensione del giocatore) e stessa
-	 * camera, senza centrare sul giocatore se la camera non è bloccata (WP-62). Serve dopo una {@code Screen} aperta da
-	 * un'azione (WP09: la schermata del checkpoint). Le stesse condizioni di {@link #open()}.
+	 * Riapre la mappa com'era quando si è chiusa: stessa vista (finché è fra le viste del ciclo, anche se non mostra la
+	 * dimensione del giocatore, WP-111: {@link ViewManager#resumeView}) e stessa camera, senza centrare sul giocatore se
+	 * la camera non è bloccata (WP-62). Serve dopo una {@code Screen} aperta da un'azione (WP09: la schermata del
+	 * checkpoint). Le stesse condizioni di {@link #open()}.
 	 *
 	 * @return true se la mappa è aperta
 	 */
@@ -172,7 +173,7 @@ public final class MapController {
 		if (open || Client.screen() != null || mc.player == null || dim == null) {
 			return open;
 		}
-		MapView v = viewOnOpen(dim);
+		MapView v = ViewManager.resumeView(currentView, views.cycle(dim), views.defaultFor(dim));
 		glide.cancel();
 		if (currentView != null && v.id().equals(currentView.id()) && cameras.containsKey(v.id())) {
 			currentView = v; // stessa camera, ricentrata solo col blocco
