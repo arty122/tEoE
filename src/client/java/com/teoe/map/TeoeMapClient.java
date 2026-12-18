@@ -21,6 +21,7 @@ import com.teoe.map.nav.NavActions;
 import com.teoe.map.nav.NavQuickClick;
 import com.teoe.map.nav.Navigation;
 import com.teoe.map.pin.Pins;
+import com.teoe.map.session.LinkBinding;
 import com.teoe.map.session.SessionManager;
 import com.teoe.map.view.MapController;
 
@@ -40,6 +41,7 @@ public class TeoeMapClient implements ClientModInitializer {
 		Keybinds.register();
 		Classifiers.initFromSystemProperty();
 		SessionManager.init();
+		LinkBinding.init(); // condivisione tra istanze (WP-117): parte a CLIENT_STARTED, anche nel menu principale
 		Checkpoints.init(); // dopo SessionManager: al JOIN la sessione è già aperta
 		Pins.init(); // pin del giocatore (WP-79), come i checkpoint
 		Highways.init(); // dopo SessionManager: highway della mappa lette sul thread di IO (WP-94)

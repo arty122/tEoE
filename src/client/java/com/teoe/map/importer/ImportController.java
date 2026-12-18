@@ -4,6 +4,7 @@ import com.teoe.map.TeoeMapClient;
 import com.teoe.map.action.MapMessages;
 import com.teoe.map.core.CellState;
 import com.teoe.map.core.WorldId;
+import com.teoe.map.session.LinkBinding;
 import com.teoe.map.session.MapSession;
 import com.teoe.map.session.SessionManager;
 
@@ -97,6 +98,10 @@ public final class ImportController {
 		}
 		TeoeMapClient.LOGGER.info("Import da XaeroPlus finito: {} in {} s, backup {}{}", r.phase(),
 				r.elapsedNanos() / 1_000_000_000L, r.backup(), r.error() != null ? ", " + r.error() : "");
+		if (written > 0 && runnerWorld != null) {
+			// WP-117: le celle importate non passano dal sink, la condivisione le manda con una nuova sincronizzazione
+			LinkBinding.resync(runnerWorld);
+		}
 		switch (r.phase()) {
 			case DONE -> MapMessages.chat(Component.translatable("teoe_map.import.chat.done", XaeroImportScreen.number(written)));
 			case CANCELLED -> MapMessages.chat(Component.translatable("teoe_map.import.chat.cancelled",

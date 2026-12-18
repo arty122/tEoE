@@ -2,11 +2,7 @@ package com.teoe.map.link;
 
 import org.jetbrains.annotations.Nullable;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.Arrays;
 
@@ -48,7 +44,7 @@ public record HubAnnouncement(long hubId, long birthMillis, int port, long count
 		ByteBuffer buf = ByteBuffer.allocate(SIZE);
 		buf.putInt(MAGIC).put((byte) VERSION).putLong(hubId).putLong(birthMillis).putShort((short) port).putLong(counter);
 		byte[] out = buf.array();
-		byte[] mac = hmac(token, Arrays.copyOf(out, BODY));
+		byte[] mac = LinkCrypto.hmac(token, Arrays.copyOf(out, BODY));
 		System.arraycopy(mac, 0, out, BODY, MAC_BYTES);
 		return out;
 	}
@@ -62,7 +58,7 @@ public record HubAnnouncement(long hubId, long birthMillis, int port, long count
 		if (buf.getInt() != MAGIC || buf.get() != VERSION) {
 			return null;
 		}
-		byte[] expected = hmac(token, Arrays.copyOfRange(data, offset, offset + BODY));
+		byte[] expected = LinkCrypto.hmac(token, Arrays.copyOfRange(data, offset, offset + BODY));
 		byte[] actual = Arrays.copyOfRange(data, offset + BODY, offset + SIZE);
 		if (!MessageDigest.isEqual(expected, actual)) {
 			return null;
@@ -75,20 +71,5 @@ public record HubAnnouncement(long hubId, long birthMillis, int port, long count
 			return null;
 		}
 		return new HubAnnouncement(id, birth, port, counter);
-	}
-
-	/**
-	 * HMAC-SHA256 di {@code data} con chiave i byte UTF-8 di {@code token}: stessa semantica di
-	 * {@code LinkCrypto.hmac(token, data)} del WP-115, che lo sostituirà all'integrazione (qui per non dipendere dal
-	 * WP-115, fatto in parallelo).
-	 */
-	private static byte[] hmac(String token, byte[] data) {
-		try {
-			Mac mac = Mac.getInstance("HmacSHA256");
-			mac.init(new SecretKeySpec(token.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-			return mac.doFinal(data);
-		} catch (GeneralSecurityException e) {
-			throw new IllegalStateException("HmacSHA256 non disponibile", e);
-		}
 	}
 }

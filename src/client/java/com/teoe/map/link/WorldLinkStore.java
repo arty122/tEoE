@@ -24,6 +24,8 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 /**
  * {@link LinkStore} sui dati di un mondo ({@link MapStorage}), per il trasporto (WP-114, GUIDE §7.1).
@@ -39,6 +41,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * {@value #SLICE_MILLIS} ms (ognuno accoda il successivo, come l'import): il primo con 10.000 tile dura secondi
  * (GUIDE §18) e il thread di IO serve anche i tile della mappa e i flush.
  * <p>
+ * <b>Contropressione dei tile</b> (WP-117): al più {@value #MAX_QUEUED_TILES} tile remoti accodati e non ancora uniti;
+ * oltre, {@link #applyTile} aspetta (sul thread chiamante, il thread di rete del peer) che il thread di IO ne unisca
+ * uno, al più {@value #MAX_TILE_WAIT_MILLIS} ms, poi accoda comunque. Così una sincronizzazione grande non riempie la
+ * coda di IO di tile da 32 KB (memoria e ritardo dei tile della mappa limitati: ~10 ms per tile, GUIDE §18) e il peer
+ * rallenta le richieste da sé, senza cambiare {@link LinkStore}. Sul thread di IO non si aspetta mai.
+ * <p>
  * Una sola istanza per {@link MapStorage}: i listener restano registrati sugli store finché questi vivono.
  */
 public final class WorldLinkStore implements LinkStore {
@@ -48,6 +56,10 @@ public final class WorldLinkStore implements LinkStore {
 	/** Durata massima di un passo del calcolo dei digest sul thread di IO. */
 	static final long SLICE_MILLIS = 25;
 	private static final List<DimKey> VANILLA = List.of(DimKey.OVERWORLD, DimKey.NETHER, DimKey.END);
+	/** Tile remoti accodati e non ancora uniti al massimo; oltre {@link #applyTile} aspetta (WP-117). */
+	static final int MAX_QUEUED_TILES = 16;
+	/** Attesa massima di {@link #applyTile} per un posto in coda; poi il tile si accoda comunque. */
+	static final long MAX_TILE_WAIT_MILLIS = 10_000;
 
 	private final MapStorage storage;
 	private final IoExecutor io;
@@ -57,6 +69,8 @@ public final class WorldLinkStore implements LinkStore {
 	private final Map<DimKey, Integer> mergedSinceFlush = new HashMap<>();
 	/** Dimensioni vanilla con dati nella cartella del mondo (lette sul thread di IO alla costruzione). */
 	private volatile Set<DimKey> onDisk = Set.of();
+	/** Posti per i tile remoti in coda (WP-117): uno preso in {@link #applyTile}, reso a merge finito. */
+	private final Semaphore tileSlots = new Semaphore(MAX_QUEUED_TILES);
 
 	public WorldLinkStore(MapStorage storage, IoExecutor io) {
 		this.storage = Objects.requireNonNull(storage, "storage");
@@ -115,13 +129,57 @@ public final class WorldLinkStore implements LinkStore {
 		}
 	}
 
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * Con {@value #MAX_QUEUED_TILES} tile già in coda aspetta che il thread di IO ne unisca uno (contropressione verso
+	 * il peer, al più {@value #MAX_TILE_WAIT_MILLIS} ms): non va chiamato dal main thread.
+	 */
 	@Override
 	public void applyTile(DimKey dim, int tileX, int tileZ, byte[] cells) {
 		RemoteMerge.checkTile(tileX, tileZ, cells);
 		DimensionStore store = openOrNull(dim);
-		if (store != null) {
-			io.run(() -> merge(store, s -> RemoteMerge.applyTile(s, tileX, tileZ, cells), true));
+		if (store == null) {
+			return;
 		}
+		boolean slot = acquireTileSlot();
+		CompletableFuture<Void> queued = io.run(() -> {
+			try {
+				merge(store, s -> RemoteMerge.applyTile(s, tileX, tileZ, cells), true);
+			} catch (RuntimeException e) {
+				LOG.warn("Merge del tile remoto {} {},{} fallito", dim.id(), tileX, tileZ, e);
+			} finally {
+				if (slot) {
+					tileSlots.release();
+				}
+			}
+		});
+		// Il task non lancia: il future fallisce solo se l'executor è chiuso, e allora il task non girerà.
+		if (slot && queued.isCompletedExceptionally()) {
+			tileSlots.release();
+		}
+	}
+
+	/** Un posto in coda per un tile: aspetta al più {@value #MAX_TILE_WAIT_MILLIS} ms, mai sul thread di IO. */
+	private boolean acquireTileSlot() {
+		if (io.isIoThread()) {
+			return tileSlots.tryAcquire();
+		}
+		try {
+			if (tileSlots.tryAcquire(MAX_TILE_WAIT_MILLIS, TimeUnit.MILLISECONDS)) {
+				return true;
+			}
+			LOG.debug("Merge dei tile remoti in ritardo di oltre {} ms: tile accodato senza attendere",
+					MAX_TILE_WAIT_MILLIS);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+		return false;
+	}
+
+	/** Tile remoti accodati e non ancora uniti (test). */
+	int queuedTiles() {
+		return MAX_QUEUED_TILES - tileSlots.availablePermits();
 	}
 
 	@Override

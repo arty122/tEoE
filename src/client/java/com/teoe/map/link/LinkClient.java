@@ -1,0 +1,538 @@
+package com.teoe.map.link;
+
+import com.teoe.map.core.CellState;
+import com.teoe.map.core.DimKey;
+import com.teoe.map.link.LinkProtocol.HubInfo;
+import com.teoe.map.link.LinkProtocol.Member;
+
+import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.net.InetAddress;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.SplittableRandom;
+import java.util.function.LongSupplier;
+import java.util.random.RandomGenerator;
+
+/**
+ * La condivisione tra istanze come la usa il gioco (WP-117, guida §7.1): un'elezione ({@link HubElection}, WP-116),
+ * l'hub quando tocca a questa istanza ({@link LinkHub}, WP-115) e il peer ({@link LinkPeer}), con le stanze, l'uscita
+ * delle classificazioni locali, i messaggi per la chat e lo stato per la riga della config. Java puro: il collante
+ * con Minecraft ({@code session.LinkBinding}) gli passa un {@link Host} (main thread e chat).
+ * <ul>
+ *   <li><b>Avvio</b> ({@link #start()}): id dell'istanza casuale a ogni avvio, elezione e peer subito (anche nel menu
+ *   principale, così l'hub esiste già); l'hub parte dentro {@link HubElection.HubStarter} dal {@code ServerSocket} già
+ *   aperto dall'elezione. Una nuova config si applica chiudendo questo oggetto e creandone un altro.</li>
+ *   <li><b>Stanze:</b> {@link #enterRoom} al JOIN di un server (mai in singleplayer: {@link #roomFor}),
+ *   {@link #leaveRoom} al DISCONNECT, prima della chiusura dello storage; {@link #resync} rientra nella stanza e rifà
+ *   la sincronizzazione (dopo un import da XaeroPlus).</li>
+ *   <li><b>Uscita:</b> {@link #offerCell} solo con le classificazioni locali (dal sink della sessione); la coda
+ *   limitata è quella del peer ({@link LinkPeer.Options#maxPendingCells()}), senza allocazioni per cella.</li>
+ *   <li><b>Messaggi</b> ({@link Notice}): solo ai cambi di stato e solo dentro un server (fuori finiscono nel log);
+ *   all'ingresso in un server un problema in corso (token, versione, rete) si ripete una volta. Le entrate e le uscite
+ *   dalla stanza si annunciano quando i membri restano fermi per {@value #MEMBERS_SETTLE_MILLIS} ms: un'istanza che
+ *   rientra (riconnessione, sincronizzazione dopo un import) non fa comparire "uscito" ed "entrato".</li>
+ * </ul>
+ * <b>Thread:</b> i metodi pubblici e lo stato si usano solo dal main thread; le callback del peer (thread di rete) e
+ * dell'elezione (thread dell'elezione) passano al main thread con {@link Host#execute}. Dopo {@link #close()} gli
+ * eventi in arrivo si ignorano.
+ */
+public final class LinkClient implements AutoCloseable {
+	private static final Logger LOG = LoggerFactory.getLogger("teoe_map/link");
+
+	/** Caratteri minimi del token: più corto (o vuoto) la condivisione resta ferma. */
+	public static final int MIN_TOKEN_LENGTH = 16;
+	/** Caratteri del token generato dal bottone della config. */
+	public static final int TOKEN_LENGTH = 32;
+	/** Caratteri massimi del token (campo della config). */
+	public static final int MAX_TOKEN_LENGTH = 128;
+	public static final int DEFAULT_PORT = 47321;
+	/** Porte sotto 1024 riservate al sistema. */
+	public static final int MIN_PORT = 1024;
+	/** In LAN serve anche la UDP {@code porta + 1}. */
+	public static final int MAX_PORT = 65534;
+	/** Quanto devono restare fermi i membri della stanza prima di annunciare entrate e uscite. */
+	static final long MEMBERS_SETTLE_MILLIS = 1_500;
+	/** Prefisso delle chiavi dei messaggi in chat. */
+	static final String CHAT = "teoe_map.link.chat.";
+	/** Alfabeto del token generato: lettere e cifre senza quelle che si confondono (0/O, 1/l/I). */
+	private static final String TOKEN_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+
+	/** Le opzioni della scheda <i>Condivisione</i> salvate. */
+	public record Settings(boolean enabled, String token, boolean lan, int port) {
+		public Settings {
+			token = normalizeToken(token);
+		}
+
+		/** Accesa e con un token valido: la condivisione gira. */
+		public boolean active() {
+			return enabled && validToken(token) && port >= MIN_PORT && port <= MAX_PORT;
+		}
+
+		/** Mai il token nel log. */
+		@Override
+		public String toString() {
+			return "Settings[enabled=" + enabled + ", token=" + token.length() + " caratteri, lan=" + lan + ", port="
+					+ port + "]";
+		}
+	}
+
+	/** Quello che serve dal gioco. */
+	public interface Host {
+		/** Esegue {@code task} sul main thread (in gioco {@code Minecraft.execute}). */
+		void execute(Runnable task);
+
+		/** Un messaggio per la chat; chiamato sul main thread. */
+		void notice(Notice notice);
+	}
+
+	/** Il tono di un messaggio in chat: {@code ERROR} va anche nel log. */
+	public enum Tone {
+		INFO,
+		WARN,
+		ERROR
+	}
+
+	/** Un messaggio per la chat: chiave di traduzione, tono e argomenti (testi e numeri). */
+	public record Notice(String key, Tone tone, List<Object> args) {
+		public Notice {
+			Objects.requireNonNull(key, "key");
+			Objects.requireNonNull(tone, "tone");
+			args = List.copyOf(args);
+		}
+
+		Notice(String key, Tone tone, Object... args) {
+			this(key, tone, List.of(args));
+		}
+	}
+
+	/** Tempi e limiti di peer, hub ed elezione: {@link #DEFAULTS} in gioco, più brevi nei test. */
+	public record Options(LinkPeer.Options peer, LinkHub.Options hub, HubElection.Timing election) {
+		public static final Options DEFAULTS = new Options(LinkPeer.Options.DEFAULTS, LinkHub.Options.DEFAULTS,
+				HubElection.Timing.DEFAULT);
+	}
+
+	private static volatile @Nullable String machineName;
+
+	private final Settings settings;
+	private final String playerName;
+	private final Host host;
+	private final LongSupplier clock;
+	private final long instanceId;
+	private final HubElection election;
+	private final LinkPeer peer;
+
+	// Solo main thread.
+	private HubElection.Status electionStatus = new HubElection.Status(HubElection.State.SEARCHING, null, null, null);
+	private boolean started;
+	private boolean closed;
+	private boolean connected;
+	private @Nullable HubInfo hub;
+	private LinkListener.@Nullable Reason rejected;
+	private @Nullable String room;
+	private @Nullable LinkStore roomStore;
+	/** Gli ultimi membri della stanza ricevuti; {@code null} prima della risposta dell'hub. */
+	private @Nullable List<Member> members;
+	/** I membri già annunciati in chat; {@code null} finché non si è annunciato l'ingresso nella stanza. */
+	private @Nullable List<Member> reported;
+	private long membersChangedAt;
+	private boolean lostAnnounced;
+	private HubElection.@Nullable Problem announcedProblem;
+	private LinkListener.@Nullable Reason announcedReject;
+
+	/**
+	 * @param settings   opzioni salvate, {@link Settings#active()}
+	 * @param playerName nome del giocatore di questa istanza (nel {@code JOIN} e nell'{@code HUB_INFO})
+	 * @param clock      millisecondi monotoni (in gioco {@code System.nanoTime() / 1e6})
+	 */
+	public LinkClient(Settings settings, String playerName, Host host, Options options, LongSupplier clock) {
+		if (!settings.active()) {
+			throw new IllegalArgumentException("condivisione non attiva: " + settings);
+		}
+		this.settings = settings;
+		this.playerName = Objects.requireNonNull(playerName, "playerName");
+		this.host = Objects.requireNonNull(host, "host");
+		this.clock = Objects.requireNonNull(clock, "clock");
+		this.instanceId = LinkCrypto.randomLong();
+		String token = settings.token();
+		HubElection.HubStarter starter = bound -> LinkHub.start(bound, token,
+				new HubInfo(instanceId, playerName, machineName()), options.hub());
+		this.election = new HubElection(settings.lan() ? HubElection.Mode.LAN : HubElection.Mode.LOCAL,
+				settings.port(), instanceId, starter, HubElection.systemNetwork(token), HubElection.Clock.SYSTEM,
+				new SplittableRandom(), options.election());
+		this.peer = new LinkPeer(token, instanceId, election, new Listener(), options.peer());
+	}
+
+	// ------------------------------------------------------------------ parti pure
+
+	/** Il token è abbastanza lungo per la condivisione. */
+	public static boolean validToken(@Nullable String token) {
+		return token != null && token.length() >= MIN_TOKEN_LENGTH;
+	}
+
+	/** Il token come si salva: senza spazi all'inizio e alla fine, al più {@value #MAX_TOKEN_LENGTH} caratteri. */
+	public static String normalizeToken(@Nullable String token) {
+		if (token == null) {
+			return "";
+		}
+		String t = token.strip();
+		return t.length() > MAX_TOKEN_LENGTH ? t.substring(0, MAX_TOKEN_LENGTH) : t;
+	}
+
+	/** Un carattere ammesso nel campo del token: ASCII stampabile senza spazio. */
+	public static boolean tokenChar(int ch) {
+		return ch > ' ' && ch < 0x7F;
+	}
+
+	/** Un token nuovo di {@value #TOKEN_LENGTH} caratteri (in gioco con {@code SecureRandom}). */
+	public static String newToken(RandomGenerator random) {
+		StringBuilder b = new StringBuilder(TOKEN_LENGTH);
+		for (int i = 0; i < TOKEN_LENGTH; i++) {
+			b.append(TOKEN_ALPHABET.charAt(random.nextInt(TOKEN_ALPHABET.length())));
+		}
+		return b.toString();
+	}
+
+	/**
+	 * La stanza di una sessione: l'id del mondo in multiplayer, {@code null} in singleplayer (due mondi con lo stesso
+	 * nome di cartella non sono lo stesso mondo).
+	 */
+	public static @Nullable String roomFor(String worldId, boolean singleplayer) {
+		return singleplayer ? null : Objects.requireNonNull(worldId, "worldId");
+	}
+
+	/**
+	 * Il nome di questo PC per l'{@code HUB_INFO}: può chiedere al DNS, quindi si chiama dal thread dell'elezione (mai
+	 * dal main thread); il risultato resta in memoria.
+	 */
+	static String machineName() {
+		String name = machineName;
+		if (name != null) {
+			return name;
+		}
+		try {
+			name = InetAddress.getLocalHost().getHostName();
+		} catch (Exception e) {
+			name = null;
+		}
+		if (name == null || name.isBlank()) {
+			name = System.getenv("COMPUTERNAME");
+		}
+		if (name == null || name.isBlank()) {
+			name = System.getenv("HOSTNAME");
+		}
+		if (name == null || name.isBlank()) {
+			name = "?";
+		}
+		machineName = name;
+		return name;
+	}
+
+	// ------------------------------------------------------------------ ciclo di vita (main thread)
+
+	public long instanceId() {
+		return instanceId;
+	}
+
+	public Settings settings() {
+		return settings;
+	}
+
+	/** Avvia elezione e peer (una volta sola). */
+	public void start() {
+		if (started || closed) {
+			return;
+		}
+		started = true;
+		election.setStatusListener(s -> host.execute(() -> onElection(s)));
+		election.start();
+		peer.start();
+		LOG.info("Condivisione avviata: {} sulla porta {}, istanza {}", settings.lan() ? "LAN" : "solo questo PC",
+				settings.port(), Long.toHexString(instanceId));
+	}
+
+	/** Chiude peer, hub ed elezione senza bloccare (l'hub lo chiude il thread dell'elezione). */
+	@Override
+	public void close() {
+		if (closed) {
+			return;
+		}
+		closed = true;
+		peer.close();
+		election.close();
+		LOG.info("Condivisione fermata");
+	}
+
+	/**
+	 * Aspetta al più {@code millis} che l'elezione abbia chiuso hub e socket (alla chiusura del client: le altre
+	 * istanze vedono subito la connessione chiusa). Dopo {@link #close()}.
+	 *
+	 * @return {@code true} se si è chiusa in tempo
+	 */
+	public boolean awaitClosed(long millis) {
+		long deadline = System.nanoTime() + millis * 1_000_000L;
+		while (election.status().state() != HubElection.State.CLOSED) {
+			if (System.nanoTime() - deadline > 0) {
+				return false;
+			}
+			try {
+				Thread.sleep(5);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Entra nella stanza {@code worldId} (JOIN di un server): le celle e i tile ricevuti vanno in {@code store}. Un
+	 * problema in corso (rete, token, versione) si ripete in chat una volta.
+	 */
+	public void enterRoom(String worldId, LinkStore store) {
+		room = Objects.requireNonNull(worldId, "worldId");
+		roomStore = Objects.requireNonNull(store, "store");
+		members = null;
+		reported = null;
+		peer.join(worldId, playerName, store);
+		if (electionStatus.state() == HubElection.State.UNAVAILABLE) {
+			emit(unavailableNotice(electionStatus.problem()));
+		} else if (rejected != null && !connected) {
+			emit(rejectNotice(rejected));
+		}
+	}
+
+	/** Esce dalla stanza (DISCONNECT): si chiama prima di chiudere lo storage del mondo. */
+	public void leaveRoom() {
+		room = null;
+		roomStore = null;
+		members = null;
+		reported = null;
+		peer.leave();
+	}
+
+	/**
+	 * Rientra nella stanza attuale e rifà la sincronizzazione (le celle importate da XaeroPlus non passano dal sink).
+	 * Nessun effetto fuori da una stanza.
+	 */
+	public void resync() {
+		String r = room;
+		LinkStore store = roomStore;
+		if (r != null && store != null) {
+			peer.join(r, playerName, store);
+			LOG.info("Condivisione: nuova sincronizzazione della stanza {}", r);
+		}
+	}
+
+	/** La stanza attuale, {@code null} fuori da un server. */
+	public @Nullable String room() {
+		return room;
+	}
+
+	/** Una classificazione locale scritta nello store: va alle altre istanze della stanza (non blocca). */
+	public void offerCell(DimKey dim, int cx, int cz, CellState state) {
+		if (room != null && !closed) {
+			peer.offerCell(dim, cx, cz, state.id());
+		}
+	}
+
+	/** Ogni tick: annuncia entrate e uscite dalla stanza quando i membri restano fermi. */
+	public void tick() {
+		List<Member> now = members;
+		List<Member> before = reported;
+		if (closed || now == null || before == null || now == before
+				|| clock.getAsLong() - membersChangedAt < MEMBERS_SETTLE_MILLIS) {
+			return;
+		}
+		Set<Long> beforeIds = ids(before);
+		Set<Long> nowIds = ids(now);
+		for (Member m : now) {
+			if (m.id() != instanceId && !beforeIds.contains(m.id())) {
+				emit(new Notice(CHAT + "joined", Tone.INFO, m.playerName()));
+			}
+		}
+		for (Member m : before) {
+			if (m.id() != instanceId && !nowIds.contains(m.id())) {
+				emit(new Notice(CHAT + "left", Tone.INFO, m.playerName()));
+			}
+		}
+		reported = now;
+	}
+
+	/** Lo stato per la riga della config. */
+	public LinkStatus.Snapshot status() {
+		LinkStatus.Phase phase;
+		if (electionStatus.state() == HubElection.State.UNAVAILABLE) {
+			phase = LinkStatus.Phase.UNAVAILABLE;
+		} else if (!connected && rejected == LinkListener.Reason.TOKEN) {
+			phase = LinkStatus.Phase.REJECTED_TOKEN;
+		} else if (!connected && rejected == LinkListener.Reason.VERSION) {
+			phase = LinkStatus.Phase.REJECTED_VERSION;
+		} else if (connected && hub != null) {
+			phase = LinkStatus.Phase.CONNECTED;
+		} else {
+			phase = LinkStatus.Phase.SEARCHING;
+		}
+		HubInfo h = connected ? hub : null;
+		List<String> names = null;
+		if (room != null && members != null) {
+			names = members.stream().map(Member::playerName).toList();
+		}
+		return new LinkStatus.Snapshot(phase, settings.lan(), settings.port(), electionStatus.problem(),
+				h == null ? null : h.playerName(), h == null ? null : h.machineName(),
+				h != null && h.hubId() == instanceId, names);
+	}
+
+	// ------------------------------------------------------------------ eventi (main thread)
+
+	void onElection(HubElection.Status s) {
+		if (closed) {
+			return;
+		}
+		electionStatus = s;
+		if (s.state() == HubElection.State.UNAVAILABLE) {
+			if (s.problem() != announcedProblem) {
+				announcedProblem = s.problem();
+				LOG.warn("Condivisione non disponibile ({}): {}", s.problem(), s.detail());
+				emit(unavailableNotice(s.problem()));
+			}
+		} else {
+			announcedProblem = null;
+		}
+	}
+
+	void onConnected(HubInfo h) {
+		if (closed) {
+			return;
+		}
+		connected = true;
+		hub = h;
+		rejected = null;
+		announcedReject = null;
+		lostAnnounced = false;
+		members = null;
+		reported = null;
+		LOG.info("Condivisione: collegato all'hub di {} su {}{}", h.playerName(), h.machineName(),
+				h.hubId() == instanceId ? " (questa istanza)" : "");
+	}
+
+	void onDisconnected(LinkListener.Reason reason, String detail) {
+		if (closed) {
+			return;
+		}
+		boolean was = connected;
+		connected = false;
+		hub = null;
+		members = null;
+		reported = null;
+		switch (reason) {
+			case TOKEN, VERSION -> {
+				rejected = reason;
+				if (announcedReject != reason) {
+					announcedReject = reason;
+					emit(rejectNotice(reason));
+				}
+			}
+			case CLOSED, REKEY -> {
+				// chiusura nostra o chiavi nuove (ricollegamento immediato): niente da dire
+			}
+			default -> {
+				rejected = null;
+				announcedReject = null;
+				if (was && !lostAnnounced) {
+					lostAnnounced = true;
+					emit(new Notice(CHAT + "lost", Tone.WARN));
+				}
+			}
+		}
+	}
+
+	void onMembers(String worldId, List<Member> list) {
+		if (closed || room == null || !room.equals(worldId)) {
+			return;
+		}
+		members = list;
+		if (reported == null) {
+			reported = list;
+			emit(roomNotice(list.size()));
+		} else {
+			membersChangedAt = clock.getAsLong();
+		}
+	}
+
+	void onSyncFinished(long otherId, boolean asNew, int received, int sent) {
+		if (!closed) {
+			LOG.info("Condivisione: sincronizzazione con {} finita ({}): {} tile ricevuti, {} mandati",
+					Long.toHexString(otherId), asNew ? "nuovo arrivato" : "partner", received, sent);
+		}
+	}
+
+	// ------------------------------------------------------------------ messaggi
+
+	private Notice roomNotice(int n) {
+		HubInfo h = hub;
+		if (h != null && h.hubId() == instanceId) {
+			return new Notice(CHAT + "connected_hub", Tone.INFO, n);
+		}
+		return new Notice(CHAT + "connected_peer", Tone.INFO, h == null ? "?" : h.playerName(),
+				h == null ? "?" : h.machineName(), n);
+	}
+
+	private Notice unavailableNotice(HubElection.@Nullable Problem problem) {
+		if (problem == HubElection.Problem.PORT_BUSY) {
+			return new Notice(CHAT + "port_busy", Tone.ERROR, settings.port());
+		}
+		if (problem == HubElection.Problem.MULTICAST) {
+			return new Notice(CHAT + "multicast", Tone.ERROR);
+		}
+		return new Notice(CHAT + "network", Tone.ERROR);
+	}
+
+	private static Notice rejectNotice(LinkListener.Reason reason) {
+		return new Notice(CHAT + (reason == LinkListener.Reason.VERSION ? "version" : "token"), Tone.ERROR);
+	}
+
+	/** In chat solo dentro un server; fuori (menu, singleplayer) nel log. */
+	private void emit(Notice n) {
+		if (room != null) {
+			host.notice(n);
+		} else {
+			LOG.info("Condivisione (fuori da un server): {} {}", n.key(), n.args());
+		}
+	}
+
+	private static Set<Long> ids(List<Member> list) {
+		Set<Long> out = new HashSet<>();
+		for (Member m : list) {
+			out.add(m.id());
+		}
+		return out;
+	}
+
+	/** Le callback del peer, dal thread di rete al main thread. */
+	private final class Listener implements LinkListener {
+		@Override
+		public void connected(HubInfo h) {
+			host.execute(() -> onConnected(h));
+		}
+
+		@Override
+		public void disconnected(Reason reason, String detail) {
+			host.execute(() -> onDisconnected(reason, detail));
+		}
+
+		@Override
+		public void members(String worldId, List<Member> list) {
+			host.execute(() -> onMembers(worldId, list));
+		}
+
+		@Override
+		public void syncFinished(long otherId, boolean asNew, int tilesReceived, int tilesSent) {
+			host.execute(() -> onSyncFinished(otherId, asNew, tilesReceived, tilesSent));
+		}
+	}
+}

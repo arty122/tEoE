@@ -8,6 +8,7 @@ import com.teoe.map.compat.Chunks;
 import com.teoe.map.core.CellState;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.WorldId;
+import com.teoe.map.link.WorldLinkStore;
 import com.teoe.map.nav.follow.TrailLogs;
 import com.teoe.map.storage.DimensionStore;
 import com.teoe.map.storage.MapStorage;
@@ -47,6 +48,10 @@ import java.util.concurrent.Executor;
  * {@code reportInitial} e il registro, con l'esito del classificatore e se ha scritto la cella) e ogni upgrade tardivo
  * riuscito, sul main thread.
  * <p>
+ * <b>Condivisione tra istanze</b> (WP-117, {@link LinkBinding}): ogni classificazione iniziale che
+ * {@code reportInitial} scrive e ogni {@code SOFT_OLD} riuscito vanno alle altre istanze della stanza; le celle remote
+ * entrano dallo store della condivisione ({@link #linkStore()}) e non passano dal sink.
+ * <p>
  * <b>Thread:</b> lo stato dei chunk caricati si tocca solo dal main thread; il sink riaccoda sul main thread i report
  * che arrivano da altri thread. {@link #current()} e le chiusure sono thread-safe.
  */
@@ -67,6 +72,8 @@ public final class MapSession {
 	private final LongOpenHashSet loaded = new LongOpenHashSet();
 	private final SoftOldWindow softOldWindow = new SoftOldWindow();
 	private long lastFlushNanos = System.nanoTime();
+	/** La condivisione tra istanze su questo storage (WP-117): una sola, creata alla prima richiesta. */
+	private WorldLinkStore linkStore;
 
 	MapSession(WorldId worldId, MapStorage storage, Executor worker, TrailLogs trailLogs) {
 		this.worldId = worldId;
@@ -90,6 +97,17 @@ public final class MapSession {
 	/** I registri cronologici dei chunk di Overworld, Nether ed End (WP-47, End dal WP-92). Main thread. */
 	public TrailLogs trailLogs() {
 		return trailLogs;
+	}
+
+	/**
+	 * Main thread: lo store della condivisione tra istanze su questo storage (WP-117, {@link LinkBinding}). Uno solo per
+	 * sessione: il suo listener dei digest resta sugli store delle dimensioni finché questi vivono (WP-114).
+	 */
+	WorldLinkStore linkStore() {
+		if (linkStore == null) {
+			linkStore = new WorldLinkStore(storage, SessionManager.io());
+		}
+		return linkStore;
 	}
 
 	/** Main thread, al JOIN: avvia la lettura dei registri cronologici dal disco. */
@@ -223,6 +241,9 @@ public final class MapSession {
 			onMainThread(() -> {
 				DimensionStore store = storage.dimension(dim);
 				boolean written = store.reportInitial(cx, cz, state);
+				if (written) {
+					LinkBinding.offerCell(dim, cx, cz, state); // WP-117: solo le classificazioni locali scritte
+				}
 				// WP-47: l'arrivo entra sempre nel registro (anche se il tile aveva già la cella).
 				trailLogs.add(dim, cx, cz, state);
 				if (!isLoaded(dim, cx, cz)) {
@@ -255,6 +276,7 @@ public final class MapSession {
 				if (softOldWindow.signal(cx, cz, System.nanoTime(), SoftOldWindow.MIN_SIGNALS)
 						&& storage.dimension(dim).reportSoftOld(cx, cz)) {
 					softOldWindow.remove(cx, cz); // un solo upgrade per chunk
+					LinkBinding.offerCell(dim, cx, cz, CellState.SOFT_OLD); // WP-117
 					ChunkEvents.reclassified(dim, cx, cz, CellState.OLD, CellState.SOFT_OLD); // WP-49
 				}
 			});
