@@ -141,23 +141,30 @@ final class TileStore implements DimensionStore {
 
 	@Override
 	public boolean reportLateNew(int cx, int cz) {
-		return reportUpgrade(cx, cz, LATE_NEW_FROM, NEW_ID);
+		return reportUpgrade(cx, cz, LATE_NEW_FROM, NEW_ID, true);
 	}
 
 	@Override
 	public boolean reportSoftOld(int cx, int cz) {
-		return reportUpgrade(cx, cz, SOFT_OLD_FROM, SOFT_OLD_ID);
+		return reportUpgrade(cx, cz, SOFT_OLD_FROM, SOFT_OLD_ID, true);
+	}
+
+	@Override
+	public boolean reportRemoteSoftOld(int cx, int cz) {
+		// WP-114: SOFT_OLD da un'altra istanza, senza il controllo di upgradeable (GUIDE §5.2)
+		return reportUpgrade(cx, cz, SOFT_OLD_FROM, SOFT_OLD_ID, false);
 	}
 
 	/**
-	 * Upgrade tardivo di una cella upgradeable verso lo stato {@code toId}, se il suo stato attuale è in {@code fromIds}
-	 * (bitmask sugli id 0..15). Se la catena non è tutta pronta in RAM si completa sul thread di IO.
+	 * Upgrade di una cella verso lo stato {@code toId}, se il suo stato attuale è in {@code fromIds} (bitmask sugli id
+	 * 0..15) e, con {@code needUpgradeable}, se la posizione è upgradeable. Se la catena non è tutta pronta in RAM si
+	 * completa sul thread di IO: subito se è il thread chiamante (WP-114, merge remoto), altrimenti accodata.
 	 */
-	private boolean reportUpgrade(int cx, int cz, int fromIds, int toId) {
+	private boolean reportUpgrade(int cx, int cz, int fromIds, int toId, boolean needUpgradeable) {
 		long pos = LongHashSet.pack(cx, cz);
 		synchronized (lock) {
 			checkOpen();
-			if (!upgradeable.contains(pos)) {
+			if (needUpgradeable && !upgradeable.contains(pos)) {
 				return false;
 			}
 			boolean ready = true;
@@ -169,22 +176,32 @@ final class TileStore implements DimensionStore {
 			if (ready) {
 				return applyUpgrade(cx, cz, chain, fromIds, toId);
 			}
+			if (io.isIoThread()) {
+				boolean done = applyUpgrade(cx, cz, readyChain(cx, cz), fromIds, toId);
+				trim();
+				return done;
+			}
 		}
 		io.run(() -> {
 			synchronized (lock) {
-				if (closeFuture != null || !upgradeable.contains(pos)) {
+				if (closeFuture != null || (needUpgradeable && !upgradeable.contains(pos))) {
 					return;
 				}
-				Tile[] c = new Tile[LEVELS];
-				for (int l = 0; l < LEVELS; l++) {
-					c[l] = acquire(l, cx, cz); // sul thread di IO legge subito i tile mancanti
-					ensureReady(c[l]);
-				}
-				applyUpgrade(cx, cz, c, fromIds, toId);
+				applyUpgrade(cx, cz, readyChain(cx, cz), fromIds, toId);
 				trim();
 			}
 		});
 		return true;
+	}
+
+	/** Sul thread di IO, sotto lock: la catena L0..L8 del chunk, con i tile mancanti letti subito e pronti. */
+	private Tile[] readyChain(int cx, int cz) {
+		Tile[] c = new Tile[LEVELS];
+		for (int l = 0; l < LEVELS; l++) {
+			c[l] = acquire(l, cx, cz); // sul thread di IO legge subito i tile mancanti
+			ensureReady(c[l]);
+		}
+		return c;
 	}
 
 	/**
@@ -295,6 +312,13 @@ final class TileStore implements DimensionStore {
 	public boolean hasTile(TileKey key) {
 		synchronized (lock) {
 			return index.contains(key);
+		}
+	}
+
+	@Override
+	public long[] tilesL0() {
+		synchronized (lock) {
+			return index.keysAt(0);
 		}
 	}
 

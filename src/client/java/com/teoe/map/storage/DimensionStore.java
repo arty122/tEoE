@@ -45,6 +45,22 @@ public interface DimensionStore extends AutoCloseable {
 	 */
 	boolean reportSoftOld(int cx, int cz);
 
+	/**
+	 * {@code SOFT_OLD} arrivato da un'altra istanza (WP-114, merge remoto, GUIDE §7.1): porta la cella a
+	 * {@link CellState#SOFT_OLD} solo se è {@link CellState#OLD}, <b>senza</b> il controllo di {@code upgradeable}
+	 * (che non cambia); ogni altro stato, {@code EMPTY} compreso, resta com'è. La catena dei livelli ≥ 1 si ricalcola
+	 * come in {@link #reportSoftOld}. Il controllo "solo nel Nether" è di chi chiama.
+	 * <p>
+	 * Dal thread di IO la catena mancante si legge subito e il risultato è esatto; da un altro thread, se qualche tile
+	 * della catena non è in RAM, l'upgrade si completa sul thread di IO.
+	 * <p>
+	 * Default: {@link UnsupportedOperationException} (per gli store di prova, che non lo usano).
+	 * @return true se la cella è stata portata a SOFT_OLD o se l'upgrade è stato accodato
+	 */
+	default boolean reportRemoteSoftOld(int cx, int cz) {
+		throw new UnsupportedOperationException("reportRemoteSoftOld");
+	}
+
 	/** Rimuove la posizione da upgradeable. */
 	void onChunkUnload(int cx, int cz);
 
@@ -73,6 +89,18 @@ public interface DimensionStore extends AutoCloseable {
 
 	/** Dall'indice, senza IO. Prima che l'indice sia stato letto conosce solo i tile creati in questa sessione. */
 	boolean hasTile(TileKey key);
+
+	/**
+	 * I tile L0 dell'indice (WP-114, digest della condivisione tra istanze), impacchettati con {@code tileX} nei 32
+	 * bit alti e {@code tileZ} nei bassi; compresi quelli creati in questa sessione e non ancora scritti. Senza IO.
+	 * Va chiamato dal thread di IO: lì, per l'ordine FIFO, l'indice del disco è già stato letto (da un altro thread
+	 * potrebbe mancare).
+	 * <p>
+	 * Default: {@link UnsupportedOperationException} (per gli store di prova, che non lo usano).
+	 */
+	default long[] tilesL0() {
+		throw new UnsupportedOperationException("tilesL0");
+	}
 
 	/** Notifica i {@link TileKey} (tutti i livelli) modificati. */
 	void addListener(TileChangeListener l);
