@@ -4,6 +4,7 @@ import com.teoe.map.core.DimKey;
 
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -38,6 +39,11 @@ public final class MapStorage implements AutoCloseable {
 			throw new IllegalStateException("MapStorage chiuso");
 		}
 		return dims.computeIfAbsent(dim, d -> new TileStore(root.resolve(d.folderName()), d, io, options));
+	}
+
+	/** Le dimensioni il cui store è aperto (WP-114: le custom si conoscono solo così, la cartella non ha l'id). */
+	public Set<DimKey> openDimensions() {
+		return Set.copyOf(dims.keySet());
 	}
 
 	/**
