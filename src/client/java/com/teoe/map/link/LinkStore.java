@@ -9,7 +9,8 @@ import java.util.concurrent.CompletableFuture;
  * I dati della mappa visti dal trasporto (WP-115): digest e celle dei tile L0 da mandare, merge di quelli ricevuti.
  * Implementazione in gioco: {@code WorldLinkStore}; nei test del trasporto un falso in memoria.
  * <p>
- * <b>Thread:</b> si chiama da qualunque thread e non aspetta mai: il lavoro va sul thread di IO.
+ * <b>Thread:</b> si chiama da qualunque thread e non aspetta mai (tranne {@link #applyTile}, sotto): il lavoro va sul
+ * thread di IO.
  */
 public interface LinkStore {
 	/** Byte delle celle di un tile L0: 256 × 256 celle da 4 bit, stesso layout di {@code StateTile}. */
@@ -24,7 +25,11 @@ public interface LinkStore {
 	/** Accoda il merge di celle remote (classificate in tempo reale da un'altra istanza). */
 	void applyCells(DimKey dim, CellBatch cells);
 
-	/** Accoda il merge di un tile L0 remoto intero ({@link #TILE_CELL_BYTES} byte, sincronizzazione all'ingresso). */
+	/**
+	 * Accoda il merge di un tile L0 remoto intero ({@link #TILE_CELL_BYTES} byte, sincronizzazione all'ingresso). Può
+	 * aspettare un po' se il merge è indietro (WP-117: contropressione verso il peer, che lo chiama dal thread di rete):
+	 * mai dal main thread.
+	 */
 	void applyTile(DimKey dim, int tileX, int tileZ, byte[] cells);
 
 	/** Le dimensioni con dati nella cartella del mondo. */

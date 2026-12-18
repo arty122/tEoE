@@ -34,6 +34,10 @@ import java.util.concurrent.TimeoutException;
  * {@code .minecraft} lo tiene, la sessione non si apre (la mod non scrive nulla nella cartella) e un messaggio in chat
  * lo dice; si riprova a ogni JOIN. Con un errore di IO (file system di sola lettura o senza lock) si continua senza
  * lock, con un warning.
+ * <p>
+ * <b>Condivisione tra istanze</b> (WP-117, {@link LinkBinding}): al JOIN di un server, dopo l'apertura della sessione,
+ * si entra nella stanza del mondo (in singleplayer no); al DISCONNECT (e al cambio di mondo) si esce prima di chiudere
+ * lo storage; a {@code CLIENT_STOPPING} si chiudono peer e hub prima del flush finale.
  */
 public final class SessionManager {
 	public static final String WORKER_THREAD_NAME = "teoe-map-classify";
@@ -102,6 +106,7 @@ public final class SessionManager {
 				old.syncLevel(handler.getLevel());
 				return;
 			}
+			LinkBinding.leaveWorld(old); // WP-117: LEAVE prima della chiusura dello storage
 			closeQuietly(old);
 		}
 		if (!lockFolder(client)) {
@@ -114,6 +119,7 @@ public final class SessionManager {
 		MapSession.setCurrent(session);
 		session.startTrailLogs();
 		TeoeMapClient.LOGGER.info("Sessione aperta: {} ({})", worldId.id(), root);
+		LinkBinding.enterWorld(session, client.hasSingleplayerServer()); // WP-117: stanza solo in multiplayer
 	}
 
 	/**
@@ -146,7 +152,10 @@ public final class SessionManager {
 	}
 
 	private static void onDisconnect() {
-		MapSession.current().ifPresent(SessionManager::closeQuietly);
+		MapSession.current().ifPresent(s -> {
+			LinkBinding.leaveWorld(s); // WP-117: LEAVE prima della chiusura dello storage
+			closeQuietly(s);
+		});
 	}
 
 	/** Flush finale senza attendere (SPEC §5.4). */
@@ -160,6 +169,7 @@ public final class SessionManager {
 
 	/** Alla chiusura del client si attende il flush: il thread di IO è daemon e le ultime scritture andrebbero perse. */
 	private static void onStopping() {
+		LinkBinding.stop(); // WP-117: peer, hub ed elezione chiusi con un'attesa breve
 		MapSession session = MapSession.current().orElse(null);
 		if (session != null) {
 			TeoeMapClient.LOGGER.info("Chiusura del client: flush di {}", session.worldId().id());

@@ -4,6 +4,7 @@ import com.teoe.map.core.CellState;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.elytra.FlightMode;
 import com.teoe.map.elytra.FlightSettings;
+import com.teoe.map.link.LinkClient;
 import com.teoe.map.minimap.MinimapPosition;
 import com.teoe.map.nav.ElytraEngine;
 import com.teoe.map.nav.baritone.BaritoneSupport;
@@ -23,7 +24,9 @@ import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.IntPredicate;
 import java.util.function.Predicate;
+import java.util.random.RandomGenerator;
 import java.util.regex.Pattern;
 
 /**
@@ -33,8 +36,8 @@ import java.util.regex.Pattern;
  * validazione del testo dei campi numerici e dei colori, e la {@link Draft bozza} su cui lavora la schermata.
  * <p>
  * Le voci sono quelle della schermata di Cloth Config tolta nel WP-76, con le stesse chiavi; dal WP-105 le categorie
- * sono Colori (con l'Overlay), Mappa (con la Minimappa), Navigazione (con l'Elytra) e Import, e nelle schede le voci
- * libere vengono prima dei gruppi, tutti chiusi. Gli stati con un colore e quelli delle trail si prendono da
+ * sono Colori (con l'Overlay), Mappa (con la Minimappa), Navigazione (con l'Elytra) e Import, dal WP-117 anche
+ * Condivisione, e nelle schede le voci libere vengono prima dei gruppi, tutti chiusi. Gli stati con un colore e quelli delle trail si prendono da
  * {@link TeoeMapConfig#STATES}: nessuna voce nomina uno stato a mano.
  * <p>
  * Un campo nuovo della config = una voce qui, nella categoria giusta (GUIDE §3).
@@ -44,6 +47,10 @@ public final class ConfigEntries {
 	public static final String KEY = "teoe_map.config.";
 	/** L'{@link Action} che apre l'import di XaeroPlus (WP-98). */
 	public static final String IMPORT_XAEROPLUS = "map.import_xaeroplus";
+	/** L'{@link Action} che genera il token della condivisione nella bozza e lo copia negli appunti (WP-117). */
+	public static final String LINK_GENERATE_TOKEN = "link.generate_token";
+	/** La {@link StatusLine} della condivisione tra istanze (WP-117). */
+	public static final String LINK_STATUS = "link.status";
 
 	private static final Pattern INTEGER = Pattern.compile("-?\\d+");
 	private static final Pattern DECIMAL = Pattern.compile("-?(\\d+([.,]\\d*)?|[.,]\\d+)");
@@ -118,7 +125,9 @@ public final class ConfigEntries {
 		/** Campo di testo {@code long} senza limiti (il seme). */
 		LONG,
 		/** Campo hex {@code #AARRGGBB}. */
-		COLOR
+		COLOR,
+		/** Campo di testo libero, anche mascherato (WP-117: il token della condivisione). */
+		TEXT
 	}
 
 	/** Una categoria (una scheda della schermata). */
@@ -138,14 +147,23 @@ public final class ConfigEntries {
 					}
 					case Action action -> {
 					}
+					case StatusLine status -> {
+					}
 				}
 			}
 			return out;
 		}
 	}
 
-	/** Un elemento di una categoria: voce, gruppo, nota o bottone. */
-	public sealed interface Node permits Entry, Group, Note, Action {
+	/** Un elemento di una categoria: voce, gruppo, nota, bottone o riga di stato. */
+	public sealed interface Node permits Entry, Group, Note, Action, StatusLine {
+	}
+
+	/**
+	 * Una riga di testo dinamico (WP-117: lo stato della condivisione tra istanze): la schermata sa dall'{@code id} da
+	 * dove prenderlo e lo ricalcola a ogni frame dallo stato del gioco, non dalla bozza. Non è un campo della config.
+	 */
+	public record StatusLine(String id) implements Node {
 	}
 
 	/** Un testo fisso (come {@code colors.note}). */
@@ -191,7 +209,7 @@ public final class ConfigEntries {
 	 * @param <T> il tipo del valore
 	 */
 	public abstract static sealed class Entry<T> implements Node
-			permits BoolEntry, EnumEntry, IntEntry, PercentEntry, DoubleEntry, LongEntry, ColorEntry {
+			permits BoolEntry, EnumEntry, IntEntry, PercentEntry, DoubleEntry, LongEntry, ColorEntry, TextFieldEntry {
 		private final String id;
 		private final String field;
 		private final Kind kind;
@@ -328,6 +346,16 @@ public final class ConfigEntries {
 
 		/** Il carattere si può scrivere nel campo (filtro della digitazione; la validità la decide il parsing). */
 		boolean allowed(char ch);
+
+		/** I caratteri massimi del campo. */
+		default int maxLength() {
+			return 32;
+		}
+
+		/** WP-117: il campo mostra asterischi al posto del testo, tranne mentre lo si modifica. */
+		default boolean masked() {
+			return false;
+		}
 	}
 
 	/** Una voce con uno slider di interi ({@code INT_SLIDER}, {@code PERCENT}). */
@@ -609,6 +637,79 @@ public final class ConfigEntries {
 		public boolean allowed(char ch) {
 			return ch == '#' || Character.digit(ch, 16) >= 0;
 		}
+	}
+
+	/**
+	 * Un testo libero ({@code TEXT}, WP-117), sempre valido: il campo accetta solo i caratteri di {@code allowed} e al
+	 * più {@code maxLength}; il valore salvato è quello di {@code normalize} (es. senza spazi in fondo). Con
+	 * {@code masked} il campo mostra asterischi, tranne mentre lo si modifica.
+	 */
+	public static final class TextFieldEntry extends Entry<String> implements TextEntry {
+		private final int maxLength;
+		private final boolean masked;
+		private final IntPredicate allowed;
+		private final Function<String, String> normalize;
+
+		TextFieldEntry(String id, String field, Label name, @Nullable Label tooltip, Function<TeoeMapConfig, String> get,
+				BiConsumer<TeoeMapConfig, String> set, String def, int maxLength, boolean masked, IntPredicate allowed,
+				Function<String, String> normalize) {
+			super(id, field, Kind.TEXT, name, tooltip, get, set, def);
+			this.maxLength = maxLength;
+			this.masked = masked;
+			this.allowed = allowed;
+			this.normalize = normalize;
+		}
+
+		@Override
+		public String text(TeoeMapConfig c) {
+			return get(c);
+		}
+
+		/** Sempre valido: si salva il testo normalizzato (i caratteri non ammessi li ferma già il filtro del campo). */
+		@Override
+		public boolean setText(TeoeMapConfig c, String text) {
+			StringBuilder b = new StringBuilder(text.length());
+			text.codePoints().filter(allowed).forEach(b::appendCodePoint);
+			set(c, normalize.apply(b.toString()));
+			return true;
+		}
+
+		@Override
+		public boolean allowed(char ch) {
+			return allowed.test(ch);
+		}
+
+		@Override
+		public int maxLength() {
+			return maxLength;
+		}
+
+		@Override
+		public boolean masked() {
+			return masked;
+		}
+	}
+
+	/**
+	 * WP-117: un token nuovo ({@link LinkClient#newToken}) nella <b>bozza</b>, al posto di quello scritto; si salva con
+	 * <i>Fatto</i> come ogni altra voce. La schermata lo copia anche negli appunti.
+	 *
+	 * @return il token
+	 */
+	public static String generateToken(Draft draft, RandomGenerator random) {
+		String token = LinkClient.newToken(random);
+		draft.setText(linkToken(), token);
+		return token;
+	}
+
+	/** La voce del token della condivisione. */
+	static TextFieldEntry linkToken() {
+		for (Entry<?> e : all()) {
+			if (e instanceof TextFieldEntry t && t.field().equals("linkToken")) {
+				return t;
+			}
+		}
+		throw new IllegalStateException("voce del token mancante");
 	}
 
 	// ------------------------------------------------------------------ parsing (puro)
@@ -1009,6 +1110,22 @@ public final class ConfigEntries {
 		out.add(new Category("import", key("import"), List.of(
 				new Action(IMPORT_XAEROPLUS, key(IMPORT_XAEROPLUS), tip(IMPORT_XAEROPLUS),
 						key(IMPORT_XAEROPLUS + ".unavailable")))));
+
+		// WP-117: la condivisione tra istanze, in una scheda a sé: la riga di stato (dalla config salvata) in cima,
+		// poi le voci; il bottone del token subito sotto il campo.
+		out.add(new Category("link", key("link"), List.of(
+				new StatusLine(LINK_STATUS),
+				toggle("link.enabled", "linkEnabled", true, c -> c.linkEnabled, (c, v) -> c.linkEnabled = v,
+						d.linkEnabled),
+				new TextFieldEntry("link.token", "linkToken", key("link.token"),
+						tip("link.token", LinkClient.MIN_TOKEN_LENGTH), c -> c.linkToken, (c, v) -> c.linkToken = v,
+						d.linkToken, LinkClient.MAX_TOKEN_LENGTH, true, LinkClient::tokenChar,
+						LinkClient::normalizeToken),
+				new Action(LINK_GENERATE_TOKEN, key(LINK_GENERATE_TOKEN), tip(LINK_GENERATE_TOKEN),
+						tip(LINK_GENERATE_TOKEN)),
+				toggle("link.lan", "linkLan", true, c -> c.linkLan, (c, v) -> c.linkLan = v, d.linkLan),
+				intField("link.port", "linkPort", c -> c.linkPort, (c, v) -> c.linkPort = v, d.linkPort,
+						TeoeMapConfig.MIN_LINK_PORT, TeoeMapConfig.MAX_LINK_PORT))));
 		return List.copyOf(out);
 	}
 

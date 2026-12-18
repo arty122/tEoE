@@ -10,6 +10,7 @@ import com.teoe.map.draw.Drawing;
 import com.teoe.map.elytra.ElytraSettings;
 import com.teoe.map.elytra.FlightMode;
 import com.teoe.map.elytra.FlightSettings;
+import com.teoe.map.link.LinkClient;
 import com.teoe.map.minimap.MinimapPosition;
 import com.teoe.map.nav.ElytraEngine;
 import com.teoe.map.nav.follow.FollowNavigatorType;
@@ -147,6 +148,10 @@ public final class TeoeMapConfig {
 	public static final int MAX_ELYTRA_MINIMUM_DURABILITY = 100;
 	public static final int MIN_ELYTRA_MIN_FIREWORKS = 0;
 	public static final int MAX_ELYTRA_MIN_FIREWORKS = 64;
+	/** WP-117: porta TCP della condivisione tra istanze; in LAN si usa anche la UDP successiva. */
+	public static final int DEFAULT_LINK_PORT = LinkClient.DEFAULT_PORT;
+	public static final int MIN_LINK_PORT = LinkClient.MIN_PORT;
+	public static final int MAX_LINK_PORT = LinkClient.MAX_PORT;
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 	private static final List<Runnable> LISTENERS = new CopyOnWriteArrayList<>();
@@ -338,6 +343,21 @@ public final class TeoeMapConfig {
 	 * 0..{@value FlightSettings#MAX_UNLOADED_CHUNK_MARGIN} chunk; 0 = solo i chunk non caricati.
 	 */
 	public int elytraUnloadedChunkMargin = FlightSettings.DEFAULT_UNLOADED_CHUNK_MARGIN;
+	/**
+	 * WP-117: condivisione della mappa tra istanze di tEoE (stesso PC o LAN, guida §7.1). Vale al salvataggio della
+	 * config: la condivisione si ferma e riparte con i valori nuovi.
+	 */
+	public boolean linkEnabled = false;
+	/**
+	 * WP-117: token della condivisione, uguale su tutte le istanze; almeno {@value LinkClient#MIN_TOKEN_LENGTH}
+	 * caratteri, altrimenti la condivisione resta ferma. Senza spazi all'inizio e alla fine, al più
+	 * {@value LinkClient#MAX_TOKEN_LENGTH} caratteri. In chiaro nel file (mai nel log).
+	 */
+	public String linkToken = "";
+	/** WP-117: {@code false} = solo questo PC (hub su {@code 127.0.0.1}), {@code true} = aperta in LAN. */
+	public boolean linkLan = false;
+	/** WP-117: porta TCP, {@value #MIN_LINK_PORT}..{@value #MAX_LINK_PORT} (in LAN anche la UDP {@code porta + 1}). */
+	public int linkPort = DEFAULT_LINK_PORT;
 
 	// ------------------------------------------------------------------ istanza globale
 
@@ -584,6 +604,8 @@ public final class TeoeMapConfig {
 		}
 		elytraFlightSpeed = Math.clamp(elytraFlightSpeed, FlightSettings.MIN_FLIGHT_SPEED, FlightSettings.MAX_FLIGHT_SPEED);
 		elytraUnloadedChunkMargin = Math.clamp(elytraUnloadedChunkMargin, 0, FlightSettings.MAX_UNLOADED_CHUNK_MARGIN);
+		linkToken = LinkClient.normalizeToken(linkToken);
+		linkPort = Math.clamp(linkPort, MIN_LINK_PORT, MAX_LINK_PORT);
 	}
 
 	/**

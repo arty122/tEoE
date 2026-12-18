@@ -17,11 +17,17 @@ import com.teoe.map.config.ConfigEntries.Label;
 import com.teoe.map.config.ConfigEntries.Node;
 import com.teoe.map.config.ConfigEntries.Note;
 import com.teoe.map.config.ConfigEntries.SliderEntry;
+import com.teoe.map.config.ConfigEntries.StatusLine;
 import com.teoe.map.config.ConfigEntries.TextEntry;
+import com.teoe.map.config.ConfigEntries.TextFieldEntry;
 import com.teoe.map.importer.XaeroImportScreen;
+import com.teoe.map.link.LinkStatus;
 import com.teoe.map.render.MapTheme;
+import com.teoe.map.session.LinkBinding;
 import com.teoe.map.view.MapController;
 
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 //? if >=26.1 {
 /*import net.minecraft.client.gui.GuiGraphicsExtractor;
 *///?} else
@@ -37,10 +43,12 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -69,6 +77,11 @@ import java.util.Map;
  * scheda, le righe si ricostruiscono all'inizio del frame dopo (non dentro il click: il contenitore di Minecraft mette
  * il fuoco sul widget cliccato dopo la sua azione), con i gruppi aperti e lo scorrimento di prima e il fuoco sul
  * controllo nuovo della stessa voce.
+ * <p>
+ * WP-117: la scheda <i>Condivisione</i> ha in cima una riga di stato ({@link StatusLine}) ricalcolata a ogni frame
+ * dallo stato della condivisione ({@link LinkBinding#statusLine()}, config salvata, non la bozza), un campo di testo
+ * mascherato per il token (asterischi tranne mentre lo si modifica) e il bottone che genera un token nella bozza e lo
+ * copia negli appunti.
  */
 public final class ConfigScreen extends Screen {
 	/** Larghezza massima della lista. */
@@ -119,6 +132,10 @@ public final class ConfigScreen extends Screen {
 		@Nullable EditBox field;
 		@Nullable ColorEntry color;
 		@Nullable List<FormattedCharSequence> lines;
+		/** WP-117: la riga di stato e il suo ultimo testo (si aggiorna solo quando cambia). */
+		@Nullable StringWidget status;
+		@Nullable String statusId;
+		LinkStatus.@Nullable Line statusLine;
 		int lineX;
 		int top;
 		boolean shown;
@@ -297,7 +314,59 @@ public final class ConfigScreen extends Screen {
 				addAction(a, y, indent);
 				yield y + ROW;
 			}
+			case StatusLine st -> {
+				addStatus(st, y, indent);
+				yield y + ROW;
+			}
 		};
+	}
+
+	/** WP-117: la riga di stato, un testo largo quanto la lista aggiornato a ogni frame ({@link #updateStatus}). */
+	private void addStatus(StatusLine st, int y, int indent) {
+		Row row = new Row(y, ROW);
+		int w = listW - 2 * PAD - indent;
+		StringWidget label = new StringWidget(listX + PAD + indent, 0, w, WIDGET, Component.empty(), font);
+		label.setMaxWidth(w);
+		row.status = row.add(addRenderableWidget(label), 1);
+		row.statusId = st.id();
+		rows.add(row);
+		updateStatus(row);
+	}
+
+	/** Il testo della riga di stato adesso; cambia il widget solo se è cambiato. */
+	private void updateStatus(Row row) {
+		if (row.status == null || row.statusId == null) {
+			return;
+		}
+		LinkStatus.Line line = switch (row.statusId) {
+			case ConfigEntries.LINK_STATUS -> LinkBinding.statusLine();
+			default -> null;
+		};
+		if (line == null || line.equals(row.statusLine)) {
+			return;
+		}
+		row.statusLine = line;
+		MutableComponent msg = statusText(line.text()).copy();
+		switch (line.tone()) {
+			case OK -> msg.withStyle(ChatFormatting.GREEN);
+			case ERROR -> msg.withStyle(ChatFormatting.RED);
+			case NEUTRAL -> {
+			}
+		}
+		row.status.setMessage(msg);
+		// il tooltip: i giocatori della stanza, altrimenti il testo intero (se la riga è tagliata)
+		row.status.setTooltip(Tooltip.create(line.tooltip().isEmpty() ? msg
+				: Component.literal(String.join("\n", line.tooltip()))));
+	}
+
+	/** Un {@link LinkStatus.Text} come testo di Minecraft (gli argomenti {@code Text} tradotti anche loro). */
+	static Component statusText(LinkStatus.Text t) {
+		Object[] args = new Object[t.args().size()];
+		for (int i = 0; i < args.length; i++) {
+			Object a = t.args().get(i);
+			args[i] = a instanceof LinkStatus.Text inner ? statusText(inner) : a;
+		}
+		return Component.translatable(t.key(), args);
 	}
 
 	/**
@@ -319,6 +388,7 @@ public final class ConfigScreen extends Screen {
 	private static boolean actionAvailable(Action a) {
 		return switch (a.id()) {
 			case ConfigEntries.IMPORT_XAEROPLUS -> XaeroImportScreen.available();
+			case ConfigEntries.LINK_GENERATE_TOKEN -> true;
 			default -> false;
 		};
 	}
@@ -326,6 +396,12 @@ public final class ConfigScreen extends Screen {
 	private void openAction(Action a) {
 		if (ConfigEntries.IMPORT_XAEROPLUS.equals(a.id()) && XaeroImportScreen.available()) {
 			Client.setScreen(XaeroImportScreen.create(this));
+		} else if (ConfigEntries.LINK_GENERATE_TOKEN.equals(a.id())) {
+			// WP-117: il token nuovo va nella bozza (si salva con Fatto) e negli appunti, per le altre istanze
+			String token = ConfigEntries.generateToken(draft, new SecureRandom());
+			Minecraft.getInstance().keyboardHandler.setClipboard(token);
+			rebuildWidgets();
+			updateDone();
 		}
 	}
 
@@ -373,6 +449,7 @@ public final class ConfigScreen extends Screen {
 			case ConfigEntries.IntEntry i -> textField(i, i, controlX, CONTROL_WIDTH, name, row);
 			case ConfigEntries.DoubleEntry d -> textField(d, d, controlX, CONTROL_WIDTH, name, row);
 			case ConfigEntries.LongEntry l -> textField(l, l, controlX, CONTROL_WIDTH, name, row);
+			case TextFieldEntry t -> textField(t, t, controlX, CONTROL_WIDTH, name, row);
 		};
 		if (tip != null && !(control instanceof CycleButton<?>)) {
 			control.setTooltip(tip);
@@ -422,7 +499,12 @@ public final class ConfigScreen extends Screen {
 
 	private EditBox textField(Entry<?> e, TextEntry t, int x, int w, Component name, Row row) {
 		EditBox box = Widgets.filteredBox(font, x, 0, w, WIDGET, name, ch -> t.allowed((char) ch));
-		box.setMaxLength(32);
+		box.setMaxLength(t.maxLength());
+		if (t.masked()) {
+			// WP-117: asterischi (non più larghi delle lettere) tranne mentre si modifica il campo
+			box.addFormatter((text, offset) -> box.isFocused() ? null
+					: FormattedCharSequence.forward("*".repeat(text.length()), Style.EMPTY));
+		}
 		box.setValue(draft.text(t));
 		box.setTextColor(draft.isValid(e) ? EditBox.DEFAULT_TEXT_COLOR : TEXT_ERROR);
 		box.setResponder(s -> {
@@ -568,6 +650,7 @@ public final class ConfigScreen extends Screen {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
 		applyPendingRebuild();
+		updateStatusRows();
 		super.extractRenderState(graphics, mouseX, mouseY, delta);
 		draw(new GuiCanvas(graphics));
 	}
@@ -582,10 +665,18 @@ public final class ConfigScreen extends Screen {
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
 		applyPendingRebuild();
+		updateStatusRows();
 		super.render(graphics, mouseX, mouseY, delta);
 		draw(new GuiCanvas(graphics));
 	}
 	//?}
+
+	/** WP-117: le righe di stato si ricalcolano a ogni frame (cambiano solo i widget il cui testo è cambiato). */
+	private void updateStatusRows() {
+		for (Row row : rows) {
+			updateStatus(row);
+		}
+	}
 
 	/** Sotto i widget: il pannello del tema dietro la lista, la barra di scorrimento, l'accento sotto la scheda attiva. */
 	private void drawBackground(GuiCanvas g) {

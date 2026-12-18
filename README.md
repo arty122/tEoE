@@ -159,6 +159,8 @@ minimap uses the same scale.
   are saved per world in `teoe_map/<world>/hidden-areas.json`.
 - **Import from XaeroPlus**: adds the chunks XaeroPlus already classified (see
   [Import from XaeroPlus](#import-from-xaeroplus)).
+- **Sharing between instances**: several instances of the mod on the same server, on one PC or on the LAN, see each
+  other's chunks in real time (see [Sharing between instances](#sharing-between-instances)).
 - **API** for other client mods (see [For developers](#api)).
 
 ## Configuration
@@ -255,6 +257,39 @@ Chunks already on the tEoE map don't change: the import only fills empty cells. 
 `teoe_map/<world>/backup/pre-import-<date>-<time>/<dimension>/`. To restore it, close the game and replace the
 dimension folders in `teoe_map/<world>/` with the ones from the backup. The backup doesn't include `trail-log.bin` (the
 trail follower's memory).
+
+### Sharing between instances
+
+Several tEoE Map instances connected to the same server can share what they classify: the chunks loaded by one show
+up on the map of the others in less than a second, and an instance that joins the server later receives what the
+others collected in the meantime. Every instance keeps its own full copy of the map, so nothing is lost when one of
+them closes. Only chunks are shared (old, new, pre-1.12 and the Nether's recently loaded ones): checkpoints, pins,
+drawings, hidden areas and navigation queues stay on each instance.
+
+To turn it on, use the *Sharing* tab of the settings:
+
+1. On one instance press *Generate a token*: it fills the *Token* field and copies the token to the clipboard.
+2. On every other instance paste the same token in *Token* (at least 16 characters; the field shows it only while you
+   edit it).
+3. Turn on *Share between instances* on all of them and press *Done*: the options apply when you save.
+
+The line at the top of the tab tells the state of the saved settings: which instance is the **hub** (the one that
+relays the data: the first instance started takes the role, and if it closes another one takes over by itself) and,
+on a server, how many instances are in the same room (hover over the line for their names). Problems are shown there
+and in chat: a different token, a different version of the mod, a port used by another program, no network.
+
+- **This PC only** (default): instances on the same computer, each one in its own launcher instance (its own game
+  folder, see [Installation](#installation)).
+- **Open to LAN** (on all the instances): also instances on other computers of the local network. The system firewall
+  of every computer must let through the TCP *Port* (default 47321) and the next UDP port (47322), used to find the
+  hub; with ufw on Linux, for example, `sudo ufw allow 47321/tcp` and `sudo ufw allow 47322/udp`. Instances in LAN mode
+  and instances in this-PC-only mode on the same computer don't see each other: use the same mode everywhere.
+- **Never expose the port to the internet** (no port forwarding on the router): the connection is encrypted and needs
+  the token, but sharing is meant for computers you trust.
+
+Sharing works only on servers, not in singleplayer, and only between instances that joined the server with the same
+address (`2b2t.org` and `connect.2b2t.org` are two different rooms). The token is stored in plain text in
+`config/teoe_map.json`.
 
 ## For developers
 

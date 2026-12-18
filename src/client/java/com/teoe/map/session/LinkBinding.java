@@ -1,0 +1,203 @@
+package com.teoe.map.session;
+
+import com.teoe.map.TeoeMapClient;
+import com.teoe.map.action.MapMessages;
+import com.teoe.map.config.TeoeMapConfig;
+import com.teoe.map.core.CellState;
+import com.teoe.map.core.DimKey;
+import com.teoe.map.core.WorldId;
+import com.teoe.map.link.LinkClient;
+import com.teoe.map.link.LinkStatus;
+
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Il collante tra la condivisione tra istanze ({@link LinkClient}, Java puro) e il gioco (WP-117, guida §7 e §7.1):
+ * <ul>
+ *   <li>avvio a {@code CLIENT_STARTED} (anche nel menu principale) con le opzioni salvate; a ogni salvataggio della
+ *   config che cambia una delle quattro voci della scheda <i>Condivisione</i> la condivisione si ferma e riparte;</li>
+ *   <li>stanza al JOIN di un server con la {@code WorldLinkStore} della sessione ({@link MapSession#linkStore()}), mai
+ *   in singleplayer; uscita al DISCONNECT prima della chiusura dello storage; chiusura a {@code CLIENT_STOPPING}
+ *   ({@link SessionManager}) con un'attesa breve;</li>
+ *   <li>classificazioni locali dal sink della sessione ({@link #offerCell}), nuova sincronizzazione dopo un import da
+ *   XaeroPlus ({@link #resync}), messaggi in chat ({@link MapMessages}) e riga di stato della config
+ *   ({@link #statusLine()}).</li>
+ * </ul>
+ * <b>Thread:</b> solo main thread; un DISCONNECT da un altro thread si riaccoda sul main thread.
+ *
+ * @see com.teoe.map.link.WorldLinkStore
+ */
+public final class LinkBinding {
+	/** Attesa massima alla chiusura del client per la chiusura di hub e socket. */
+	private static final long STOP_WAIT_MILLIS = 500;
+
+	private static final LinkClient.Host HOST = new LinkClient.Host() {
+		@Override
+		public void execute(Runnable task) {
+			Minecraft.getInstance().execute(task);
+		}
+
+		@Override
+		public void notice(LinkClient.Notice notice) {
+			Component msg = Component.translatable(notice.key(), notice.args().toArray());
+			switch (notice.tone()) {
+				case ERROR -> MapMessages.error(msg); // chat in rosso e log
+				case WARN -> MapMessages.chat(msg.copy().withStyle(ChatFormatting.YELLOW));
+				case INFO -> MapMessages.chat(msg);
+			}
+		}
+	};
+
+	// Solo main thread.
+	private static LinkClient.Settings settings = new LinkClient.Settings(false, "", false, LinkClient.DEFAULT_PORT);
+	private static @Nullable LinkClient client;
+	/** La sessione con una stanza (multiplayer), {@code null} fuori da un server. */
+	private static @Nullable MapSession roomSession;
+	private static boolean started;
+	private static boolean startFailed;
+
+	private LinkBinding() {
+	}
+
+	/** Chiamato una volta da {@code onInitializeClient}, dopo {@link SessionManager#init()}. */
+	public static void init() {
+		ClientLifecycleEvents.CLIENT_STARTED.register(c -> {
+			started = true;
+			settings = settingsOf(TeoeMapConfig.get());
+			restart();
+		});
+		TeoeMapConfig.addListener(LinkBinding::onConfigSaved);
+		ClientTickEvents.END_CLIENT_TICK.register(c -> {
+			LinkClient lc = client;
+			if (lc != null) {
+				lc.tick();
+			}
+		});
+	}
+
+	private static LinkClient.Settings settingsOf(TeoeMapConfig c) {
+		return new LinkClient.Settings(c.linkEnabled, c.linkToken, c.linkLan, c.linkPort);
+	}
+
+	/** Dopo ogni salvataggio della config: riparte solo se una voce della condivisione è cambiata. */
+	private static void onConfigSaved() {
+		LinkClient.Settings s = settingsOf(TeoeMapConfig.get());
+		if (!s.equals(settings)) {
+			settings = s;
+			if (started) {
+				restart();
+			}
+		}
+	}
+
+	/** Ferma la condivisione che gira e, se le opzioni salvate la accendono, ne avvia una nuova. */
+	private static void restart() {
+		LinkClient old = client;
+		client = null;
+		startFailed = false;
+		if (old != null) {
+			old.close();
+		}
+		if (!settings.active()) {
+			return;
+		}
+		try {
+			LinkClient c = new LinkClient(settings, Minecraft.getInstance().getUser().getName(), HOST,
+					LinkClient.Options.DEFAULTS, () -> System.nanoTime() / 1_000_000L);
+			client = c;
+			c.start();
+			MapSession s = roomSession;
+			if (s != null && MapSession.current().orElse(null) == s) {
+				c.enterRoom(s.worldId().id(), s.linkStore());
+			}
+		} catch (RuntimeException e) {
+			client = null;
+			startFailed = true;
+			TeoeMapClient.LOGGER.error("Condivisione tra istanze non avviata", e);
+		}
+	}
+
+	/** Main thread, al JOIN dopo l'apertura della sessione: stanza del server (in singleplayer nessuna). */
+	static void enterWorld(MapSession session, boolean singleplayer) {
+		String room = LinkClient.roomFor(session.worldId().id(), singleplayer);
+		roomSession = room == null ? null : session;
+		LinkClient c = client;
+		if (c != null && room != null) {
+			c.enterRoom(room, session.linkStore());
+		}
+	}
+
+	/**
+	 * Prima di chiudere {@code closing} (DISCONNECT, cambio di mondo): esce dalla sua stanza. Da un altro thread si
+	 * riaccoda sul main thread (i merge che arrivano nel frattempo trovano lo storage chiuso e si scartano).
+	 */
+	static void leaveWorld(MapSession closing) {
+		Minecraft mc = Minecraft.getInstance();
+		if (!mc.isSameThread()) {
+			mc.execute(() -> leaveWorld(closing));
+			return;
+		}
+		if (roomSession != closing) {
+			return;
+		}
+		roomSession = null;
+		LinkClient c = client;
+		if (c != null) {
+			c.leaveRoom();
+		}
+	}
+
+	/** {@code CLIENT_STOPPING}: chiude peer, hub ed elezione aspettando al più {@value #STOP_WAIT_MILLIS} ms. */
+	static void stop() {
+		LinkClient c = client;
+		client = null;
+		started = false;
+		if (c != null) {
+			c.close();
+			c.awaitClosed(STOP_WAIT_MILLIS);
+		}
+	}
+
+	/** Main thread, dal sink della sessione: una classificazione locale scritta nello store. */
+	static void offerCell(DimKey dim, int cx, int cz, CellState state) {
+		LinkClient c = client;
+		if (c != null) {
+			c.offerCell(dim, cx, cz, state);
+		}
+	}
+
+	/**
+	 * Main thread: rifà la sincronizzazione della stanza di {@code world} (fine di un import da XaeroPlus con celle
+	 * scritte: le celle importate non passano dal sink).
+	 */
+	public static void resync(WorldId world) {
+		LinkClient c = client;
+		MapSession s = roomSession;
+		if (c != null && s != null && s.worldId().equals(world)) {
+			c.resync();
+		}
+	}
+
+	/** La riga di stato della scheda <i>Condivisione</i> (render thread), dalle opzioni salvate. */
+	public static LinkStatus.Line statusLine() {
+		LinkClient c = client;
+		if (c != null) {
+			return LinkStatus.line(c.status());
+		}
+		if (!settings.enabled()) {
+			return LinkStatus.line(LinkStatus.Snapshot.off());
+		}
+		if (!LinkClient.validToken(settings.token())) {
+			return LinkStatus.line(LinkStatus.Snapshot.noToken());
+		}
+		LinkStatus.Phase phase = startFailed ? LinkStatus.Phase.UNAVAILABLE : LinkStatus.Phase.SEARCHING;
+		return LinkStatus.line(new LinkStatus.Snapshot(phase, settings.lan(), settings.port(), null, null, null, false,
+				null));
+	}
+}
