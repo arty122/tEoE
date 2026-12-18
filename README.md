@@ -42,9 +42,17 @@ The mod keeps its data in the game folder:
 | Path | Content |
 |---|---|
 | `teoe_map/<world>/` | the map of each server or world, checkpoints, pins, drawings, hidden areas (`hidden-areas.json`), navigation queues |
+| `teoe_map/session.lock` | an empty file that keeps two clients from writing the map at the same time (see below); don't delete it |
 | `config/teoe_map.json` | settings |
 | `config/teoe_map_highways.json` | highway lines (see [Highways file](#highways-file)) |
 | `screenshots/teoe_map/` | screenshots |
+
+**Two clients on the same game folder.** Only one Minecraft client at a time can use the `teoe_map` folder: the first
+one to join a world takes it and keeps it until it closes (also after a crash, the system frees it). A second client
+opened on the same `.minecraft` (for example the same launcher instance started twice) plays normally, but the mod
+saves nothing there: a chat message says so at every join, the minimap isn't shown and the map key doesn't open the
+map but shows the reason in the action bar. Close the other client and rejoin the world to use the map again, with everything
+the first client saved. Separate launcher instances have separate game folders and don't affect each other.
 
 ## Getting started
 
