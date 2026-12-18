@@ -359,6 +359,8 @@
 	"teoe_map.debug.api.query": "API: %s×%s chunks in %s: %s; stateAt here: %s",
 	"teoe_map.highways.unreadable": "Highways: %s is not valid, no lines (see the log)",
 	"teoe_map.highways.discarded": "Highways: %s invalid entries skipped in %s (see the log)",
+	"teoe_map.lock.busy": "tEoE Map: the teoe_map folder is already in use by another Minecraft client running on this .minecraft, so the map saves nothing in this session. Close the other client and rejoin the world.",
+	"teoe_map.lock.busy_map": "Map off: the teoe_map folder is in use by another Minecraft client",
 	"teoe_map.draw.enter": "Draw",
 	"teoe_map.draw.exit": "Exit drawing mode",
 	"teoe_map.draw.tool.segment": "Segment",

@@ -1,6 +1,7 @@
 package com.teoe.map.view;
 
 import com.teoe.map.TeoeMapClient;
+import com.teoe.map.action.MapMessages;
 import com.teoe.map.compat.Client;
 import com.teoe.map.compat.Hud;
 import com.teoe.map.config.ConfigScreen;
@@ -14,6 +15,7 @@ import com.teoe.map.nav.Navigation;
 import com.teoe.map.render.TileCacheOptions;
 import com.teoe.map.render.TileTextureCache;
 import com.teoe.map.session.MapSession;
+import com.teoe.map.session.SessionManager;
 import com.teoe.map.storage.DimensionStore;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -21,6 +23,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 
@@ -121,11 +124,16 @@ public final class MapController {
 		return open;
 	}
 
+	/**
+	 * Il tasto della mappa: chiude la mappa aperta o la apre. Se non si apre perché la cartella {@code teoe_map/} è
+	 * usata da un altro client (WP-119: nessuna sessione), lo dice nell'action bar, una volta per pressione.
+	 */
 	public void toggle() {
 		if (open) {
 			close();
-		} else {
-			open();
+		} else if (!open() && SessionManager.folderBusy() && Client.screen() == null
+				&& Minecraft.getInstance().player != null) {
+			MapMessages.info(Component.translatable("teoe_map.lock.busy_map"));
 		}
 	}
 
