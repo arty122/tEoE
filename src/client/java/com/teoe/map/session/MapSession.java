@@ -224,6 +224,11 @@ public final class MapSession {
 		return !closed && current == this;
 	}
 
+	/** {@code true} dopo {@link #close()}, da qualunque thread. */
+	boolean isClosed() {
+		return closed;
+	}
+
 	private record Context(ClientLevel level, DimKey dim, Executor worker, ClassificationSink sink, MapStorage storage)
 			implements ClassifyContext {
 		@Override

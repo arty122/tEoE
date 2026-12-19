@@ -35,7 +35,9 @@ import java.util.List;
  *   <li>WP-118: posizione del giocatore a ogni tick ({@link LinkClient#tickPosition}) e quelle degli altri membri
  *   per la mappa ({@link #otherPlayers()}).</li>
  * </ul>
- * <b>Thread:</b> solo main thread; un DISCONNECT da un altro thread si riaccoda sul main thread.
+ * <b>Thread:</b> solo main thread. Un DISCONNECT dal thread di rete di Minecraft non si riaccoda con
+ * {@code Minecraft.execute}: {@code Minecraft.disconnect} chiama {@code dropAllTasks()} e il task andrebbe perso (WP-120).
+ * L'uscita dalla stanza la fa il tick dopo, che vede la sessione della stanza chiusa.
  *
  * @see com.teoe.map.link.WorldLinkStore
  */
@@ -80,6 +82,10 @@ public final class LinkBinding {
 		});
 		TeoeMapConfig.addListener(LinkBinding::onConfigSaved);
 		ClientTickEvents.END_CLIENT_TICK.register(c -> {
+			MapSession rs = roomSession;
+			if (rs != null && rs.isClosed()) {
+				leaveWorld(rs); // WP-120: sessione chiusa da un DISCONNECT fuori dal main thread
+			}
 			LinkClient lc = client;
 			if (lc != null) {
 				lc.tick();
@@ -141,13 +147,13 @@ public final class LinkBinding {
 	}
 
 	/**
-	 * Prima di chiudere {@code closing} (DISCONNECT, cambio di mondo): esce dalla sua stanza. Da un altro thread si
-	 * riaccoda sul main thread (i merge che arrivano nel frattempo trovano lo storage chiuso e si scartano).
+	 * Prima di chiudere {@code closing} (DISCONNECT, cambio di mondo): esce dalla sua stanza. Da un altro thread non fa
+	 * nulla: esce il tick dopo, quando vede {@code closing} chiusa (WP-120: un task riaccodato durante
+	 * {@code Minecraft.disconnect} si perde con {@code dropAllTasks()}). I merge che arrivano nel frattempo trovano lo
+	 * storage chiuso e si scartano.
 	 */
 	static void leaveWorld(MapSession closing) {
-		Minecraft mc = Minecraft.getInstance();
-		if (!mc.isSameThread()) {
-			mc.execute(() -> leaveWorld(closing));
+		if (!Minecraft.getInstance().isSameThread()) {
 			return;
 		}
 		if (roomSession != closing) {
