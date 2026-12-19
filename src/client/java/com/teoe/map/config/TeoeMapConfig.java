@@ -358,6 +358,11 @@ public final class TeoeMapConfig {
 	public boolean linkLan = false;
 	/** WP-117: porta TCP, {@value #MIN_LINK_PORT}..{@value #MAX_LINK_PORT} (in LAN anche la UDP {@code porta + 1}). */
 	public int linkPort = DEFAULT_LINK_PORT;
+	/**
+	 * WP-118: mostra sulla mappa e sulla minimappa le frecce degli altri giocatori della stanza della condivisione. Non
+	 * ferma l'invio della propria posizione; vale subito, senza riavviare la condivisione.
+	 */
+	public boolean showLinkedPlayers = true;
 
 	// ------------------------------------------------------------------ istanza globale
 

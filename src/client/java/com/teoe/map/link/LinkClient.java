@@ -32,6 +32,9 @@ import java.util.random.RandomGenerator;
  *   la sincronizzazione (dopo un import da XaeroPlus).</li>
  *   <li><b>Uscita:</b> {@link #offerCell} solo con le classificazioni locali (dal sink della sessione); la coda
  *   limitata è quella del peer ({@link LinkPeer.Options#maxPendingCells()}), senza allocazioni per cella.</li>
+ *   <li><b>Posizioni</b> (WP-118): {@link #tickPosition} a ogni tick manda la posizione del giocatore quando serve
+ *   ({@link PositionSender}); quelle degli altri membri vanno, dal thread di rete, in {@link OtherPlayers}
+ *   ({@link #otherPlayers()}).</li>
  *   <li><b>Messaggi</b> ({@link Notice}): solo ai cambi di stato e solo dentro un server (fuori finiscono nel log);
  *   all'ingresso in un server un problema in corso (token, versione, rete) si ripete una volta. Le entrate e le uscite
  *   dalla stanza si annunciano quando i membri restano fermi per {@value #MEMBERS_SETTLE_MILLIS} ms: un'istanza che
@@ -125,8 +128,16 @@ public final class LinkClient implements AutoCloseable {
 	private final long instanceId;
 	private final HubElection election;
 	private final LinkPeer peer;
+	/** Le posizioni degli altri membri (WP-118): scritte dal thread di rete e dal main thread, lette dal render thread. */
+	private final OtherPlayers others = new OtherPlayers();
+	/**
+	 * La stanza per il thread di rete (copia di {@link #room}): i {@code MEMBERS} di un'altra stanza ancora in viaggio
+	 * non toccano {@link #others}.
+	 */
+	private volatile @Nullable String netRoom;
 
 	// Solo main thread.
+	private final PositionSender positionSender = new PositionSender();
 	private HubElection.Status electionStatus = new HubElection.Status(HubElection.State.SEARCHING, null, null, null);
 	private boolean started;
 	private boolean closed;
@@ -262,6 +273,8 @@ public final class LinkClient implements AutoCloseable {
 			return;
 		}
 		closed = true;
+		netRoom = null;
+		others.clear();
 		peer.close();
 		election.close();
 		LOG.info("Condivisione fermata");
@@ -298,6 +311,7 @@ public final class LinkClient implements AutoCloseable {
 		roomStore = Objects.requireNonNull(store, "store");
 		members = null;
 		reported = null;
+		enterNetRoom(worldId);
 		peer.join(worldId, playerName, store);
 		if (electionStatus.state() == HubElection.State.UNAVAILABLE) {
 			emit(unavailableNotice(electionStatus.problem()));
@@ -312,7 +326,15 @@ public final class LinkClient implements AutoCloseable {
 		roomStore = null;
 		members = null;
 		reported = null;
+		enterNetRoom(null);
 		peer.leave();
+	}
+
+	/** La stanza per il thread di rete; le posizioni della stanza di prima spariscono. */
+	private void enterNetRoom(@Nullable String worldId) {
+		netRoom = worldId;
+		others.clear();
+		positionSender.reset();
 	}
 
 	/**
@@ -338,6 +360,29 @@ public final class LinkClient implements AutoCloseable {
 		if (room != null && !closed) {
 			peer.offerCell(dim, cx, cz, state.id());
 		}
+	}
+
+	/**
+	 * Ogni tick, con la posizione del giocatore (blocchi, yaw in gradi): la manda alla stanza quando serve
+	 * ({@link PositionSender}); fuori da una stanza o da scollegati nulla.
+	 */
+	public void tickPosition(DimKey dim, double x, double z, float yaw) {
+		if (closed || room == null || !connected) {
+			positionSender.reset();
+			return;
+		}
+		PlayerPosition p = positionSender.next(new PlayerPosition(playerName, dim, x, z, yaw), clock.getAsLong());
+		if (p != null) {
+			peer.sendPosition(p.encode());
+		}
+	}
+
+	/**
+	 * Gli altri giocatori della stanza da mostrare adesso (WP-118), già nella loro scivolata; vuota fuori da una stanza.
+	 * Da qualunque thread (il render thread la legge a ogni frame).
+	 */
+	public List<OtherPlayers.Player> otherPlayers() {
+		return others.players(clock.getAsLong());
 	}
 
 	/** Ogni tick: annuncia entrate e uscite dalla stanza quando i membri restano fermi. */
@@ -426,6 +471,7 @@ public final class LinkClient implements AutoCloseable {
 		}
 		boolean was = connected;
 		connected = false;
+		positionSender.reset();
 		hub = null;
 		members = null;
 		reported = null;
@@ -456,6 +502,7 @@ public final class LinkClient implements AutoCloseable {
 			return;
 		}
 		members = list;
+		positionSender.reset(); // chi è appena entrato vede subito anche chi sta fermo
 		if (reported == null) {
 			reported = list;
 			emit(roomNotice(list.size()));
@@ -522,12 +569,27 @@ public final class LinkClient implements AutoCloseable {
 
 		@Override
 		public void disconnected(Reason reason, String detail) {
+			others.clear(); // fuori dalla stanza finché non si rientra
 			host.execute(() -> onDisconnected(reason, detail));
 		}
 
 		@Override
 		public void members(String worldId, List<Member> list) {
+			if (worldId.equals(netRoom)) {
+				others.members(ids(list));
+			}
 			host.execute(() -> onMembers(worldId, list));
+		}
+
+		/** Direttamente dal thread di rete, senza passare dal main thread (guida §7.1). */
+		@Override
+		public void position(long senderId, byte[] payload) {
+			PlayerPosition p = PlayerPosition.decode(payload);
+			if (p == null) {
+				LOG.debug("Condivisione: posizione illeggibile da {}", Long.toHexString(senderId));
+			} else if (netRoom != null) {
+				others.update(senderId, p, clock.getAsLong());
+			}
 		}
 
 		@Override

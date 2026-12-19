@@ -61,15 +61,23 @@ public final class PlayerLayer implements MapLayer {
 		if (sx < -16 || sy < -16 || sx > ctx.width() + 16 || sy > ctx.height() + 16) {
 			return;
 		}
+		drawArrow(g, sx, sy, player.getViewYRot(partial), FILL, SHADE);
+	}
+
+	/**
+	 * La freccia con il perno (il giocatore, verso il centro) sul punto {@code (sx, sy)} dello schermo, nella direzione di {@code yaw} (gradi di
+	 * Minecraft), con il contorno nero, la metà sinistra in {@code fill} e la destra in {@code shade}. La usa anche la
+	 * freccia degli altri giocatori (WP-118, {@link OtherPlayersLayer}).
+	 */
+	public static void drawArrow(GuiCanvas g, float sx, float sy, float yaw, int fill, int shade) {
 		// yaw 0 = sud (+z, giù sullo schermo), 90 = ovest: la freccia che punta in su va ruotata di yaw + 180°.
-		float yaw = player.getViewYRot(partial);
 		Matrix3x2fStack pose = g.pose();
 		pose.pushMatrix();
 		pose.translate(sx, sy);
 		pose.rotate((float) Math.toRadians(yaw + 180));
 		drawRows(g, 1, OUTLINE, 0);
-		drawRows(g, 0, FILL, 0);
-		drawRows(g, 0, SHADE, PIVOT_X + 1);
+		drawRows(g, 0, fill, 0);
+		drawRows(g, 0, shade, PIVOT_X + 1);
 		pose.popMatrix();
 	}
 

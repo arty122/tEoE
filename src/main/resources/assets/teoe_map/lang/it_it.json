@@ -72,6 +72,8 @@
 	"teoe_map.config.link.lan.tooltip": "Spento: solo questo PC. Acceso: anche gli altri PC della rete locale. Uguale su tutte le istanze.",
 	"teoe_map.config.link.port": "Porta",
 	"teoe_map.config.link.port.tooltip": "Porta TCP dell'hub, uguale su tutte le istanze; in LAN anche la UDP successiva (%s–%s).",
+	"teoe_map.config.link.show_linked_players": "Mostra i giocatori collegati",
+	"teoe_map.config.link.show_linked_players.tooltip": "Mostra sulla mappa e sulla minimappa le frecce dei giocatori delle altre istanze.",
 	"teoe_map.config.minimap": "Minimappa",
 	"teoe_map.config.minimap.enabled": "Minimappa attiva",
 	"teoe_map.config.minimap.enabled.tooltip": "Mostra la minimappa nell'HUD.",

@@ -34,6 +34,13 @@ public final class MapTheme {
 	public static final int LABEL = 0x90000000;
 	/** Ombra dei marker, spostata di 1 px in basso a destra. */
 	public static final int SHADOW = 0x70000000;
+	/**
+	 * Freccia degli altri giocatori della stanza (WP-118, {@link OtherPlayersLayer}): arancio, diverso dalla freccia
+	 * bianca del giocatore, dall'accento e dai colori di default degli stati.
+	 */
+	public static final int OTHER_PLAYER = 0xFFFFA23C;
+	/** La metà destra della freccia degli altri giocatori, più scura (come {@link PlayerLayer}). */
+	public static final int OTHER_PLAYER_SHADE = 0xFFD27A1E;
 
 	private MapTheme() {
 	}

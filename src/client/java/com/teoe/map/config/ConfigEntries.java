@@ -1112,7 +1112,7 @@ public final class ConfigEntries {
 						key(IMPORT_XAEROPLUS + ".unavailable")))));
 
 		// WP-117: la condivisione tra istanze, in una scheda a sé: la riga di stato (dalla config salvata) in cima,
-		// poi le voci; il bottone del token subito sotto il campo.
+		// poi le voci; il bottone del token subito sotto il campo. WP-118: in fondo le frecce degli altri giocatori.
 		out.add(new Category("link", key("link"), List.of(
 				new StatusLine(LINK_STATUS),
 				toggle("link.enabled", "linkEnabled", true, c -> c.linkEnabled, (c, v) -> c.linkEnabled = v,
@@ -1125,7 +1125,9 @@ public final class ConfigEntries {
 						tip(LINK_GENERATE_TOKEN)),
 				toggle("link.lan", "linkLan", true, c -> c.linkLan, (c, v) -> c.linkLan = v, d.linkLan),
 				intField("link.port", "linkPort", c -> c.linkPort, (c, v) -> c.linkPort = v, d.linkPort,
-						TeoeMapConfig.MIN_LINK_PORT, TeoeMapConfig.MAX_LINK_PORT))));
+						TeoeMapConfig.MIN_LINK_PORT, TeoeMapConfig.MAX_LINK_PORT),
+				toggle("link.show_linked_players", "showLinkedPlayers", true, c -> c.showLinkedPlayers,
+						(c, v) -> c.showLinkedPlayers = v, d.showLinkedPlayers))));
 		return List.copyOf(out);
 	}
 
