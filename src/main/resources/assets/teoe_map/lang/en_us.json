@@ -72,6 +72,8 @@
 	"teoe_map.config.link.lan.tooltip": "Off: this PC only. On: other PCs of the local network too. Same on every instance.",
 	"teoe_map.config.link.port": "Port",
 	"teoe_map.config.link.port.tooltip": "Hub TCP port, same on every instance; on the LAN also the next UDP port (%s–%s).",
+	"teoe_map.config.link.show_linked_players": "Show linked players",
+	"teoe_map.config.link.show_linked_players.tooltip": "Shows the arrows of the players of the other instances on the map and minimap.",
 	"teoe_map.config.minimap": "Minimap",
 	"teoe_map.config.minimap.enabled": "Minimap enabled",
 	"teoe_map.config.minimap.enabled.tooltip": "Shows the minimap on the HUD.",

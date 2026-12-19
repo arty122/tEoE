@@ -116,6 +116,10 @@ same place of the world at the same scale (in the Nether view a chunk is 8 times
 the End and custom dimensions keep their own position. Opening the map centers it on you, with the zoom you left. The
 minimap uses the same scale.
 
+**Players.** You are the white arrow, pointing where you look. With
+[sharing between instances](#sharing-between-instances), the players of the other instances are orange arrows with
+their name above.
+
 ## Features
 
 - **Map and minimap** of every chunk you have seen, with Overworld, Nether, End and overlay views.
@@ -160,7 +164,7 @@ minimap uses the same scale.
 - **Import from XaeroPlus**: adds the chunks XaeroPlus already classified (see
   [Import from XaeroPlus](#import-from-xaeroplus)).
 - **Sharing between instances**: several instances of the mod on the same server, on one PC or on the LAN, see each
-  other's chunks in real time (see [Sharing between instances](#sharing-between-instances)).
+  other's chunks and players in real time (see [Sharing between instances](#sharing-between-instances)).
 - **API** for other client mods (see [For developers](#api)).
 
 ## Configuration
@@ -263,8 +267,16 @@ trail follower's memory).
 Several tEoE Map instances connected to the same server can share what they classify: the chunks loaded by one show
 up on the map of the others in less than a second, and an instance that joins the server later receives what the
 others collected in the meantime. Every instance keeps its own full copy of the map, so nothing is lost when one of
-them closes. Only chunks are shared (old, new, pre-1.12 and the Nether's recently loaded ones): checkpoints, pins,
-drawings, hidden areas and navigation queues stay on each instance.
+them closes. Only chunks and player positions are shared (old, new, pre-1.12 and the Nether's recently loaded
+chunks): checkpoints, pins, drawings, hidden areas and navigation queues stay on each instance.
+
+**Other players.** The players of the other instances on the same server show up on the map and on the minimap as
+orange arrows with their name, a few times per second (your alts while they fly, for example). An arrow appears only
+in the views that show that player's dimension: a player in the Nether is in the Nether view and in the overlay (×8),
+not in the Overworld view. Hover over an arrow to see the name and coordinates (`???` with *Hide coordinates*). The
+arrow of an instance that closes or leaves the server disappears within a few seconds. Like your own arrow, these
+arrows are not hidden by hidden areas and are not in the screenshots of the mod. *Show linked players* (at the bottom
+of the *Sharing* tab, on by default) hides them; your instance keeps sending its own position to the others.
 
 To turn it on, use the *Sharing* tab of the settings:
 

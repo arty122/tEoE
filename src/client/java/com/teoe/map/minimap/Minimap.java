@@ -14,6 +14,7 @@ import com.teoe.map.render.ChunkLayer;
 import com.teoe.map.render.LayerRenderContext;
 import com.teoe.map.render.MapLayer;
 import com.teoe.map.render.MapTheme;
+import com.teoe.map.render.OtherPlayersLayer;
 import com.teoe.map.render.TileTextureCache;
 import com.teoe.map.session.MapSession;
 import com.teoe.map.view.Camera;
@@ -188,8 +189,8 @@ public final class Minimap {
 	}
 
 	/**
-	 * I layer della minimappa per {@code view}: gli stessi stili, ma {@link ChunkLayer} propri e checkpoint e goal
-	 * della navigazione senza tooltip.
+	 * I layer della minimappa per {@code view}: gli stessi stili, ma {@link ChunkLayer} propri e checkpoint, pin, goal
+	 * della navigazione e altri giocatori (WP-118) senza tooltip.
 	 */
 	private static List<MapLayer> mirror(MapView view) {
 		List<MapLayer> out = new ArrayList<>(view.layers().size());
@@ -202,6 +203,8 @@ public final class Minimap {
 				out.add(new NavMarkersOnly(n));
 			} else if (l instanceof PinLayer p) {
 				out.add(new PinMarkersOnly(p));
+			} else if (l instanceof OtherPlayersLayer o) {
+				out.add(new OtherPlayersOnly(o));
 			} else if (l instanceof TrailFillLayer) {
 				continue; // le celle presunte delle trail (WP-27) solo sulla mappa grande
 			} else {
@@ -231,6 +234,24 @@ public final class Minimap {
 
 	/** I pin senza tooltip (WP-79). */
 	private record PinMarkersOnly(PinLayer layer) implements MapLayer {
+		@Override
+		public String id() {
+			return layer.id();
+		}
+
+		@Override
+		public void render(GuiCanvas g, LayerRenderContext ctx) {
+			layer.renderMarkers(g, ctx);
+		}
+
+		@Override
+		public boolean isEnabled() {
+			return layer.isEnabled();
+		}
+	}
+
+	/** Gli altri giocatori della condivisione senza tooltip (WP-118). */
+	private record OtherPlayersOnly(OtherPlayersLayer layer) implements MapLayer {
 		@Override
 		public String id() {
 			return layer.id();

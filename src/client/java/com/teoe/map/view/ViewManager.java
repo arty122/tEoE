@@ -13,6 +13,7 @@ import com.teoe.map.render.ChunkLayer;
 import com.teoe.map.render.ChunkLayerStyle;
 import com.teoe.map.render.GridLayer;
 import com.teoe.map.render.MapLayer;
+import com.teoe.map.render.OtherPlayersLayer;
 import com.teoe.map.render.PlayerLayer;
 
 import net.minecraft.network.chat.Component;
@@ -51,7 +52,8 @@ public final class ViewManager {
 
 	/**
 	 * La vista della dimensione {@code dim}: griglia, chunk di {@code dim}, highway (WP-94), disegni (WP-95), pin di
-	 * {@code dim} (WP-79), checkpoint di {@code dim}, goal della navigazione di {@code dim} (WP-16), giocatore; nel
+	 * {@code dim} (WP-79), checkpoint di {@code dim}, goal della navigazione di {@code dim} (WP-16), gli altri giocatori
+	 * della condivisione (WP-118), giocatore; nel
 	 * Nether anche le celle presunte delle trail (WP-27), sotto le highway. Il percorso elytra non si disegna sulla
 	 * mappa (WP-51), solo nel mondo.
 	 */
@@ -66,14 +68,14 @@ public final class ViewManager {
 			layers.add(new DrawingLayer()); // WP-95
 			layers.add(new PinLayer(Set.of(d)));
 			layers.add(new CheckpointLayer(Set.of(d)));
-			layers.addAll(List.of(new NavLayer(Set.of(d)), new PlayerLayer()));
+			layers.addAll(List.of(new NavLayer(Set.of(d)), new OtherPlayersLayer(), new PlayerLayer()));
 			return new MapView(TeoeMapClient.MOD_ID + ":" + d.id(), dimName(d), d, List.copyOf(layers));
 		});
 	}
 
 	/**
-	 * L'overlay OW+Nether (SPEC §7.3), con i pin (WP-79), i checkpoint e i goal della navigazione di entrambe le
-	 * dimensioni.
+	 * L'overlay OW+Nether (SPEC §7.3), con i pin (WP-79), i checkpoint, i goal della navigazione e gli altri giocatori
+	 * della condivisione (WP-118) di entrambe le dimensioni.
 	 */
 	public MapView overlay() {
 		if (overlay == null) {
@@ -87,6 +89,7 @@ public final class ViewManager {
 					new PinLayer(Set.of(DimKey.OVERWORLD, DimKey.NETHER)),
 					new CheckpointLayer(Set.of(DimKey.OVERWORLD, DimKey.NETHER)),
 					new NavLayer(Set.of(DimKey.OVERWORLD, DimKey.NETHER)),
+					new OtherPlayersLayer(), // WP-118
 					new PlayerLayer()));
 		}
 		return overlay;

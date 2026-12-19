@@ -8,14 +8,18 @@ import com.teoe.map.core.DimKey;
 import com.teoe.map.core.WorldId;
 import com.teoe.map.link.LinkClient;
 import com.teoe.map.link.LinkStatus;
+import com.teoe.map.link.OtherPlayers;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 
 import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
 
 /**
  * Il collante tra la condivisione tra istanze ({@link LinkClient}, Java puro) e il gioco (WP-117, guida §7 e §7.1):
@@ -27,7 +31,9 @@ import org.jetbrains.annotations.Nullable;
  *   ({@link SessionManager}) con un'attesa breve;</li>
  *   <li>classificazioni locali dal sink della sessione ({@link #offerCell}), nuova sincronizzazione dopo un import da
  *   XaeroPlus ({@link #resync}), messaggi in chat ({@link MapMessages}) e riga di stato della config
- *   ({@link #statusLine()}).</li>
+ *   ({@link #statusLine()});</li>
+ *   <li>WP-118: posizione del giocatore a ogni tick ({@link LinkClient#tickPosition}) e quelle degli altri membri
+ *   per la mappa ({@link #otherPlayers()}).</li>
  * </ul>
  * <b>Thread:</b> solo main thread; un DISCONNECT da un altro thread si riaccoda sul main thread.
  *
@@ -77,6 +83,7 @@ public final class LinkBinding {
 			LinkClient lc = client;
 			if (lc != null) {
 				lc.tick();
+				tickPosition(lc, c.player);
 			}
 		});
 	}
@@ -162,6 +169,25 @@ public final class LinkBinding {
 			c.close();
 			c.awaitClosed(STOP_WAIT_MILLIS);
 		}
+	}
+
+	/** Ogni tick: la posizione del giocatore alla stanza (WP-118); senza stanza o senza giocatore nulla. */
+	private static void tickPosition(LinkClient lc, @Nullable LocalPlayer player) {
+		MapSession s = roomSession;
+		DimKey dim = s == null ? null : s.activeDim();
+		if (player == null || dim == null) {
+			return;
+		}
+		lc.tickPosition(dim, player.getX(), player.getZ(), player.getYRot());
+	}
+
+	/**
+	 * Gli altri giocatori della stanza da disegnare adesso (WP-118, {@code render.OtherPlayersLayer}); vuota con la
+	 * condivisione spenta o fuori da un server. Render thread.
+	 */
+	public static List<OtherPlayers.Player> otherPlayers() {
+		LinkClient c = client;
+		return c == null ? List.of() : c.otherPlayers();
 	}
 
 	/** Main thread, dal sink della sessione: una classificazione locale scritta nello store. */
