@@ -130,6 +130,10 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	private static final int CURRENT_BORDER = 0xFFFFFFFF;
 	private static final int TEXT = MapTheme.TEXT;
 	private static final int TEXT_SECONDARY = MapTheme.TEXT_DIM;
+	/** La traduzione di {@link NavEta#format} sotto il minuto ("< 1 min"). */
+	private static final String UNDER_MINUTE = "teoe_map.nav.eta.under_minute";
+	/** I secondi del tempo mostrato col trail follower sotto il minuto ("≥ 1 min", WP-122). */
+	private static final double ONE_MINUTE_SECONDS = 60;
 	/** Righe della freccia del trail follower (punta in su, coordinate locali): {y, mezza larghezza}. */
 	private static final int[][] ARROW_ROWS = {{-4, 0}, {-3, 1}, {-2, 1}, {-1, 2}, {0, 2}, {1, 3}, {2, 3}, {3, 4}};
 	/** La freccia di un goal del trail follower che non è il goal corrente della testa. */
@@ -314,17 +318,29 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	}
 
 	/**
-	 * Il tempo stimato nella riga di stato (WP-82): il testo di {@link NavEta#format} dentro
-	 * {@code teoe_map.nav.eta.approx} ("~1 h 05 min") o, se la distanza è un minimo (trail follower), dentro
-	 * {@code teoe_map.nav.distance.min} ("≥ 1 h 05 min"); {@code null} senza stima ({@code seconds} {@code NaN}).
+	 * Il tempo stimato nella riga di stato (WP-82): il testo di {@link NavEta#format} così com'è ("1 h 05 min",
+	 * "< 1 min", senza "~" dal WP-122) o, se la distanza è un minimo (trail follower), dentro
+	 * {@code teoe_map.nav.distance.min} ("≥ 1 h 05 min"); col minimo sotto il minuto il testo di un minuto
+	 * ({@code NavEta.format(60)}, "≥ 1 min") e mai "≥ < 1 min" (WP-122). {@code null} senza stima ({@code seconds}
+	 * {@code NaN}).
 	 */
 	static @Nullable Component etaText(double seconds, boolean minimum) {
 		NavEta.Text t = NavEta.format(seconds);
 		if (t == null) {
 			return null;
 		}
-		Component time = Component.translatable(t.key(), t.args().toArray());
-		return Component.translatable(minimum ? "teoe_map.nav.distance.min" : "teoe_map.nav.eta.approx", time);
+		if (!minimum) {
+			return translatable(t);
+		}
+		if (t.key().equals(UNDER_MINUTE)) {
+			t = NavEta.format(ONE_MINUTE_SECONDS);
+		}
+		return Component.translatable("teoe_map.nav.distance.min", translatable(t));
+	}
+
+	/** Il testo di un tempo di {@link NavEta#format}. */
+	private static Component translatable(NavEta.Text t) {
+		return Component.translatable(t.key(), t.args().toArray());
 	}
 
 	/** La traduzione dello stato della coda di {@code dim} nella riga di stato ({@link #statusLine()}). */
