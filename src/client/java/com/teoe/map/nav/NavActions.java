@@ -699,8 +699,9 @@ public final class NavActions {
 	 * {@code TRAIL_SCAN} con "guarda lì" che le percorre ×8 ({@link TrailLinePlanner}, linee perpendicolari alla
 	 * trail ogni {@code navRowGap} chunk, WP-23, WP-65), senza farla partire. Prima del planner si escludono i chunk delle trail entro
 	 * {@code navTrailEdgeExclusion} passi (4 vicini) da un chunk NEW ({@link
-	 * com.teoe.map.nav.plan.TrailGrid#excludeNearNew}). Disponibile con una sessione nella vista Nether e nell'overlay, qualunque sia la
-	 * dimensione del giocatore; la partenza del planner è l'ultimo goal della coda Overworld (WP-91,
+	 * com.teoe.map.nav.plan.TrailGrid#excludeNearNew}). Disponibile con una sessione solo nell'overlay (dal WP-123 non
+	 * più nella vista Nether; nella vista Overworld pura le trail del Nether non si vedono), qualunque sia la dimensione
+	 * del giocatore; la partenza del planner è l'ultimo goal della coda Overworld (WP-91,
 	 * {@link NavActions#trailScanStart}, letto al click) o, con la coda vuota, la posizione del giocatore in coordinate
 	 * Overworld (dal Nether ×8, dall'End il centro dell'area: {@link #start}). Lettura e planner in {@link TrailScanJob};
 	 * con {@code navTrailSkipLoaded} (WP-66) il percorso salta le zone già caricate in Overworld.
@@ -743,9 +744,9 @@ public final class NavActions {
 			}
 		}
 
-		/** La regola di {@link #isAvailable(AreaContext)}, senza Minecraft (per i test): vista Nether o overlay. */
+		/** La regola di {@link #isAvailable(AreaContext)}, senza Minecraft (per i test): solo l'overlay (WP-123). */
 		static boolean isAvailable(AreaContext ctx, boolean session) {
-			return session && ctx.view().shows(DimKey.NETHER);
+			return session && ctx.view().isOverlay();
 		}
 
 		/**

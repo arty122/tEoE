@@ -214,9 +214,9 @@ useful.
 
 ### Nether trails in the Overworld
 
-*Load the Nether trails in the OW* (on a selection in the Nether view or the overlay) estimates the direction of the
-trails in the selection and plans an Overworld route across them every *Row gap* chunks. Related options in the
-*Navigation* tab (the *Nether trail states* group and, for the others, the *Mirrorer* group):
+*Load the Nether trails in the OW* (on a selection in the overlay) estimates the direction of the trails in the
+selection and plans an Overworld route across them every *Row gap* chunks. Related options in the *Navigation* tab
+(the *Nether trail states* group and, for the others, the *Mirrorer* group):
 
 - **Nether trail states**: which Nether chunks count as trail (none chosen: Old and Old (pre-1.12)). You can use it to
   follow only old or only pre-1.12 chunks; the default values are recommended.
