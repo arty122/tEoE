@@ -77,7 +77,10 @@ public final class MapMessages {
 		return Minecraft.getInstance() != null && TeoeMapConfig.get().hideCoords;
 	}
 
-	/** La coordinata {@code v} da mostrare: il numero, oppure {@value CoordText#PLACEHOLDER} con l'opzione attiva. */
+	/**
+	 * La coordinata {@code v} da mostrare: il numero con il punto delle migliaia (WP-121, {@link CoordText#of}), oppure
+	 * {@value CoordText#PLACEHOLDER} con l'opzione attiva. Per i testi dei comandi di debug e del pilota elytra.
+	 */
 	public static String coord(int v) {
 		return CoordText.of(v, coordsHidden());
 	}

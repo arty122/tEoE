@@ -1,5 +1,6 @@
 package com.teoe.map.debug;
 
+import static com.teoe.map.action.MapMessages.coord;
 import static com.teoe.map.compat.Commands.argument;
 import static com.teoe.map.compat.Commands.literal;
 
@@ -276,8 +277,9 @@ public final class DebugCommands {
 		running = fill;
 		runningLabel = label;
 		src.sendFeedback(Component.literal(String.format(Locale.ROOT,
-				"fill %s: %,d tile L0 da (%d, %d) a (%d, %d). Avanzamento in chat ogni 10 s; /teoemap fill stop per "
-						+ "interrompere", label, fill.tilesTotal(), area.minX(), area.minZ(), area.maxX(), area.maxZ())));
+				"fill %s: %,d tile L0 da (%s, %s) a (%s, %s). Avanzamento in chat ogni 10 s; /teoemap fill stop per "
+						+ "interrompere", label, fill.tilesTotal(), coord(area.minX()), coord(area.minZ()),
+				coord(area.maxX()), coord(area.maxZ()))));
 		TeoeMapClient.LOGGER.info("Fill avviato: {}, area {}", label, area);
 		fill.future().whenComplete((r, e) -> mc.execute(() -> {
 			if (running == fill) {
@@ -464,9 +466,9 @@ public final class DebugCommands {
 		if (st.task() == null) {
 			src.sendFeedback(Component.literal("Follower fermo"));
 		} else {
-			String goal = st.goal() == null ? "?" : String.format(Locale.ROOT, "chunk %d, %d (blocchi %d %d)",
-					st.goal().chunkX(), st.goal().chunkZ(), TrailFollower.goalBlock(st.goal()).x(),
-					TrailFollower.goalBlock(st.goal()).z());
+			String goal = st.goal() == null ? "?" : String.format(Locale.ROOT, "chunk %s, %s (blocchi %s %s)",
+					coord(st.goal().chunkX()), coord(st.goal().chunkZ()), coord(TrailFollower.goalBlock(st.goal()).x()),
+					coord(TrailFollower.goalBlock(st.goal()).z()));
 			src.sendFeedback(Component.literal("Segue l'azione " + st.task() + " in " + Objects.requireNonNull(st.dim()).id()
 					+ ": goal " + goal));
 		}

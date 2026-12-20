@@ -1,5 +1,6 @@
 package com.teoe.map.debug;
 
+import static com.teoe.map.action.MapMessages.coord;
 import static com.teoe.map.compat.Commands.argument;
 import static com.teoe.map.compat.Commands.literal;
 
@@ -134,8 +135,8 @@ final class ApiDebugCommands {
 	private static void checkpointAdd(FabricClientCommandSource src, String name) {
 		LocalPlayer p = player();
 		MapCheckpoint c = api().checkpoints().add(playerDim(), p.getBlockX(), p.getBlockZ(), name, CHECKPOINT_COLOR);
-		src.sendFeedback(Component.translatable("teoe_map.debug.api.checkpoint.added", c.name(), c.x(), c.z(),
-				c.dim().id(), c.id().toString()));
+		src.sendFeedback(Component.translatable("teoe_map.debug.api.checkpoint.added", c.name(), coord(c.x()),
+				coord(c.z()), c.dim().id(), c.id().toString()));
 	}
 
 	private static void checkpointList(FabricClientCommandSource src) {
@@ -145,8 +146,8 @@ final class ApiDebugCommands {
 		for (MapCheckpoint c : all) {
 			Component source = c.source() == null ? Component.translatable("teoe_map.debug.api.checkpoint.player")
 					: Component.literal(c.source());
-			src.sendFeedback(Component.translatable("teoe_map.debug.api.checkpoint.entry", c.name(), c.x(), c.z(),
-					c.dim().id(), source).withStyle(api().checkpoints().isMine(c) ? ChatFormatting.AQUA
+			src.sendFeedback(Component.translatable("teoe_map.debug.api.checkpoint.entry", c.name(), coord(c.x()),
+					coord(c.z()), c.dim().id(), source).withStyle(api().checkpoints().isMine(c) ? ChatFormatting.AQUA
 					: ChatFormatting.GRAY));
 		}
 	}
@@ -184,8 +185,8 @@ final class ApiDebugCommands {
 	private static void pinAdd(FabricClientCommandSource src, @Nullable String icon, int worldSize) {
 		LocalPlayer p = player();
 		MapPin pin = api().pins().add(playerDim(), p.getBlockX(), p.getBlockZ(), icon, null, worldSize);
-		src.sendFeedback(Component.translatable("teoe_map.debug.api.pin.added", pin.x(), pin.z(), pin.dim().id(),
-				iconText(pin), sizeText(pin), pin.id().toString()));
+		src.sendFeedback(Component.translatable("teoe_map.debug.api.pin.added", coord(pin.x()), coord(pin.z()),
+				pin.dim().id(), iconText(pin), sizeText(pin), pin.id().toString()));
 	}
 
 	private static void pinList(FabricClientCommandSource src) {
@@ -194,8 +195,8 @@ final class ApiDebugCommands {
 		src.sendFeedback(Component.translatable("teoe_map.debug.api.pin.list", pins.all().size(), own.size()));
 		for (int i = Math.max(0, own.size() - MAX_LISTED_PINS); i < own.size(); i++) { // i più recenti
 			MapPin pin = own.get(i);
-			src.sendFeedback(Component.translatable("teoe_map.debug.api.pin.entry", pin.x(), pin.z(), pin.dim().id(),
-					iconText(pin), sizeText(pin), pin.id().toString()).withStyle(ChatFormatting.AQUA));
+			src.sendFeedback(Component.translatable("teoe_map.debug.api.pin.entry", coord(pin.x()), coord(pin.z()),
+					pin.dim().id(), iconText(pin), sizeText(pin), pin.id().toString()).withStyle(ChatFormatting.AQUA));
 		}
 		if (own.size() > MAX_LISTED_PINS) {
 			src.sendFeedback(Component.translatable("teoe_map.debug.api.pin.more", own.size() - MAX_LISTED_PINS)
@@ -247,7 +248,8 @@ final class ApiDebugCommands {
 	private static void goal(FabricClientCommandSource src, int x, int z) {
 		MapDimension dim = playerDim();
 		UUID id = api().navigation().addGoal(dim, x, z);
-		src.sendFeedback(Component.translatable("teoe_map.debug.api.goal", x, z, dim.id(), id.toString()));
+		src.sendFeedback(Component.translatable("teoe_map.debug.api.goal", coord(x), coord(z), dim.id(),
+				id.toString()));
 	}
 
 	private static void cancel(FabricClientCommandSource src, String uuid) {

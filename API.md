@@ -407,10 +407,11 @@ executed), `goals()` the goals from first to last and `index()` the current goal
 | `pause()`, `resume()` | Pause (`true` if it was running); resume like the *pause/resume* key: only if the queue of the player's dimension is not empty → `ResumeResult` |
 | `onChange(listener)` | After every change of a queue (progress included) and at every pause or resume |
 
-**Labels on screen:** with the player's *Hide coordinates* setting, tEoE Map shows goal labels (tooltips,
-confirmations, messages) with the **first two integers** replaced by `???`; this also applies to the label you pass to
-`addGoal` ("Base 100 200 level 3" → "Base ??? ??? level 3"). The saved label doesn't change and `NavAction.label()`
-returns it as it is.
+**Labels on screen:** tEoE Map shows goal labels (tooltips, confirmations, messages) with the **first two integers**
+written like every other coordinate on screen: with a dot every three digits, in every language ("Base 12000 -3400
+level 3000" → "Base 12.000 -3.400 level 3000"), or replaced by `???` with the player's *Hide coordinates* setting
+("Base ??? ??? level 3000"). This also applies to the label you pass to `addGoal`. The saved label doesn't change and
+`NavAction.label()` returns it as it is.
 
 Coordinates are in blocks of the queue's dimension. Queuing doesn't start anything by itself: while the navigation is
 running an action in the queue of the player's dimension starts when it reaches the head; while paused it needs
