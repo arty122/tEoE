@@ -44,8 +44,9 @@ import java.util.Set;
  * {@link HoverHighlight}), rettangolo della selezione (in corso, o tenuta mentre il menu dell'area è aperto; WP-84:
  * anche il poligono, in costruzione con il suo aiuto vicino al cursore, o chiuso e tenuto col menu), barra
  * informativa in basso (WP-69: solo il blocco sotto il cursore, col nome della dimensione, e il livello LOD,
- * {@code Nether: 1234,-567   L1}; nell'overlay anche il blocco Nether, {@code Overworld: x,z   Nether: x/8,z/8   L1};
- * con <i>Nascondi coordinate</i> {@code ???} al posto delle coordinate, WP-50; a destra il nome della vista; niente
+ * {@code Nether: 1.234, -567   L1}, WP-121: punto delle migliaia; nell'overlay anche il blocco Nether,
+ * {@code Overworld: x, z   Nether: x/8, z/8   L1}; con <i>Nascondi coordinate</i> {@code ???} al posto delle
+ * coordinate, WP-50; a destra il nome della vista; niente
  * chunk né stato della cella, quindi la barra non legge mai lo storage), sopra la barra lo stato delle code di
  * navigazione della vista (WP-20), il blocco dei controlli e, sopra tutto, il {@link MapPopup} se è aperto. Colori e
  * pannelli dal tema ({@link MapTheme}, WP-70).
@@ -348,16 +349,17 @@ final class MapHud {
 	}
 
 	/**
-	 * Un gruppo di coordinate della barra informativa (WP-69): {@code name} e il blocco, "Nether: 1234,-567" (virgola
-	 * senza spazio); con {@code hidden} (<i>Nascondi coordinate</i>, WP-50) "Nether: ???,???".
+	 * Un gruppo di coordinate della barra informativa (WP-69): {@code name} e il blocco con il punto delle migliaia,
+	 * "Nether: 1.234, -567" (WP-121: virgola e spazio, perché il punto separa già le migliaia); con {@code hidden}
+	 * (<i>Nascondi coordinate</i>, WP-50) "Nether: ???, ???".
 	 */
 	static String coordsText(String name, int x, int z, boolean hidden) {
-		return name + ": " + CoordText.of(x, hidden) + "," + CoordText.of(z, hidden);
+		return name + ": " + CoordText.of(x, hidden) + ", " + CoordText.of(z, hidden);
 	}
 
 	/**
 	 * Il testo a sinistra della barra in una vista singola (WP-69): il blocco {@code (x, z)} sotto il cursore e il
-	 * livello, "Nether: 1234,-567   L1".
+	 * livello, "Nether: 1.234, -567   L1".
 	 *
 	 * @param name il nome della vista, già tradotto ({@code Overworld}, {@code Nether}, {@code End}, l'id di una
 	 *             dimensione custom)
@@ -369,7 +371,7 @@ final class MapHud {
 	/**
 	 * Il testo a sinistra della barra nell'overlay (WP-69): il blocco Overworld {@code (x, z)} sotto il cursore, il blocco
 	 * Nether corrispondente ({@code floorDiv(x, 8)}, {@code floorDiv(z, 8)}, {@link DimTransform}) e il livello,
-	 * "Overworld: 1234,-567   Nether: 154,-71   L1".
+	 * "Overworld: 1.234, -567   Nether: 154, -71   L1".
 	 *
 	 * @param owName     il nome dell'Overworld, già tradotto
 	 * @param netherName il nome del Nether, già tradotto

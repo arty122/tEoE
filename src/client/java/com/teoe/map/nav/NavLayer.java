@@ -740,7 +740,8 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	/**
 	 * Il testo dell'azione: il nome e, se l'azione ha più di un goal, {@code x/y} ("Spirale 3/17", "Vai a"). Il nome è
 	 * {@code kindName}, tranne l'etichetta di {@code TRAIL_FOLLOW} ("Trail follower (Predictive, Vecchi)") e l'etichetta propria
-	 * di un {@code GOTO} ({@link #hasOwnLabel}), mascherate con {@link Navigation#shownLabel}. Java puro.
+	 * di un {@code GOTO} ({@link #hasOwnLabel}), mostrate con {@link Navigation#shownLabel} (punto delle migliaia,
+	 * {@code ???} con <i>Nascondi coordinate</i>). Java puro.
 	 *
 	 * @param goalIndex l'indice del goal nell'azione, da 0
 	 * @param kindName  il nome tradotto del tipo di azione; non si usa per {@code TRAIL_FOLLOW}

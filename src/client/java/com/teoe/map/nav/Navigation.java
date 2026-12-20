@@ -45,8 +45,9 @@ import java.util.function.Function;
  * La navigazione della sessione corrente (SPEC §15): la {@link NavQueueStore} del mondo con le code per dimensione
  * (aperta al JOIN come i checkpoint, lasciata al DISCONNECT), il {@link NavRunner} su {@code END_CLIENT_TICK}, i keybind
  * e i messaggi in chat e nell'action bar ({@link MapMessages}: errori in chat in rosso, conferme nell'action bar,
- * pause e ripristino in chat con il loro colore; WP-50). Le etichette delle azioni e le coordinate nei messaggi rispettano
- * <i>Nascondi coordinate</i> ({@link #shownLabel}, {@link CoordText}); il log ha sempre quelle vere.
+ * pause e ripristino in chat con il loro colore; WP-50). Le etichette delle azioni e le coordinate nei messaggi hanno il
+ * punto delle migliaia (WP-121) e rispettano <i>Nascondi coordinate</i> ({@link #shownLabel}, {@link CoordText}); il
+ * log ha sempre quelle vere.
  * <p>
  * <b>Navigazione attiva / in pausa</b> (WP-28): uno stato solo per mondo ({@link NavQueues#isRunning()}), che il tasto
  * {@code NAV_PAUSE} accende (solo con la coda della dimensione del giocatore non vuota) e spegne (sempre). Lo stato
@@ -223,8 +224,9 @@ public final class Navigation {
 	}
 
 	/**
-	 * L'etichetta di {@code task} da mostrare (WP-50): con <i>Nascondi coordinate</i> le coordinate di {@code GOTO},
-	 * {@code FINISH} e {@code SPIRAL} diventano {@code ???} ({@link CoordText#maskLabel}); quella salvata non cambia.
+	 * L'etichetta di {@code task} da mostrare: le coordinate di {@code GOTO}, {@code FINISH} e {@code SPIRAL} con il punto
+	 * delle migliaia (WP-121) o, con <i>Nascondi coordinate</i>, {@code ???} (WP-50) ({@link CoordText#label}); quella
+	 * salvata non cambia.
 	 */
 	public static String shownLabel(NavTask task) {
 		return shownLabel(task, MapMessages.coordsHidden());
@@ -232,7 +234,7 @@ public final class Navigation {
 
 	/** {@link #shownLabel(NavTask)} con lo stato dell'opzione dato. Java puro. */
 	public static String shownLabel(NavTask task, boolean hidden) {
-		return CoordText.maskLabel(task.kind(), task.label(), hidden);
+		return CoordText.label(task.kind(), task.label(), hidden);
 	}
 
 	/** Il nome della coda di {@code dim} per i messaggi: "Overworld", "Nether", "End". */

@@ -19,6 +19,7 @@
 package com.teoe.map.elytra;
 
 import com.teoe.map.TeoeMapClient;
+import com.teoe.map.action.MapMessages;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -99,7 +100,8 @@ public final class ElytraPathPreview {
 		}
 		int gen = ++generation;
 		path = List.of();
-		out.accept(Component.literal("Anteprima elytra: calcolo del percorso verso " + x + " " + z + "…"));
+		out.accept(Component.literal("Anteprima elytra: calcolo del percorso verso " + MapMessages.coord(x) + " "
+				+ MapMessages.coord(z) + "…"));
 		segment(ctx, gen, feet, dest, List.of(), 1, System.nanoTime(), out);
 		return true;
 	}
