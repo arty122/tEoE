@@ -9,6 +9,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.function.ToIntFunction;
 
 /**
@@ -26,7 +27,9 @@ import java.util.function.ToIntFunction;
  * Lo stato si spegne da solo solo in questi casi, tutti sulla coda della dimensione del giocatore:
  * <ol>
  * <li>raggiunto l'ultimo goal della coda → {@link NavDriver#finish()} (il pilota elytra atterra), pausa e
- * {@link NavFeedback#queueFinished};</li>
+ * {@link NavFeedback#queueFinished}; se la navigazione è attiva da almeno la soglia della config (WP-124,
+ * {@link RunningTime}) si disconnette come con un <i>Finisci qui</i>: {@link NavDriver#cancel()}, pausa, azione tolta e
+ * {@link NavFeedback#queueFinishedDisconnect};</li>
  * <li>raggiunto un <i>Finisci qui</i> ({@link NavTask.Kind#FINISH}, WP-22) → {@link NavDriver#cancel()}, pausa (prima
  * di togliere l'azione), azione tolta e {@link NavFeedback#finishReached}, che disconnette;</li>
  * <li>la coda si svuota per un'azione del giocatore (svuota, salta, annulla, rimuovi goal): il runner ricorda se nel
@@ -48,6 +51,8 @@ public final class NavRunner {
 	private final ToIntFunction<NavTask> reachRadius;
 	private final NavFeedback feedback;
 	private final NavReadyGate gate;
+	private final LongSupplier activeMillis;
+	private final LongSupplier disconnectAfterMillis;
 
 	private @Nullable DimKey lastDim;
 	/** Nuovo {@code ClientLevel} segnalato da {@link #levelChanged()}, da gestire al prossimo tick. */
@@ -66,6 +71,12 @@ public final class NavRunner {
 		this(queues, driverFactory, reachRadius, feedback, new NavReadyGate(0));
 	}
 
+	/** Un runner che a fine coda non disconnette mai (per i test). */
+	public NavRunner(NavQueues queues, Function<NavTask.Mode, @Nullable NavDriver> driverFactory,
+			ToIntFunction<NavTask> reachRadius, NavFeedback feedback, NavReadyGate gate) {
+		this(queues, driverFactory, reachRadius, feedback, gate, () -> 0, () -> Long.MAX_VALUE);
+	}
+
 	/**
 	 * @param driverFactory il driver di una modalità, chiesto quando un driver parte (non a ogni goal: il driver attivo
 	 *                      continua finché la modalità non cambia o il runner non lo ferma; WP-83); {@code null} se
@@ -73,9 +84,16 @@ public final class NavRunner {
 	 * @param reachRadius   il raggio in blocchi entro cui il goal corrente dell'azione è raggiunto (letto a ogni tick):
 	 *                      quello della modalità, o il raggio ridotto del trail follower (WP-58)
 	 * @param gate          l'attesa a mondo pronto prima del driver (in gioco {@link NavReadyGate#WAIT_TICKS})
+	 * @param activeMillis  da quanti millisecondi la navigazione è attiva ({@link RunningTime}); letto a fine coda,
+	 *                      prima della pausa che lo azzera
+	 * @param disconnectAfterMillis il tempo di navigazione attiva da cui la fine della coda disconnette (WP-124), letto
+	 *                      a ogni fine della coda
 	 */
 	public NavRunner(NavQueues queues, Function<NavTask.Mode, @Nullable NavDriver> driverFactory,
-			ToIntFunction<NavTask> reachRadius, NavFeedback feedback, NavReadyGate gate) {
+			ToIntFunction<NavTask> reachRadius, NavFeedback feedback, NavReadyGate gate, LongSupplier activeMillis,
+			LongSupplier disconnectAfterMillis) {
+		this.activeMillis = Objects.requireNonNull(activeMillis, "activeMillis");
+		this.disconnectAfterMillis = Objects.requireNonNull(disconnectAfterMillis, "disconnectAfterMillis");
 		this.gate = Objects.requireNonNull(gate, "gate");
 		this.queues = Objects.requireNonNull(queues, "queues");
 		this.driverFactory = Objects.requireNonNull(driverFactory, "driverFactory");
@@ -148,6 +166,15 @@ public final class NavRunner {
 				return;
 			}
 			boolean lastOfQueue = queue.tasks().size() == 1 && head.onLastGoal();
+			if (lastOfQueue) {
+				long active = activeMillis.getAsLong();
+				long threshold = disconnectAfterMillis.getAsLong();
+				if (active >= threshold) {
+					stopForDisconnect(queue, head);
+					feedback.queueFinishedDisconnect(head, goal, active, threshold);
+					return;
+				}
+			}
 			queue.advance();
 			if (head.onLastGoal()) {
 				feedback.taskCompleted(head);
@@ -214,11 +241,16 @@ public final class NavRunner {
 	 * mano) e si chiede la disconnessione. Le azioni dopo il <i>Finisci qui</i> restano in coda.
 	 */
 	private void finishReached(NavQueue queue, NavTask head, BlockXZ goal) {
+		stopForDisconnect(queue, head);
+		feedback.finishReached(head, goal);
+	}
+
+	/** Driver fermato con {@code cancel}, pausa e azione tolta, in quest'ordine ({@link #finishReached}). */
+	private void stopForDisconnect(NavQueue queue, NavTask head) {
 		stop();
 		queues.pause();
 		queue.cancelTask(head.id());
 		hadTasks = !queue.isEmpty();
-		feedback.finishReached(head, goal);
 	}
 
 	/** Ferma il driver attivo, se c'è (pausa, cambio di dimensione, disconnessione o chiusura). */

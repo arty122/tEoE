@@ -418,6 +418,10 @@ running an action in the queue of the player's dimension starts when it reaches 
 `resume()` (or the player's key). If your mod empties the running queue, the navigation pauses as when the player does
 it. The trail follower stops if anyone queues into its queue.
 
+When the last goal of the queue is reached the navigation pauses and, if it had been running for at least the time in
+the player's settings (15 minutes by default), the player is **disconnected from the server** as with `finishAt`. A mod
+that feeds the queue one goal at a time should add the next goal before the last one is reached.
+
 When joining a world the queues are read from disk asynchronously: queuing in the meantime works (the new actions end
 up after the ones read), while `cancel`, `skipGoal`, `removeGoal`, `clear` and `pause` throw `IllegalStateException`
 until the queues are loaded (and `resume` returns `NO_SESSION`). `onChange` is also called when loading ends.

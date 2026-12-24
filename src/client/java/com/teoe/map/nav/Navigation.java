@@ -59,6 +59,10 @@ import java.util.function.Function;
  * al giro successivo dei task del main thread, si esce dal mondo come il pulsante <i>Disconnect</i> del menu di pausa,
  * senza messaggi a schermo (WP-50: il testo va solo nel log).
  * <p>
+ * <b>Fine della coda</b> (WP-124): raggiunto l'ultimo goal con la navigazione attiva da almeno
+ * {@code navQueueEndDisconnectMinutes} minuti ({@link RunningTime}, un conteggio per mondo) si esce dal mondo allo stesso
+ * modo; sotto la soglia pausa e messaggio.
+ * <p>
  * <b>Trail follower</b> (WP-47, {@link TrailFollower}): a ogni tick, <b>prima</b> del runner e con lo stesso cancello a
  * mondo pronto ({@link NavReadyGate#wouldOpen}), sul registro della dimensione del giocatore
  * ({@link MapSession#trailLogs()}); avvio con {@link #startFollow(PointContext)} (solo la voce <i>Segui la trail</i>
@@ -71,7 +75,11 @@ import java.util.function.Function;
 public final class Navigation {
 	private static final LookDriver LOOK = new LookDriver();
 	private static final NavFeedback FEEDBACK = new ChatFeedback();
-	/** Il <i>Finisci qui</i> raggiunto (o la trail finita, WP-47) che aspetta la disconnessione. Solo main thread. */
+	private static final long MILLIS_PER_MINUTE = 60_000;
+	/**
+	 * Il <i>Finisci qui</i> raggiunto (o la trail finita, WP-47, o la coda finita, WP-124) che aspetta la disconnessione.
+	 * Solo main thread.
+	 */
 	private static @Nullable PendingDisconnect pendingDisconnect;
 	/** Il trail follower (WP-47): uno per il client, dimentica l'azione a fine sessione. Solo main thread. */
 	private static final TrailFollower FOLLOWER = new TrailFollower(new FollowFeedback(),
@@ -92,6 +100,8 @@ public final class Navigation {
 	private static @Nullable ClientLevel lastLevel;
 	/** La velocità verso il goal per il tempo stimato della coda in esecuzione (WP-82). Campioni dal main thread. */
 	private static final NavEta ETA = new NavEta();
+	/** Il tempo di navigazione attiva per mondo (WP-124): sopravvive alle sessioni, non al gioco. Solo main thread. */
+	private static final RunningTime RUNNING_TIME = new RunningTime();
 	/** Il driver elytra del motore scelto (WP-83, {@code navElytraEngine}). Solo main thread. */
 	private static final ElytraDriverChooser ELYTRA_DRIVERS = new ElytraDriverChooser(
 			() -> TeoeMapConfig.get().navElytraEngine,
@@ -139,11 +149,13 @@ public final class Navigation {
 			opened.loaded().thenRun(() -> onLoaded(opened));
 			NavQueues queues = opened.queues();
 			queues.addListener(() -> retainTrailFills(TRAIL_FILLS, queues));
+			RUNNING_TIME.resetOnPause(opened.worldId(), queues, opened::isLoaded);
 			store = opened;
 			storeSession = session;
 			gate = new NavReadyGate();
 			runner = new NavRunner(opened.queues(), Navigation::driverFor, (NavTask t) -> reachRadius(t), FEEDBACK,
-					gate);
+					gate, () -> RUNNING_TIME.millis(opened.worldId()),
+					() -> TeoeMapConfig.get().navQueueEndDisconnectMinutes * MILLIS_PER_MINUTE);
 			s = opened;
 			for (Consumer<NavQueueStore> l : OPEN_LISTENERS) {
 				try {
@@ -298,6 +310,7 @@ public final class Navigation {
 		storeSession = null;
 		lastLevel = null;
 		ETA.reset();
+		RUNNING_TIME.stop();
 		ELYTRA_DRIVERS.resetSession();
 		TRAIL_FILLS.clear();
 		FOLLOWER.reset();
@@ -367,8 +380,10 @@ public final class Navigation {
 				r.worldNotReady(); // l'attesa a mondo pronto ricomincia
 			}
 			ETA.reset();
+			RUNNING_TIME.stop();
 			return;
 		}
+		RUNNING_TIME.tick(s.worldId(), s.queues().isRunning());
 		boolean levelChanged = lastLevel != null && lastLevel != level;
 		if (levelChanged) {
 			r.levelChanged(); // nuovo ClientLevel: cambio di dimensione o respawn
@@ -620,6 +635,21 @@ public final class Navigation {
 						queueName(task.dim())), store));
 	}
 
+	/**
+	 * Dal runner, dentro il suo tick: la coda è finita con la navigazione attiva da almeno la soglia (WP-124). Stessa
+	 * disconnessione di {@link #onFinishReached}, con il tempo e la soglia nel log.
+	 */
+	private static void onQueueFinishedDisconnect(NavTask task, BlockXZ goal, long activeMillis, long thresholdMillis) {
+		long active = activeMillis / MILLIS_PER_MINUTE;
+		long threshold = thresholdMillis / MILLIS_PER_MINUTE;
+		TeoeMapClient.LOGGER.info("Navigazione: coda {} finita a «{}» ({} {}) dopo {} min di navigazione attiva (soglia "
+				+ "{} min): navigazione in pausa, disconnessione", task.dim().id(), task.label(), goal.x(), goal.z(),
+				active, threshold);
+		scheduleDisconnect(new PendingDisconnect(Component.translatable("teoe_map.nav.queue_end.disconnected"),
+				Component.translatable("teoe_map.nav.queue_end.disconnected.at", goal.x(), goal.z(),
+						queueName(task.dim()), active, threshold), store));
+	}
+
 	/** Chiede la disconnessione al prossimo giro dei task del main thread, una volta sola ({@link #disconnectForFinish}). */
 	private static void scheduleDisconnect(PendingDisconnect d) {
 		if (pendingDisconnect == null) {
@@ -645,7 +675,7 @@ public final class Navigation {
 		}
 		NavQueueStore s = f.store();
 		if (s != null) {
-			s.flush().whenComplete((v, e) -> TeoeMapClient.LOGGER.info("Finisci qui: {} {}", s.file(),
+			s.flush().whenComplete((v, e) -> TeoeMapClient.LOGGER.info("Disconnessione: {} {}", s.file(),
 					e == null ? "salvato con la navigazione in pausa" : "non salvato: " + e));
 		}
 		TeoeMapClient.LOGGER.info("Disconnessione: {} · {}", f.title().getString(), f.message().getString());
@@ -653,8 +683,8 @@ public final class Navigation {
 	}
 
 	/**
-	 * Un <i>Finisci qui</i> raggiunto (WP-22) o una trail finita (WP-47), in attesa della disconnessione: il testo per
-	 * il log (titolo e messaggio, con le coordinate vere) e lo store da salvare.
+	 * Un <i>Finisci qui</i> raggiunto (WP-22), una trail finita (WP-47) o una coda finita (WP-124), in attesa
+	 * della disconnessione: il testo per il log (titolo e messaggio, con le coordinate vere) e lo store da salvare.
 	 */
 	private record PendingDisconnect(Component title, Component message, @Nullable NavQueueStore store) {
 	}
@@ -701,6 +731,11 @@ public final class Navigation {
 		@Override
 		public void queueFinished(NavQueue queue) {
 			paused(Component.translatable("teoe_map.nav.queue_finished", queueName(queue.dim())));
+		}
+
+		@Override
+		public void queueFinishedDisconnect(NavTask task, BlockXZ goal, long activeMillis, long thresholdMillis) {
+			onQueueFinishedDisconnect(task, goal, activeMillis, thresholdMillis);
 		}
 
 		@Override
