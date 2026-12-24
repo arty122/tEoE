@@ -19,9 +19,9 @@ import java.util.Objects;
  * I checkpoint e i pin disegnati sopra uno screenshot (WP-81), Java puro e immutabile: si costruisce una volta con
  * {@link #of} e si legge dal thread di IO, una striscia alla volta ({@link #draw}).
  * <p>
- * <b>Posizione:</b> il pixel del blocco al livello dell'immagine: il chunk della vista
- * {@code floorDiv(blocco << scaleShift, 16)} (Nether ×8 nell'overlay), poi la cella {@code >> livello} meno la prima
- * cella del piano ({@link #pixel}). Lo sprite ha un'ancora ({@link Sprite#anchorX}, {@link Sprite#anchorY}) che sta su
+ * <b>Posizione:</b> il pixel del blocco alla scala dell'immagine: il blocco della vista
+ * {@code blocco << scaleShift} (Nether ×8 nell'overlay) diviso per i blocchi di un pixel, meno il primo pixel del piano
+ * ({@link #pixel}). Lo sprite ha un'ancora ({@link Sprite#anchorX}, {@link Sprite#anchorY}) che sta su
  * quel pixel: il centro del rombo, la punta dell'asta della bandierina. I marker hanno una grandezza fissa in pixel
  * dell'immagine, a ogni livello; quello che sporge dai bordi si taglia.
  * <p>
@@ -147,12 +147,12 @@ public final class ScreenshotMarkers {
 	}
 
 	/**
-	 * Il pixel (colonna o riga) del blocco {@code block} al livello {@code level}: il chunk della vista
-	 * {@code floorDiv(block << scaleShift, 16)}, la sua cella {@code >> level} meno {@code cellMin} (la prima cella del
-	 * piano). Fuori dall'immagine può essere negativo o oltre il lato.
+	 * Il pixel (colonna o riga) del blocco {@code block} alla scala {@code scale} ({@link ScreenshotPlan#scale}): il
+	 * blocco della vista {@code block << scaleShift} diviso per difetto per i {@code 2^(4 + scale)} blocchi di un pixel,
+	 * meno {@code cellMin} (il primo pixel del piano). Fuori dall'immagine può essere negativo o oltre il lato.
 	 */
-	static int pixel(int block, int scaleShift, int level, int cellMin) {
-		return (int) ((viewChunk(block, scaleShift) >> level) - cellMin);
+	static int pixel(int block, int scaleShift, int scale, int cellMin) {
+		return (int) (((long) block << scaleShift >> scale - ScreenshotPlan.BLOCK_SCALE) - cellMin);
 	}
 
 	private static long viewChunk(int block, int scaleShift) {
@@ -168,8 +168,8 @@ public final class ScreenshotMarkers {
 	private static void add(List<Marker> out, ScreenshotPlan plan, int blockX, int blockZ, int shift,
 			@Nullable Sprite sprite) {
 		if (sprite != null) {
-			out.add(new Marker(pixel(blockX, shift, plan.level(), plan.cellMinX()),
-					pixel(blockZ, shift, plan.level(), plan.cellMinZ()), sprite));
+			out.add(new Marker(pixel(blockX, shift, plan.scale(), plan.cellMinX()),
+					pixel(blockZ, shift, plan.scale(), plan.cellMinZ()), sprite));
 		}
 	}
 

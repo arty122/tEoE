@@ -166,7 +166,8 @@ their name above.
   again. Passing by again also updates the blocks. New chunks have a veil in your *new chunks* color (half its opacity),
   old ones have none. In the Overlay they are drawn at full size over the Nether, whatever the size of the Overworld
   cells. Zooming out, blocks lose detail but stay visible down to 4 × 4 chunks per screen pixel; from 8 × 8 the map
-  shows only cells. Screenshots always use cells.
+  shows only cells. A screenshot of an area with mapped chunks shows their blocks too, 1 pixel per block; if the image
+  would be over 32768 pixels per side it uses fewer pixels, with the same limit of 4 × 4 chunks per pixel for the blocks.
 - **Hide coordinates** (setting): every coordinate shown by the map becomes `???`, for streaming or recording.
   *Copy coordinates* still copies the real ones. F3, other mods and old chat messages are not hidden.
 - <a name="hidden-areas"></a>**Hidden areas**, for screenshots and screen sharing (your base, for example): select an

@@ -1,5 +1,8 @@
 package com.teoe.map.select;
 
+import com.teoe.map.blocks.BlockPixels;
+import com.teoe.map.blocks.BlockTile;
+import com.teoe.map.blocks.BlockTiles;
 import com.teoe.map.core.CellState;
 import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.DimKey;
@@ -31,8 +34,16 @@ import java.util.Objects;
  * nell'overlay) a 1 pixel per cella non può mostrare il ritaglio: la cella si disegna intera e opaca (alpha del
  * layer), come fa lo shader della mappa sotto i 3 pixel per cella (SPEC §7.3).
  * <p>
+ * <b>Scala sotto 0</b> (WP-129, più pixel per chunk): dati L0, ogni cella ripetuta sui suoi pixel; da 3 pixel per cella
+ * in su le celle con {@code inset < 1} si ritagliano con la stessa regola dello shader ({@link #insetPixels}). Maschera
+ * e aree nascoste si decidono sempre per chunk.
+ * <p>
+ * <b>Blocchi dei chunk mappati</b> (WP-129, {@link Blocks}): opachi, subito sopra le celle della loro dimensione, dal
+ * tile {@code B(4 + scala)} che ha un pixel per pixel dell'immagine, con velo e aree nascoste di {@link BlockPixels}.
+ * Non catturato = trasparente. Oltre l'ultimo livello dei blocchi restano le celle, come sulla mappa.
+ * <p>
  * <b>Memoria:</b> un buffer di {@code larghezza × 256} pixel e, per ogni layer, i tile della riga di tile corrente
- * (al massimo {@code larghezza / 256 + 1}). Non thread-safe.
+ * (al massimo {@code larghezza / 256 + 1}); dei blocchi un tile alla volta. Non thread-safe.
  * <p>
  * <b>Maschera</b> (WP-84, selezione a poligono): con una forma i pixel delle celle fuori sono trasparenti; una cella
  * del livello dell'immagine è dentro se il suo centro è dentro ({@link ChunkShape#cellSpans}, una riga di intervalli
@@ -47,17 +58,37 @@ import java.util.Objects;
  * dopo i chunk e la maschera, così un marker sul bordo del poligono non si taglia.
  */
 public final class ScreenshotRenderer {
-	/** Un layer chunk da comporre: la dimensione dei dati, il suo stile e lo store da cui leggere. */
-	public record Layer(DimKey dim, ChunkLayerStyle style, DimensionStore store) {
+	/**
+	 * I blocchi mappati di una dimensione.
+	 *
+	 * @param mapColors i colori ARGB dei 256 valori di un pixel
+	 */
+	public record Blocks(BlockTiles tiles, int[] mapColors) {
+	}
+
+	/**
+	 * Un layer chunk da comporre: la dimensione dei dati, il suo stile, lo store da cui leggere e i blocchi da disegnare
+	 * sopra le sue celle ({@code null} = nessuno; solo se dati e vista hanno gli stessi chunk).
+	 */
+	public record Layer(DimKey dim, ChunkLayerStyle style, DimensionStore store, @Nullable Blocks blocks) {
 		public Layer {
 			Objects.requireNonNull(dim, "dim");
 			Objects.requireNonNull(style, "style");
 			Objects.requireNonNull(store, "store");
+			if (blocks != null && style.scaleShift() != 0) {
+				throw new IllegalArgumentException("Blocchi con coordScale " + style.coordScale());
+			}
+		}
+
+		public Layer(DimKey dim, ChunkLayerStyle style, DimensionStore store) {
+			this(dim, style, store, null);
 		}
 	}
 
 	private final ScreenshotPlan plan;
 	private final LayerState[] layers;
+	/** I blocchi sopra le celle di {@link #layers}; {@code null} dove non ce ne sono. */
+	private final @Nullable BlocksState[] blocks;
 	private final int firstTileZ;
 	private final int strips;
 	private final int[] buffer;
@@ -97,8 +128,12 @@ public final class ScreenshotRenderer {
 		this.mask = mask;
 		this.markers = Objects.requireNonNull(markers, "markers");
 		this.layers = new LayerState[layers.size()];
+		this.blocks = new BlocksState[layers.size()];
 		for (int i = 0; i < layers.size(); i++) {
 			this.layers[i] = new LayerState(layers.get(i), plan, palette, hidden);
+			if (layers.get(i).blocks() != null && plan.scale() - ScreenshotPlan.BLOCK_SCALE < BlockTile.LEVELS) {
+				blocks[i] = new BlocksState(layers.get(i), plan, palette, hidden);
+			}
 		}
 		this.firstTileZ = plan.cellMinZ() >> Lod.TILE_SHIFT;
 		this.strips = (plan.cellMaxZ() >> Lod.TILE_SHIFT) - firstTileZ + 1;
@@ -124,12 +159,15 @@ public final class ScreenshotRenderer {
 		int rows = z1 - z0 + 1;
 		int[] buf = buffer;
 		Arrays.fill(buf, 0, width * rows, 0);
-		for (LayerState layer : layers) {
-			layer.compose(buf, z0, z1);
+		for (int i = 0; i < layers.length; i++) {
+			layers[i].compose(buf, z0, z1);
+			if (blocks[i] != null) {
+				blocks[i].compose(buf, z0, z1);
+			}
 		}
 		if (mask != null) {
 			for (int r = 0; r < rows; r++) {
-				clearOutside(buf, r * width, mask.cellSpans(z0 + r, plan.level()));
+				clearOutside(buf, r * width, mask.cellSpans(z0 + r >> plan.cellShift(), plan.level()));
 			}
 		}
 		markers.draw(buf, width, z0 - plan.cellMinZ(), rows);
@@ -142,10 +180,11 @@ public final class ScreenshotRenderer {
 	private void clearOutside(int[] buf, int off, int[] spans) {
 		int width = plan.width();
 		int cellMinX = plan.cellMinX();
+		int s = plan.cellShift();
 		int from = 0; // il primo pixel non ancora controllato
 		for (int i = 0; i < spans.length && from < width; i += 2) {
-			int a = (int) Math.clamp((long) spans[i] - cellMinX, 0, width);
-			int b = (int) Math.clamp((long) spans[i + 1] - cellMinX + 1, 0, width);
+			int a = (int) Math.clamp(((long) spans[i] << s) - cellMinX, 0, width);
+			int b = (int) Math.clamp(((long) spans[i + 1] + 1 << s) - cellMinX, 0, width);
 			if (a > from) {
 				Arrays.fill(buf, off + from, off + a, 0);
 			}
@@ -190,14 +229,29 @@ public final class ScreenshotRenderer {
 		return out == 0 ? 0 : (out << 24) | (argb & 0xFFFFFF);
 	}
 
+	/**
+	 * Quali degli {@code n} pixel di una cella, su un asse, si disegnano con l'{@code inset} dato: la regola dello shader
+	 * {@code tile_inset} (il pixel resta se la sua impronta tocca il quadrato centrale).
+	 */
+	static boolean[] insetPixels(int n, float inset) {
+		boolean[] out = new boolean[n];
+		for (int i = 0; i < n; i++) {
+			float dist = Math.abs((i + 0.5f) / n - 0.5f);
+			out[i] = dist - 0.5f / n < inset * 0.5f;
+		}
+		return out;
+	}
+
 	/** Stato di un layer durante la generazione: tabelle dei colori e tile della riga di tile corrente. */
 	private static final class LayerState {
 		private final DimensionStore store;
 		private final DimKey dim;
 		private final HiddenMask hidden;
 		private final int dataLevel;
-		/** Cella dei dati = cella della vista {@code >> shift}. */
+		/** Cella dei dati = pixel della griglia della scala {@code >> shift}. */
 		private final int shift;
+		/** I pixel di una cella da disegnare, su ogni asse; {@code null} = tutti. */
+		private final boolean @Nullable [] inset;
 		private final int[] colors;
 		private final int tileMinX;
 		private final TileSnapshot[] tiles;
@@ -214,10 +268,13 @@ public final class ScreenshotRenderer {
 			this.hidden = hidden;
 			ChunkLayerStyle style = layer.style();
 			this.dataLevel = style.dataLevel(plan.level());
-			this.shift = style.scaleShift() + dataLevel - plan.level();
+			this.shift = style.scaleShift() + dataLevel - plan.scale();
 			this.cellMinX = plan.cellMinX();
 			this.width = plan.width();
-			boolean opaque = style.inset() < 1f;
+			boolean thin = style.inset() < 1f;
+			// come lo shader: sotto i 3 pixel per cella la traccia è intera e opaca
+			this.inset = thin && plan.scale() < 0 && 1 << shift >= 3 ? insetPixels(1 << shift, style.inset()) : null;
+			boolean opaque = thin && inset == null;
 			if (dataLevel == 0) {
 				colors = new int[16];
 				for (CellState s : CellState.values()) {
@@ -244,10 +301,17 @@ public final class ScreenshotRenderer {
 			if (!anyTile) {
 				return;
 			}
+			int inCell = (1 << shift) - 1;
 			for (int z = z0; z <= z1; z++) {
+				if (inset != null && !inset[z & inCell]) {
+					continue;
+				}
 				int rowBase = ((z >> shift) & (Lod.TILE_SIZE - 1)) << Lod.TILE_SHIFT;
 				int off = (z - z0) * width;
 				for (int px = 0; px < width; px++) {
+					if (inset != null && !inset[cellMinX + px & inCell]) {
+						continue;
+					}
 					int dx = (cellMinX + px) >> shift;
 					int ti = (dx >> Lod.TILE_SHIFT) - tileMinX;
 					TileSnapshot t = tiles[ti];
@@ -284,6 +348,62 @@ public final class ScreenshotRenderer {
 				tiles[i] = t;
 				hiddenCells[i] = t == null ? null : hidden.maskTile(dim, dataLevel, tileMinX + i, dataTileZ);
 				anyTile |= t != null;
+			}
+		}
+	}
+
+	/** I blocchi di un layer durante la generazione: un tile dei blocchi alla volta. */
+	private static final class BlocksState {
+		private final BlockTiles tiles;
+		private final DimensionStore store;
+		private final DimKey dim;
+		private final HiddenMask hidden;
+		private final List<CellState> priority;
+		private final BlockPixels.Colors colors;
+		private final ScreenshotPlan plan;
+		private final int level;
+		private final int[] pixels = new int[BlockPixels.COUNT];
+		/** L'ultimo tile degli stati letto: lo stesso serve a più tile dei blocchi di fila. */
+		private @Nullable TileSnapshot states;
+
+		BlocksState(Layer layer, ScreenshotPlan plan, ColorPalette palette, HiddenMask hidden) {
+			this.tiles = layer.blocks().tiles();
+			this.store = layer.store();
+			this.dim = layer.dim();
+			this.hidden = hidden;
+			this.priority = palette.priority();
+			this.colors = BlockPixels.Colors.argb(layer.blocks().mapColors(), palette.colorOf(dim, CellState.NEW));
+			this.plan = plan;
+			this.level = plan.scale() - ScreenshotPlan.BLOCK_SCALE;
+		}
+
+		/** Copia i blocchi nelle righe {@code z0..z1} (nella griglia della scala, una sola riga di tile) di {@code buf}. */
+		void compose(int[] buf, int z0, int z1) {
+			int minX = plan.cellMinX();
+			int maxX = plan.cellMaxX();
+			for (int tx = minX >> 8; tx <= maxX >> 8; tx++) {
+				BlockTile.Key key = new BlockTile.Key(level, tx, z0 >> 8);
+				if (!tiles.hasTile(key)) {
+					continue;
+				}
+				TileKey stateKey = BlockPixels.stateTile(key);
+				if (states == null || !states.key().equals(stateKey)) {
+					states = store.loadTile(stateKey).join();
+				}
+				BlockPixels.fill(tiles.loadTile(key).join(), colors, BlockPixels.newCells(key, states, priority),
+						BlockPixels.hiddenCells(key, dim, hidden), pixels);
+				int x0 = Math.max(minX, tx << 8);
+				int x1 = Math.min(maxX, (tx << 8) + BlockTile.SIZE - 1);
+				for (int z = z0; z <= z1; z++) {
+					int from = (z & 255) << 8;
+					int to = (z - z0) * plan.width() - minX;
+					for (int x = x0; x <= x1; x++) {
+						int c = pixels[from | x & 255];
+						if (c != 0) {
+							buf[to + x] = over(c, buf[to + x]);
+						}
+					}
+				}
 			}
 		}
 	}

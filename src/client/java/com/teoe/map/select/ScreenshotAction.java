@@ -6,8 +6,8 @@ import com.teoe.map.action.MapAction;
 import net.minecraft.network.chat.Component;
 
 /**
- * <i>Screenshot</i> (azione d'area, SPEC §10): esporta l'area selezionata in un PNG con 1 pixel per cella, generato
- * dai dati con i layer chunk della vista. Il lavoro lo fa {@link ScreenshotJob}; una seconda richiesta durante
+ * <i>Screenshot</i> (azione d'area, SPEC §10): esporta l'area selezionata in un PNG generato dai dati con i layer
+ * chunk della vista, 1 pixel per cella o, con chunk mappati nell'area, 1 pixel per blocco (WP-129). Il lavoro lo fa {@link ScreenshotJob}; una seconda richiesta durante
  * un'esportazione viene rifiutata con un errore in chat. Con un poligono (WP-84) l'immagine è quella del rettangolo che
  * lo contiene, con le celle fuori trasparenti.
  */

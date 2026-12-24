@@ -77,10 +77,6 @@ public final class BlockTextures {
 			t.setDaemon(true);
 			return t;
 		});
-		int[] argb = new int[256];
-		for (int i = 0; i < argb.length; i++) {
-			argb[i] = MapColor.getColorFromPackedId(i);
-		}
 		PixelTextures textures = new PixelTextures("blocks");
 		return new BlockTileCache<>(new BlockTileCache.Backend<>() {
 			@Override
@@ -97,7 +93,16 @@ public final class BlockTextures {
 			public void release(TileTexture handle) {
 				textures.release(handle.id());
 			}
-		}, converter, argb, BUDGET);
+		}, converter, mapColors(), BUDGET);
+	}
+
+	/** I colori ARGB dei 256 valori di un pixel di {@link BlockTile}. */
+	public static int[] mapColors() {
+		int[] argb = new int[256];
+		for (int i = 0; i < argb.length; i++) {
+			argb[i] = MapColor.getColorFromPackedId(i);
+		}
+		return argb;
 	}
 
 	private record StoreSource(BlockStore blocks, DimensionStore states) implements BlockTileCache.Source {

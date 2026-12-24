@@ -3,6 +3,7 @@ package com.teoe.map.blocks;
 import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.DimKey;
+import com.teoe.map.hide.HiddenMask;
 import com.teoe.map.storage.AtomicFiles;
 import com.teoe.map.storage.IoExecutor;
 
@@ -45,7 +46,7 @@ import org.jetbrains.annotations.Nullable;
  * accodate prima. I tile in RAM (al più {@value #MAX_TILES}, più quelli di un'operazione in corso) li tocca solo il
  * thread di IO; un tile modificato si scrive al {@link #flush()} o quando esce dalla RAM.
  */
-public final class BlockStore {
+public final class BlockStore implements BlockTiles {
 	private static final Logger LOG = LoggerFactory.getLogger("teoe_map/blocks");
 	/** Nome della cartella dentro quella della dimensione. */
 	public static final String FOLDER = "blocks";
@@ -121,8 +122,7 @@ public final class BlockStore {
 		List<ChunkShape> others = List.copyOf(kept);
 		return write(() -> {
 			for (BlockTile.Key key : indexed()) {
-				ChunkRect area = new ChunkRect(key.x() * CHUNK, key.z() * CHUNK, key.x() * CHUNK + CHUNK - 1,
-						key.z() * CHUNK + CHUNK - 1);
+				ChunkRect area = chunksOf(key);
 				if (shape.bounds().intersects(area)) {
 					removeFrom(key, area, shape, others.stream().filter(s -> s.bounds().intersects(area)).toList());
 					trim();
@@ -170,6 +170,7 @@ public final class BlockStore {
 	 * {@code true} se il tile ha almeno un pixel catturato. Da qualsiasi thread, senza IO. Prima che la cartella sia stata
 	 * letta conosce solo i tile di questa sessione; alla fine della lettura i listener ricevono tutti quelli trovati.
 	 */
+	@Override
 	public boolean hasTile(BlockTile.Key key) {
 		synchronized (index) {
 			return index.get(key.level()).contains(key);
@@ -180,8 +181,27 @@ public final class BlockStore {
 	 * Una fotografia del tile, tutta a {@code 0} se non ha nulla. Si completa sul thread di IO (subito, se è il thread
 	 * chiamante) e vede le scritture accodate prima.
 	 */
+	@Override
 	public CompletableFuture<BlockTile> loadTile(BlockTile.Key key) {
 		return submit(() -> new BlockTile(key, acquire(key).pixels.clone()));
+	}
+
+	/**
+	 * Come {@link #loadTile}, sul thread di IO. Scorre i tile B0 esistenti, non i chunk dell'area, e si ferma al primo
+	 * chunk trovato; legge solo i tile con un chunk dell'area non nascosto.
+	 */
+	@Override
+	public CompletableFuture<Boolean> anyCaptured(ChunkShape shape, HiddenMask hidden) {
+		return submit(() -> {
+			for (BlockTile.Key key : indexed()) {
+				ChunkRect area = chunksOf(key);
+				if (shape.bounds().intersects(area) && anyCaptured(key, area, shape, hidden)) {
+					return true;
+				}
+				trim();
+			}
+			return false;
+		});
 	}
 
 	/**
@@ -443,6 +463,35 @@ public final class BlockStore {
 	private static boolean keepsShade(byte old, byte now) {
 		return old != MapShade.NOT_CAPTURED && MapShade.colorId(old) == MapShade.colorId(now)
 				&& MapShade.colorId(now) != MapShade.WATER;
+	}
+
+	/** I chunk di un tile B0. */
+	private static ChunkRect chunksOf(BlockTile.Key key) {
+		int x = key.x() * CHUNK;
+		int z = key.z() * CHUNK;
+		return new ChunkRect(x, z, x + CHUNK - 1, z + CHUNK - 1);
+	}
+
+	private boolean anyCaptured(BlockTile.Key key, ChunkRect area, ChunkShape shape, HiddenMask hidden) {
+		long[] hiddenBits = hidden.maskCells(dim, 0, area.minX(), area.minZ(), CHUNK, CHUNK);
+		byte[] pixels = null;
+		for (int cz = Math.max(area.minZ(), shape.bounds().minZ()); cz <= Math.min(area.maxZ(), shape.bounds().maxZ()); cz++) {
+			int[] spans = shape.spans(cz);
+			for (int s = 0; s < spans.length; s += 2) {
+				for (int cx = Math.max(area.minX(), spans[s]); cx <= Math.min(area.maxX(), spans[s + 1]); cx++) {
+					if (HiddenMask.isHidden(hiddenBits, (cz & 15) << 4 | cx & 15)) {
+						continue;
+					}
+					if (pixels == null) {
+						pixels = acquire(key).pixels;
+					}
+					if (pixels[offset(cx, cz)] != MapShade.NOT_CAPTURED) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
 	}
 
 	private void removeFrom(BlockTile.Key key, ChunkRect area, ChunkShape shape, List<ChunkShape> kept) {
