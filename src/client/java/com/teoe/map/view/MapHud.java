@@ -59,7 +59,8 @@ import java.util.Set;
  * ({@code minimapPosition}, letta a ogni frame: un cambio vale subito). Il layout ({@link MapControlsLayout}) si calcola
  * a ogni frame, dopo la misura della legenda, e resta in {@link #controls()} per i click del frame dopo; senza mappa
  * disegnata (chiusa, senza sessione) non c'è. Le posizioni in basso stanno sopra la barra e la riga di stato delle code,
- * riservata anche se vuota. I tooltip dei bottoni si disegnano dopo tutti i bottoni.
+ * riservata anche se vuota. I tooltip dei bottoni si disegnano dopo tutti i bottoni. I bottoni vanno a capo entro la
+ * larghezza della legenda più stretta delle viste del ciclo ({@link MapLegend.NarrowestWidth}, WP-125).
  * <p>
  * <b>Modalità disegno (WP-95):</b> legenda e bottoni lasciano il posto alla colonna degli strumenti
  * ({@link MapDrawToolbar}, dal WP-96 nella posizione della minimappa, nel suo riquadro); sopra i layer l'anteprima
@@ -87,6 +88,8 @@ final class MapHud {
 	private final MapController controller;
 	private final MapPerfLog perf = new MapPerfLog();
 	private final Set<String> failedLayers = new HashSet<>();
+	/** La larghezza disponibile per il riquadro dei bottoni (WP-125). */
+	private final MapLegend.NarrowestWidth buttonsWidth = new MapLegend.NarrowestWidth();
 	private @Nullable MapControlsLayout controls;
 	/** Il blocco dei controlli del frame prima (WP-97: la colonna degli strumenti per l'evidenziazione delle forme). */
 	private @Nullable MapControlsLayout previousControls;
@@ -239,8 +242,9 @@ final class MapHud {
 	private void drawControls(GuiCanvas g, Font font, MapView view, DimKey playerDim, TileTextureCache cache,
 			boolean tooltips, double mx, double my, int w, int h) {
 		MapLegend.Measure legend = MapLegend.measure(font, view);
-		MapControlsLayout layout = MapControlsLayout.compute(TeoeMapConfig.get().minimapPosition, legend.width(),
-				legend.height(), w, h, 2 * BAR_HEIGHT);
+		int availableW = buttonsWidth.get(font, controller.views().cycle(playerDim), legend); // WP-125
+		MapControlsLayout layout = MapControlsLayout.compute(TeoeMapConfig.get().minimapPosition, availableW,
+				legend.width(), legend.height(), w, h, 2 * BAR_HEIGHT);
 		controls = layout;
 		MapInputController input = controller.input();
 		if (input.isDrawMode()) {

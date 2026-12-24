@@ -3,6 +3,8 @@ package com.teoe.map.view;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.minimap.MinimapPosition;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -28,18 +30,32 @@ import java.util.Objects;
  * posizione della minimappa e con le stesse regole, applicate al suo riquadro), che {@code MapHud} disegna al posto di
  * legenda e bottoni quando la modalità è accesa.
  *
+ * <p>
+ * WP-125: il riquadro non è mai più largo della larghezza disponibile (la più stretta tra le legende delle viste del
+ * ciclo, {@link MapLegend.NarrowestWidth}): i bottoni che non ci stanno vanno a capo, le righe si riempiono da sinistra
+ * a destra e anche l'ultima parte da sinistra. Il riquadro cresce in altezza e le regole qui sopra usano la sua altezza
+ * vera. Un bottone nuovo è solo un valore in più di {@link Button}.
+ *
  * @param legend  il rettangolo della legenda
- * @param buttonsPanel il riquadro attorno alla riga dei bottoni (WP-96): un click dentro, fuori dai bottoni, non fa
- *                nulla
- * @param lock    il bottone del lucchetto
- * @param viewBtn il bottone delle viste
- * @param navBtn  il bottone di pausa e ripresa della navigazione (WP-72)
- * @param configBtn il bottone delle opzioni (WP-76)
- * @param drawBtn il bottone <i>Disegna</i> (WP-95), l'ultimo a destra
+ * @param buttonsPanel il riquadro attorno ai bottoni (WP-96): un click dentro, fuori dai bottoni, non fa nulla
+ * @param buttons i rettangoli dei bottoni, nell'ordine di {@link Button} (WP-125)
  * @param toolbar la colonna della modalità disegno (WP-95)
  */
-record MapControlsLayout(Rect legend, Rect buttonsPanel, Rect lock, Rect viewBtn, Rect navBtn, Rect configBtn,
-		Rect drawBtn, MapDrawToolbar toolbar) {
+record MapControlsLayout(Rect legend, Rect buttonsPanel, List<Rect> buttons, MapDrawToolbar toolbar) {
+	/** I bottoni del riquadro, nell'ordine in cui compaiono (WP-125). */
+	enum Button {
+		/** Il lucchetto della camera. */
+		LOCK,
+		/** Il bottone delle viste. */
+		VIEW,
+		/** Pausa e ripresa della navigazione (WP-72). */
+		NAV,
+		/** Le opzioni (WP-76). */
+		CONFIG,
+		/** <i>Disegna</i> (WP-95). */
+		DRAW
+	}
+
 	/** Distanza del blocco dai bordi dello schermo (e dalle barre in basso). */
 	static final int MARGIN = 4;
 	/** Distanza tra il riquadro dei bottoni e la legenda. */
@@ -50,26 +66,13 @@ record MapControlsLayout(Rect legend, Rect buttonsPanel, Rect lock, Rect viewBtn
 	static final int BUTTON = 14;
 	/** Distanza tra due bottoni vicini. */
 	static final int BUTTON_GAP = 2;
-	/** Numero dei bottoni della riga (tre dal WP-72, quattro dal WP-76, cinque dal WP-95). */
-	static final int BUTTONS = 5;
-	/** Larghezza della riga dei bottoni (62 px dal WP-76, 78 dal WP-95). */
-	static final int BUTTONS_WIDTH = BUTTONS * BUTTON + (BUTTONS - 1) * BUTTON_GAP;
-	/** Larghezza del riquadro dei bottoni (WP-96): la riga più il margine interno, 82 px. */
-	static final int PANEL_WIDTH = BUTTONS_WIDTH + 2 * PAD;
-	/** Altezza del riquadro dei bottoni (WP-96): un bottone più il margine interno, 18 px. */
-	static final int PANEL_HEIGHT = BUTTON + 2 * PAD;
-
 	/** Lettera del bottone delle viste per l'overlay Nether+Overworld. */
 	static final String OVERLAY_LETTER = "+";
 
 	MapControlsLayout {
 		Objects.requireNonNull(legend);
 		Objects.requireNonNull(buttonsPanel);
-		Objects.requireNonNull(lock);
-		Objects.requireNonNull(viewBtn);
-		Objects.requireNonNull(navBtn);
-		Objects.requireNonNull(configBtn);
-		Objects.requireNonNull(drawBtn);
+		buttons = List.copyOf(buttons);
 		Objects.requireNonNull(toolbar);
 	}
 
@@ -89,8 +92,46 @@ record MapControlsLayout(Rect legend, Rect buttonsPanel, Rect lock, Rect viewBtn
 		}
 	}
 
+	/** Il rettangolo del bottone {@code button} (WP-125). */
+	Rect button(Button button) {
+		return buttons.get(button.ordinal());
+	}
+
+	/** Il bottone del lucchetto. */
+	Rect lock() {
+		return button(Button.LOCK);
+	}
+
+	/** Il bottone delle viste. */
+	Rect viewBtn() {
+		return button(Button.VIEW);
+	}
+
+	/** Il bottone di pausa e ripresa della navigazione (WP-72). */
+	Rect navBtn() {
+		return button(Button.NAV);
+	}
+
+	/** Il bottone delle opzioni (WP-76). */
+	Rect configBtn() {
+		return button(Button.CONFIG);
+	}
+
+	/** Il bottone <i>Disegna</i> (WP-95). */
+	Rect drawBtn() {
+		return button(Button.DRAW);
+	}
+
+	/** Come l'altro metodo, con la larghezza della legenda come larghezza disponibile per i bottoni. */
+	static MapControlsLayout compute(MinimapPosition position, int legendW, int legendH, int screenW, int screenH,
+			int bottomReserved) {
+		return compute(position, legendW, legendW, legendH, screenW, screenH, bottomReserved);
+	}
+
 	/**
 	 * @param position       {@code minimapPosition} della config
+	 * @param availableW     larghezza massima del riquadro dei bottoni (WP-125); se non basta per un bottone, il
+	 *                       riquadro ha comunque una colonna
 	 * @param legendW        larghezza della legenda
 	 * @param legendH        altezza della legenda
 	 * @param screenW        larghezza dello schermo
@@ -98,24 +139,42 @@ record MapControlsLayout(Rect legend, Rect buttonsPanel, Rect lock, Rect viewBtn
 	 * @param bottomReserved pixel occupati in basso dalle barre della mappa (contano in basso e, se la legenda non ci
 	 *                       sta, al centro)
 	 */
-	static MapControlsLayout compute(MinimapPosition position, int legendW, int legendH, int screenW, int screenH,
-			int bottomReserved) {
+	static MapControlsLayout compute(MinimapPosition position, int availableW, int legendW, int legendH, int screenW,
+			int screenH, int bottomReserved) {
+		return compute(Button.values().length, position, availableW, legendW, legendH, screenW, screenH,
+				bottomReserved);
+	}
+
+	/** Il layout con {@code count} bottoni (almeno uno): quelli di {@link Button}, o un altro numero nei test. */
+	static MapControlsLayout compute(int count, MinimapPosition position, int availableW, int legendW, int legendH,
+			int screenW, int screenH, int bottomReserved) {
 		Objects.requireNonNull(position);
-		int blockH = PANEL_HEIGHT + GAP + legendH;
-		int y = verticalPosition(position.vertical(), PANEL_HEIGHT, blockH, screenH, bottomReserved);
-		int legendX = horizontalPosition(position, legendW, screenW);
-		Rect panel = new Rect(horizontalPosition(position, PANEL_WIDTH, screenW), y, PANEL_WIDTH, PANEL_HEIGHT);
-		int buttonsX = panel.x() + PAD;
-		int buttonsY = panel.y() + PAD;
+		int columns = columns(count, availableW);
+		int panelW = panelSize(columns);
+		int panelH = panelSize(Math.ceilDiv(count, columns));
+		int y = verticalPosition(position.vertical(), panelH, panelH + GAP + legendH, screenH, bottomReserved);
+		Rect panel = new Rect(horizontalPosition(position, panelW, screenW), y, panelW, panelH);
+		List<Rect> buttons = new ArrayList<>(count);
+		for (int i = 0; i < count; i++) {
+			buttons.add(new Rect(panel.x() + PAD + i % columns * (BUTTON + BUTTON_GAP),
+					panel.y() + PAD + i / columns * (BUTTON + BUTTON_GAP), BUTTON, BUTTON));
+		}
 		return new MapControlsLayout(
-				new Rect(legendX, panel.bottom() + GAP, legendW, legendH),
-				panel,
-				new Rect(buttonsX, buttonsY, BUTTON, BUTTON),
-				new Rect(buttonsX + BUTTON + BUTTON_GAP, buttonsY, BUTTON, BUTTON),
-				new Rect(buttonsX + 2 * (BUTTON + BUTTON_GAP), buttonsY, BUTTON, BUTTON),
-				new Rect(buttonsX + 3 * (BUTTON + BUTTON_GAP), buttonsY, BUTTON, BUTTON),
-				new Rect(buttonsX + 4 * (BUTTON + BUTTON_GAP), buttonsY, BUTTON, BUTTON),
-				MapDrawToolbar.layout(position, screenW, screenH, bottomReserved));
+				new Rect(horizontalPosition(position, legendW, screenW), panel.bottom() + GAP, legendW, legendH),
+				panel, buttons, MapDrawToolbar.layout(position, screenW, screenH, bottomReserved));
+	}
+
+	/** Quanti bottoni per riga, da 1 a {@code count}, in un riquadro largo al più {@code availableW} (WP-125). */
+	static int columns(int count, int availableW) {
+		return Math.clamp((availableW - 2 * PAD + BUTTON_GAP) / (BUTTON + BUTTON_GAP), 1, count);
+	}
+
+	/**
+	 * Il lato del riquadro con {@code n} bottoni in fila su quell'asse: i bottoni, i distacchi e il margine interno
+	 * (82 px con cinque bottoni, 18 con uno).
+	 */
+	static int panelSize(int n) {
+		return n * BUTTON + (n - 1) * BUTTON_GAP + 2 * PAD;
 	}
 
 	/**
