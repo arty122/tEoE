@@ -30,8 +30,22 @@ public interface NavFeedback {
 	 */
 	void stillRunning(@Nullable NavQueue queue, DimKey playerDim);
 
-	/** Raggiunto l'ultimo goal della coda {@code queue} della dimensione del giocatore: navigazione in pausa (WP-28). */
+	/**
+	 * Raggiunto l'ultimo goal della coda {@code queue} della dimensione del giocatore: navigazione in pausa (WP-28).
+	 * Solo sotto la soglia di {@link #queueFinishedDisconnect}.
+	 */
 	void queueFinished(NavQueue queue);
+
+	/**
+	 * Raggiunto l'ultimo goal {@code goal} della coda della dimensione del giocatore con la navigazione attiva da almeno
+	 * la soglia (WP-124), al posto di {@link #taskCompleted} e {@link #queueFinished}: come in {@link #finishReached} il
+	 * driver è già fermo, la navigazione è in pausa e l'azione è tolta; chi riceve il callback disconnette dal mondo,
+	 * fuori dal giro del runner. Una volta per coda finita.
+	 *
+	 * @param activeMillis    da quanto la navigazione era attiva
+	 * @param thresholdMillis la soglia della config
+	 */
+	void queueFinishedDisconnect(NavTask task, BlockXZ goal, long activeMillis, long thresholdMillis);
 
 	/**
 	 * La coda {@code queue} della dimensione del giocatore si è svuotata per un'azione del giocatore (svuota, salta,
