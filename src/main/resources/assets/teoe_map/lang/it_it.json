@@ -53,6 +53,8 @@
 	"teoe_map.config.map.hide_coords.tooltip": "I testi della mappa mostrano \"???\" al posto delle coordinate.",
 	"teoe_map.config.map.show_pins": "Mostra i pin",
 	"teoe_map.config.map.show_pins.tooltip": "Disegna i pin sulla mappa e nella minimappa. Spento, Ctrl + rotellina li aggiunge comunque.",
+	"teoe_map.config.map.screenshot_max_quality": "Qualità massima degli screenshot",
+	"teoe_map.config.map.screenshot_max_quality.tooltip": "Il massimo dettaglio possibile. Spenta: il dettaglio dello zoom attuale della mappa.",
 	"teoe_map.config.map.screenshot_checkpoints": "Checkpoint negli screenshot",
 	"teoe_map.config.map.screenshot_checkpoints.tooltip": "Gli screenshot di un'area mostrano anche i checkpoint dentro, senza nome.",
 	"teoe_map.config.map.screenshot_pins": "Pin negli screenshot",

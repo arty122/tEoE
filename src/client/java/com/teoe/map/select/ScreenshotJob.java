@@ -84,6 +84,7 @@ final class ScreenshotJob {
 	private final ChunkShape shape;
 	private final MarkerSnapshot snapshot;
 	private final HiddenMask hidden;
+	private final int startScale;
 	private final Path dir;
 	private final String fileName;
 	/** Con il renderer, creato dal primo task sul thread di IO. */
@@ -114,8 +115,9 @@ final class ScreenshotJob {
 	}
 
 	private ScreenshotJob(IoExecutor io, List<ScreenshotRenderer.Layer> layers,
-			ColorPalette palette, ChunkShape shape, MarkerSnapshot snapshot, HiddenMask hidden, Path dir,
-			String fileName) {
+			ColorPalette palette, ChunkShape shape, MarkerSnapshot snapshot, HiddenMask hidden, int startScale,
+			Path dir, String fileName) {
+		this.startScale = startScale;
 		this.io = io;
 		this.hidden = hidden;
 		this.layers = layers;
@@ -162,7 +164,8 @@ final class ScreenshotJob {
 		String name = fileName(ctx.world(), ctx.view().id(), LocalDateTime.now());
 
 		RUNNING.set(true);
-		ScreenshotJob job = new ScreenshotJob(io, layers, palette, ctx.shape(), snapshot, hidden, dir, name);
+		ScreenshotJob job = new ScreenshotJob(io, layers, palette, ctx.shape(), snapshot, hidden,
+				ScreenshotPlan.startScale(config.screenshotMaxQuality, MapController.get().camera()), dir, name);
 		TeoeMapClient.LOGGER.info("Screenshot {}: area {}{}, {} pin e {} checkpoint da guardare, {} aree nascoste", name,
 				area, ctx.shape().isRect() ? "" : " (poligono " + ctx.shape() + ")", snapshot.pins().size(),
 				snapshot.checkpoints().size(), hidden.areas().size());
@@ -189,14 +192,15 @@ final class ScreenshotJob {
 	}
 
 	/**
-	 * Il piano di {@code shape} (WP-129): 1 pixel per blocco se nell'area c'è almeno un chunk mappato che si vede, altrimenti
-	 * 1 pixel per chunk; ridotto finché l'immagine sta in {@link ScreenshotPlan#MAX_PX}. Sul thread di IO: legge i tile
+	 * Il piano di {@code shape} (WP-129): si parte da {@code startScale} ({@link ScreenshotPlan#startScale}) se nell'area c'è
+	 * almeno un chunk mappato che si vede, altrimenti da non meno di 1 pixel per chunk; ridotto finché l'immagine sta in {@link ScreenshotPlan#MAX_PX}. Sul thread di IO: legge i tile
 	 * dei blocchi. {@code null} se l'area è troppo grande.
 	 */
-	static @Nullable ScreenshotPlan plan(ChunkShape shape, List<ScreenshotRenderer.Layer> layers, HiddenMask hidden) {
-		ScreenshotPlan blocks = ScreenshotPlan.of(shape.bounds(), ScreenshotPlan.MAX_PX, ScreenshotPlan.BLOCK_SCALE);
+	static @Nullable ScreenshotPlan plan(ChunkShape shape, List<ScreenshotRenderer.Layer> layers, HiddenMask hidden,
+			int startScale) {
+		ScreenshotPlan blocks = ScreenshotPlan.of(shape.bounds(), ScreenshotPlan.MAX_PX, startScale);
 		if (blocks == null || blocks.scale() >= 0) {
-			return blocks; // la scala la decide la grandezza: inutile cercare
+			return blocks; // celle intere in ogni caso: inutile cercare
 		}
 		for (ScreenshotRenderer.Layer l : layers) {
 			if (l.blocks() != null && l.blocks().tiles().anyCaptured(shape, hidden).join()) {
@@ -314,7 +318,7 @@ final class ScreenshotJob {
 
 	/** Primo task: piano, renderer con i marker (icone dalle risorse), poi il file. */
 	private void open() throws IOException {
-		plan = Objects.requireNonNull(plan(shape, layers, hidden)); // l'area troppo grande l'ha già rifiutata start
+		plan = Objects.requireNonNull(plan(shape, layers, hidden, startScale)); // l'area troppo grande l'ha già rifiutata start
 		TeoeMapClient.LOGGER.info("Screenshot {}: scala {}, {}×{} px", fileName, plan.scale(), plan.width(), plan.height());
 		ScreenshotMarkers markers = ScreenshotMarkers.EMPTY;
 		if (!snapshot.pins().isEmpty() || !snapshot.checkpoints().isEmpty()) {

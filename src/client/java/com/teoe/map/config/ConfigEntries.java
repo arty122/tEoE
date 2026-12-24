@@ -945,6 +945,8 @@ public final class ConfigEntries {
 		out.add(new Category("map", key("map"), List.of(
 				toggle("map.hide_coords", "hideCoords", true, c -> c.hideCoords, (c, v) -> c.hideCoords = v,
 						d.hideCoords),
+				toggle("map.screenshot_max_quality", "screenshotMaxQuality", true, c -> c.screenshotMaxQuality,
+						(c, v) -> c.screenshotMaxQuality = v, d.screenshotMaxQuality),
 				toggle("map.screenshot_checkpoints", "screenshotCheckpoints", true, c -> c.screenshotCheckpoints,
 						(c, v) -> c.screenshotCheckpoints = v, d.screenshotCheckpoints),
 				toggle("map.screenshot_pins", "screenshotPins", true, c -> c.screenshotPins,

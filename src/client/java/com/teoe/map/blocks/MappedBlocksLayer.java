@@ -48,7 +48,7 @@ public final class MappedBlocksLayer implements MapLayer {
 	 * primo con al più un pixel della texture per pixel dello schermo ({@code B0..B3}); sotto, quello con un pixel per
 	 * cella del livello della mappa ({@code B4..B6} per L0..L2); -1 da L3.
 	 */
-	static int levelFor(Camera cam) {
+	public static int levelFor(Camera cam) {
 		double pixelsPerChunk = 1 / cam.chunksPerPhysicalPixel();
 		if (pixelsPerChunk < CELL_PIXELS_PER_CHUNK) {
 			int level = BlockTile.CHUNK_LEVEL + cam.level();
