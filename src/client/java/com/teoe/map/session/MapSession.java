@@ -1,6 +1,7 @@
 package com.teoe.map.session;
 
 import com.teoe.map.TeoeMapClient;
+import com.teoe.map.blocks.BlockStore;
 import com.teoe.map.bridge.ChunkEvents;
 import com.teoe.map.classify.ClassificationSink;
 import com.teoe.map.classify.ClassifyContext;
@@ -19,9 +20,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.ChunkPos;
 
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.function.LongConsumer;
 
 /**
  * Sessione di gioco su un mondo (SPEC §6): dal JOIN al DISCONNECT. Ne esiste al massimo una, {@link #current()}.
@@ -63,6 +67,8 @@ public final class MapSession {
 	private final Executor worker;
 	private final ClassificationSink sink = new Sink();
 	private final TrailLogs trailLogs;
+	/** I blocchi mappati (WP-127), solo delle dimensioni chieste. */
+	private final Map<DimKey, BlockStore> blockStores = new ConcurrentHashMap<>();
 	private volatile DimKey activeDim;
 	private volatile boolean closed;
 
@@ -110,6 +116,34 @@ public final class MapSession {
 		return linkStore;
 	}
 
+	/**
+	 * I blocchi mappati di una dimensione (WP-127), aperti alla prima richiesta; salvati e chiusi con gli altri dati della
+	 * sessione. Da qualsiasi thread.
+	 */
+	public BlockStore blocks(DimKey dim) {
+		return blockStores.computeIfAbsent(dim,
+				d -> new BlockStore(storage.root().resolve(d.folderName()), d, SessionManager.io()));
+	}
+
+	/**
+	 * Main thread, subito prima di {@link MapStorage#wipe}: svuota i blocchi mappati della dimensione, che stanno nella
+	 * cartella che il wipe cancella. Lo store resta lo stesso, con i suoi listener.
+	 */
+	public void wipeBlocks(DimKey dim) {
+		BlockStore blocks = blockStores.get(dim);
+		if (blocks != null) {
+			blocks.clear().exceptionally(t -> {
+				TeoeMapClient.LOGGER.error("Blocchi mappati di {} non cancellati", dim.id(), t);
+				return null;
+			});
+		}
+	}
+
+	/** Main thread: le chiavi ({@link Chunks#asLong}) dei chunk caricati nel level attuale. */
+	public void forEachLoaded(LongConsumer action) {
+		loaded.forEach(action);
+	}
+
 	/** Main thread, al JOIN: avvia la lettura dei registri cronologici dal disco. */
 	void startTrailLogs() {
 		trailLogs.load().exceptionally(t -> {
@@ -139,7 +173,9 @@ public final class MapSession {
 		closed = true;
 		CompletableFuture<Void> logs = trailLogs.flush();
 		trailLogs.close();
-		return CompletableFuture.allOf(logs, storage.closeAsync());
+		CompletableFuture<?> blocks = CompletableFuture.allOf(blockStores.values().stream().map(BlockStore::closeAsync)
+				.toArray(CompletableFuture[]::new));
+		return CompletableFuture.allOf(logs, blocks, storage.closeAsync());
 	}
 
 	/** Main thread. Ogni {@code intervalNanos} avvia un flush, senza attendere. */
@@ -154,6 +190,9 @@ public final class MapSession {
 	private void flushNow() {
 		lastFlushNanos = System.nanoTime();
 		trailLogs.flush();
+		for (BlockStore blocks : blockStores.values()) {
+			blocks.flush(); // gli errori li scrive nel log lo store, che riprova al flush dopo
+		}
 		storage.flushAll().exceptionally(t -> {
 			TeoeMapClient.LOGGER.error("Flush fallito per {}", worldId.id(), t);
 			return null;
@@ -212,7 +251,8 @@ public final class MapSession {
 		storage.dimension(trackedContext.dim()).onChunkUnload(cx, cz);
 	}
 
-	static DimKey dimOf(ClientLevel level) {
+	/** La dimensione di un level. */
+	public static DimKey dimOf(ClientLevel level) {
 		return new DimKey(level.dimension().identifier().toString());
 	}
 
