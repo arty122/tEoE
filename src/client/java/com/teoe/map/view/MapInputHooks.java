@@ -56,8 +56,8 @@ public final class MapInputHooks {
 
 	/**
 	 * {@code ESC} premuto: chiude il popup se è aperto, altrimenti annulla la forma in costruzione (WP-95), altrimenti
-	 * esce dalla modalità disegno (WP-95), altrimenti annulla il poligono in costruzione (WP-84; non c'è mai insieme alla
-	 * modalità disegno), altrimenti chiude la mappa, invece di aprire il menu di pausa.
+	 * esce dalla modalità mappa (WP-95), altrimenti annulla il poligono in costruzione (WP-84; non c'è mai insieme alla
+	 * modalità mappa), altrimenti chiude la mappa, invece di aprire il menu di pausa.
 	 *
 	 * @return true se va annullato
 	 */

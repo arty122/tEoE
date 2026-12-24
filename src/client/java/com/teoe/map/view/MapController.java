@@ -60,7 +60,7 @@ import org.jetbrains.annotations.Nullable;
  * <b>Vista all'apertura:</b> si riprende l'ultima vista usata se mostra la dimensione del giocatore (es. l'overlay
  * mentre si passa da Overworld a Nether), altrimenti la vista della dimensione del giocatore.
  * <p>
- * <b>Modalità disegno (WP-95):</b> lo stato è nell'input ({@link MapInputController#isDrawMode()}), in RAM. Si spegne
+ * <b>Modalità mappa (WP-95):</b> lo stato è nell'input ({@link MapInputController#isDrawMode()}), in RAM. Si spegne
  * alla chiusura della mappa (tasto, {@code ESC}, una {@code Screen}), a ogni apertura e alla disconnessione; resta
  * solo dopo la finestra di modifica di una forma, aperta con {@link #openKeepingDrawMode} e chiusa con
  * {@link #resume()}. Dove va una forma lo decide {@link #drawTarget()}.
@@ -97,7 +97,7 @@ public final class MapController {
 	private boolean lockSuspended;
 	private boolean autoOpened;
 	private long benchSwitchAt;
-	/** WP-95: la mappa si chiude per la finestra di modifica di una forma, la modalità disegno resta fino al resume. */
+	/** WP-95: la mappa si chiude per la finestra di modifica di una forma, la modalità mappa resta fino al resume. */
 	private boolean holdDrawMode;
 
 	private MapController() {
@@ -151,7 +151,7 @@ public final class MapController {
 		}
 		showView(viewOnOpen(dim), true);
 		holdDrawMode = false;
-		input.exitDrawMode(); // WP-95: riaprendo la mappa la modalità disegno è spenta
+		input.exitDrawMode(); // WP-95: riaprendo la mappa la modalità mappa è spenta
 		open = true;
 		mc.mouseHandler.releaseMouse();
 		return true;
@@ -195,7 +195,7 @@ public final class MapController {
 		} else {
 			showView(v, currentView == null); // WP-112: un'altra vista (custom lasciata) è un cambio vista
 		}
-		holdDrawMode = false; // WP-95: la modalità disegno tenuta per la finestra di modifica resta
+		holdDrawMode = false; // WP-95: la modalità mappa tenuta per la finestra di modifica resta
 		open = true;
 		mc.mouseHandler.releaseMouse();
 		return true;
@@ -203,7 +203,7 @@ public final class MapController {
 
 	/**
 	 * Apre {@code screen} (WP-95: la finestra di modifica di una forma), che chiude la mappa tenendo accesa la modalità
-	 * disegno: alla chiusura la schermata riapre la mappa con {@link #resume()}.
+	 * mappa: alla chiusura la schermata riapre la mappa con {@link #resume()}.
 	 */
 	public void openKeepingDrawMode(Screen screen) {
 		holdDrawMode = open && input.isDrawMode();
@@ -264,6 +264,7 @@ public final class MapController {
 			shared.capture(currentView.spaceDim(), camera);
 		}
 		currentView = v;
+		input.onViewChanged(); // WP-126: gli strumenti delle aree mappate solo in Overworld, End e overlay
 		lockSuspended = false;
 		boolean placed = shared.apply(v.spaceDim(), camera);
 		if (placed && centerOnPlayer) {

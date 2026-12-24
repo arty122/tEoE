@@ -23,7 +23,7 @@ import java.util.List;
  * hanno un bordo di 1 px dentro la forma, del colore della forma reso opaco (WP-97, {@link #borderArgb}: nessun campo
  * nel file). La geometria è in {@link DrawingGeometry}. Sempre acceso (WP-97: l'opzione {@code showDrawings} è tolta).
  * <p>
- * Con la modalità disegno accesa {@code MapHud} disegna sopra i layer l'anteprima della forma in costruzione
+ * Con la modalità mappa accesa {@code MapHud} disegna sopra i layer l'anteprima della forma in costruzione
  * ({@link #renderPreview}) o l'evidenziazione della forma sotto il cursore ({@link #renderHighlight}, WP-97).
  */
 public final class DrawingLayer implements MapLayer {
@@ -65,7 +65,7 @@ public final class DrawingLayer implements MapLayer {
 	}
 
 	/**
-	 * L'evidenziazione della forma sotto il cursore in modalità disegno (WP-97, disegnata da {@code MapHud} sopra i
+	 * L'evidenziazione della forma sotto il cursore nella modalità mappa (WP-97, disegnata da {@code MapHud} sopra i
 	 * layer): il bordo di rettangolo e cerchio nel colore d'accento ({@link MapTheme#ACCENT}, gli stessi pixel del
 	 * bordo); per segmento e retta un contorno d'accento di 1 px attorno alla linea ({@link DrawingGeometry#outline}).
 	 */

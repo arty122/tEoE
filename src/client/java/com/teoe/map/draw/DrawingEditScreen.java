@@ -39,7 +39,7 @@ import java.util.List;
  * salva, <i>Annulla</i> ed {@code ESC} no. Una forma spostata sparisce dalla vista della mappa, che resta quella di
  * prima, con un avviso nell'action bar.
  * <p>
- * Aprirla chiude la mappa ({@link MapController#openKeepingDrawMode}: la modalità disegno resta); alla chiusura la
+ * Aprirla chiude la mappa ({@link MapController#openKeepingDrawMode}: la modalità mappa resta); alla chiusura la
  * mappa si riapre com'era con {@link MapController#resume()}. Il gioco non va in pausa.
  */
 public final class DrawingEditScreen extends Screen {

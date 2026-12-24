@@ -16,9 +16,10 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * La colonna dei bottoni della modalità disegno (WP-95): dall'alto <i>Segmento</i>, <i>Retta</i>, <i>Rettangolo</i>,
- * <i>Cerchio</i> ({@link DrawingKind}, nell'ordine dell'enum), {@value #GAP} px tra l'uno e l'altro, e in fondo,
- * staccato di {@value #EXIT_GAP} px, <i>Esci dalla modalità disegno</i> (la matita d'accento). Bottoni di
+ * La colonna dei bottoni della modalità mappa (WP-95): dall'alto <i>Segmento</i>, <i>Retta</i>, <i>Rettangolo</i>,
+ * <i>Cerchio</i> ({@link DrawingKind}, nell'ordine dell'enum), {@value #GAP} px tra l'uno e l'altro, poi, staccati di
+ * {@value #EXIT_GAP} px, i due strumenti delle aree mappate (WP-126, {@link DrawMode.AreaTool}) e in fondo, con lo
+ * stesso distacco, <i>Esci dalla modalità mappa</i> (la matita d'accento). Bottoni di
  * {@value MapControlsLayout#BUTTON} px dentro un solo riquadro (WP-96: pannello del tema attorno a tutta la colonna,
  * margine interno di {@value MapControlsLayout#PAD} px; un click dentro, fuori dai bottoni, non fa nulla).
  * <p>
@@ -34,22 +35,26 @@ import java.util.Objects;
  *
  * @param panel il riquadro attorno a tutta la colonna (WP-96)
  * @param tools i bottoni degli strumenti, nell'ordine di {@link DrawingKind#values()}
+ * @param areaTools i bottoni degli strumenti delle aree mappate (WP-126), nell'ordine di {@link DrawMode.AreaTool}
  * @param exit  il bottone per uscire dalla modalità
  */
-record MapDrawToolbar(Rect panel, List<Rect> tools, Rect exit) {
+record MapDrawToolbar(Rect panel, List<Rect> tools, List<Rect> areaTools, Rect exit) {
 	/** Distanza tra due strumenti. */
 	static final int GAP = 2;
-	/** Distanza tra l'ultimo strumento e il bottone per uscire. */
+	/** Distanza tra i gruppi: disegni, aree mappate, bottone per uscire. */
 	static final int EXIT_GAP = 6;
 	/** Altezza della colonna dei bottoni, dal primo strumento a <i>Esci</i>. */
 	static final int HEIGHT = DrawingKind.values().length * (MapControlsLayout.BUTTON + GAP) - GAP + EXIT_GAP
+			+ DrawMode.AreaTool.values().length * (MapControlsLayout.BUTTON + GAP) - GAP + EXIT_GAP
 			+ MapControlsLayout.BUTTON;
 	/** Larghezza del riquadro della colonna (WP-96): 18 px. */
 	static final int PANEL_WIDTH = MapControlsLayout.BUTTON + 2 * MapControlsLayout.PAD;
-	/** Altezza del riquadro della colonna (WP-96): la colonna (82 px) più il margine interno, 86 px. */
+	/** Altezza del riquadro della colonna (WP-96): la colonna (118 px) più il margine interno, 122 px. */
 	static final int PANEL_HEIGHT = HEIGHT + 2 * MapControlsLayout.PAD;
 	static final String EXIT_KEY = "teoe_map.draw.exit";
-	/** Il tooltip del bottone <i>Disegna</i> della riga dei controlli. */
+	/** Il tooltip degli strumenti delle aree mappate nelle viste dove sono spenti (WP-126). */
+	static final String AREA_UNAVAILABLE_KEY = "teoe_map.blocks.tool.unavailable";
+	/** Il tooltip del bottone <i>Modalità mappa</i> della riga dei controlli. */
 	static final String ENTER_KEY = "teoe_map.draw.enter";
 
 	static final String[] PENCIL = {
@@ -108,9 +113,35 @@ record MapDrawToolbar(Rect panel, List<Rect> tools, Rect exit) {
 			".########.",
 			"...####..."};
 
+	/** Area mappata: rettangolo (WP-126). Un contorno tratteggiato con una scacchiera dentro: non è un disegno. */
+	static final String[] AREA_RECT = {
+			"###.##.###",
+			"#........#",
+			"#.##..##..",
+			"..##..##.#",
+			"#...##...#",
+			"#...##...#",
+			"#.##..##..",
+			"..##..##.#",
+			"#........#",
+			"###.##.###"};
+	/** Area mappata: poligono (WP-126): il contorno coi vertici e la stessa scacchiera. */
+	static final String[] AREA_POLYGON = {
+			"....##....",
+			"...####...",
+			"..#.##.#..",
+			".#......#.",
+			"##.##...##",
+			"##.##...##",
+			".#...##.#.",
+			".#...##.#.",
+			".##....##.",
+			".########."};
+
 	MapDrawToolbar {
 		Objects.requireNonNull(panel);
 		tools = List.copyOf(tools);
+		areaTools = List.copyOf(areaTools);
 		Objects.requireNonNull(exit);
 	}
 
@@ -133,7 +164,13 @@ record MapDrawToolbar(Rect panel, List<Rect> tools, Rect exit) {
 			tools.add(new Rect(x, y, b, b));
 			y += b + GAP;
 		}
-		return new MapDrawToolbar(panel, tools, new Rect(x, y - GAP + EXIT_GAP, b, b));
+		y += EXIT_GAP - GAP;
+		List<Rect> areaTools = new ArrayList<>();
+		for (int i = 0; i < DrawMode.AreaTool.values().length; i++) {
+			areaTools.add(new Rect(x, y, b, b));
+			y += b + GAP;
+		}
+		return new MapDrawToolbar(panel, tools, areaTools, new Rect(x, y - GAP + EXIT_GAP, b, b));
 	}
 
 	/** Lo strumento sotto il punto {@code (x, y)}; {@code null} se nessuno. */
@@ -141,6 +178,16 @@ record MapDrawToolbar(Rect panel, List<Rect> tools, Rect exit) {
 		for (int i = 0; i < tools.size(); i++) {
 			if (tools.get(i).contains(x, y)) {
 				return DrawingKind.values()[i];
+			}
+		}
+		return null;
+	}
+
+	/** Lo strumento delle aree mappate sotto il punto (WP-126), anche se è spento; {@code null} se nessuno. */
+	DrawMode.@Nullable AreaTool areaToolAt(double x, double y) {
+		for (int i = 0; i < areaTools.size(); i++) {
+			if (areaTools.get(i).contains(x, y)) {
+				return DrawMode.AreaTool.values()[i];
 			}
 		}
 		return null;
@@ -164,58 +211,86 @@ record MapDrawToolbar(Rect panel, List<Rect> tools, Rect exit) {
 		};
 	}
 
+	/** L'icona dello strumento {@code t} delle aree mappate. */
+	static String[] icon(DrawMode.AreaTool t) {
+		return switch (t) {
+			case RECT -> AREA_RECT;
+			case POLYGON -> AREA_POLYGON;
+		};
+	}
+
 	/**
 	 * Disegna il riquadro (WP-96) e la colonna, senza tooltip ({@link #renderTooltip}): lo strumento scelto ha lo sfondo
 	 * d'accento.
 	 *
-	 * @param selected lo strumento scelto, o {@code null}
+	 * @param selected     lo strumento scelto dei disegni, o {@code null}
+	 * @param areaSelected lo strumento scelto delle aree mappate (WP-126), o {@code null}
+	 * @param areasEnabled {@code false} nelle viste senza aree mappate: i loro strumenti sono spenti
 	 */
-	void render(GuiCanvas g, @Nullable DrawingKind selected, double mx, double my) {
+	void render(GuiCanvas g, @Nullable DrawingKind selected, DrawMode.@Nullable AreaTool areaSelected,
+			boolean areasEnabled, double mx, double my) {
 		MapTheme.panel(g, panel.x(), panel.y(), panel.right(), panel.bottom());
 		DrawingKind[] kinds = DrawingKind.values();
 		for (int i = 0; i < kinds.length; i++) {
-			Rect r = tools.get(i);
-			boolean hovered = r.contains(mx, my);
-			if (kinds[i] == selected) {
-				MapTheme.panel(g, r.x(), r.y(), r.right(), r.bottom(), MapTheme.alpha(MapTheme.ACCENT, 0x70),
-						MapTheme.ACCENT);
-				MapCameraLock.drawIcon(g, r, icon(kinds[i]), MapTheme.TEXT);
+			renderTool(g, tools.get(i), icon(kinds[i]), kinds[i] == selected, mx, my);
+		}
+		DrawMode.AreaTool[] areas = DrawMode.AreaTool.values();
+		for (int i = 0; i < areas.length; i++) {
+			if (areasEnabled) {
+				renderTool(g, areaTools.get(i), icon(areas[i]), areas[i] == areaSelected, mx, my);
 			} else {
-				MapCameraLock.drawBackground(g, r, hovered);
-				MapCameraLock.drawIcon(g, r, icon(kinds[i]), hovered ? MapTheme.ACCENT : MapTheme.TEXT);
+				MapCameraLock.drawBackground(g, areaTools.get(i), false);
+				MapCameraLock.drawIcon(g, areaTools.get(i), icon(areas[i]), MapTheme.TEXT_DISABLED);
 			}
 		}
 		MapCameraLock.drawBackground(g, exit, exit.contains(mx, my));
 		MapCameraLock.drawIcon(g, exit, PENCIL, MapTheme.ACCENT);
 	}
 
+	private static void renderTool(GuiCanvas g, Rect r, String[] icon, boolean selected, double mx, double my) {
+		if (selected) {
+			MapTheme.panel(g, r.x(), r.y(), r.right(), r.bottom(), MapTheme.alpha(MapTheme.ACCENT, 0x70),
+					MapTheme.ACCENT);
+			MapCameraLock.drawIcon(g, r, icon, MapTheme.TEXT);
+		} else {
+			boolean hovered = r.contains(mx, my);
+			MapCameraLock.drawBackground(g, r, hovered);
+			MapCameraLock.drawIcon(g, r, icon, hovered ? MapTheme.ACCENT : MapTheme.TEXT);
+		}
+	}
+
 	/**
-	 * La chiave del tooltip del bottone sotto il punto ({@link DrawingKind#translationKey()} o {@value #EXIT_KEY});
-	 * {@code null} se nessuno.
+	 * La chiave del tooltip del bottone sotto il punto ({@link DrawingKind#translationKey()},
+	 * {@link DrawMode.AreaTool#translationKey()} o, con {@code areasEnabled} falso, {@value #AREA_UNAVAILABLE_KEY}, e
+	 * {@value #EXIT_KEY}); {@code null} se nessuno.
 	 */
-	@Nullable String tooltipKeyAt(double x, double y) {
+	@Nullable String tooltipKeyAt(double x, double y, boolean areasEnabled) {
 		DrawingKind k = toolAt(x, y);
 		if (k != null) {
 			return k.translationKey();
+		}
+		DrawMode.AreaTool a = areaToolAt(x, y);
+		if (a != null) {
+			return areasEnabled ? a.translationKey() : AREA_UNAVAILABLE_KEY;
 		}
 		return exit.contains(x, y) ? EXIT_KEY : null;
 	}
 
 	/** Il tooltip del bottone sotto il cursore, se c'è. */
-	void renderTooltip(GuiCanvas g, Font font, double mx, double my, int w, int h) {
-		String key = tooltipKeyAt(mx, my);
+	void renderTooltip(GuiCanvas g, Font font, boolean areasEnabled, double mx, double my, int w, int h) {
+		String key = tooltipKeyAt(mx, my, areasEnabled);
 		if (key != null) {
 			MapCameraLock.drawTooltip(g, font, Component.translatable(key).getString(), mx, my, w, h);
 		}
 	}
 
-	/** Il bottone <i>Disegna</i> della riga dei controlli: la matita, d'accento col cursore sopra. */
+	/** Il bottone <i>Modalità mappa</i> della riga dei controlli: la matita, d'accento col cursore sopra. */
 	static void renderEnterButton(GuiCanvas g, Rect rect, boolean hovered) {
 		MapCameraLock.drawBackground(g, rect, hovered);
 		MapCameraLock.drawIcon(g, rect, PENCIL, hovered ? MapTheme.ACCENT : MapTheme.TEXT);
 	}
 
-	/** Il tooltip del bottone <i>Disegna</i>. */
+	/** Il tooltip del bottone <i>Modalità mappa</i>. */
 	static void renderEnterTooltip(GuiCanvas g, Font font, double mx, double my, int w, int h) {
 		MapCameraLock.drawTooltip(g, font, Component.translatable(ENTER_KEY).getString(), mx, my, w, h);
 	}

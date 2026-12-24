@@ -20,7 +20,7 @@ import java.util.UUID;
 /**
  * Il collante dei disegni (WP-95): lo {@link DrawingStore} della sessione corrente (aperto al JOIN nella cartella dello
  * storage della sessione, lasciato al DISCONNECT, come {@code Checkpoints}; le scritture già accodate sul thread di IO
- * terminano comunque) e i gestori della modalità disegno della mappa: una forma finita va nello store con lo stile
+ * terminano comunque) e i gestori della modalità mappa della mappa: una forma finita va nello store con lo stile
  * delle forme nuove della config, il tasto destro su una forma apre {@link DrawingMenu}.
  * <p>
  * Solo main/render thread.
@@ -75,14 +75,19 @@ public final class Drawings {
 		}
 	}
 
-	/** Il tasto destro in modalità disegno: il menu della forma sotto il cursore (la più recente); fuori, nulla. */
-	private static void onRightClick(double x, double y) {
+	/**
+	 * Il tasto destro nella modalità mappa: il menu della forma sotto il cursore (la più recente).
+	 *
+	 * @return {@code false} se non c'è nessuna forma (WP-126: il click va alle aree mappate)
+	 */
+	private static boolean onRightClick(double x, double y) {
 		MapController controller = MapController.get();
 		MapView view = controller.currentView();
 		Drawing d = view == null ? null : at(view, controller.camera(), x, y);
 		if (d != null) {
 			DrawingMenu.open(d, x, y);
 		}
+		return d != null;
 	}
 
 	/**

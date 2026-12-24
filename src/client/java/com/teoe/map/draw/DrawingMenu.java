@@ -11,9 +11,9 @@ import net.minecraft.network.chat.Component;
 import java.util.List;
 
 /**
- * Il menu del tasto destro su una forma in modalità disegno (WP-95): il {@link ContextMenu} della mappa con
+ * Il menu del tasto destro su una forma nella modalità mappa (WP-95): il {@link ContextMenu} della mappa con
  * l'intestazione del tipo ({@link DrawingKind#translationKey()}) e due voci, <i>Modifica…</i> (apre
- * {@link DrawingEditScreen}, la modalità disegno resta) ed <i>Elimina</i> (toglie subito la forma, conferma nell'action
+ * {@link DrawingEditScreen}, la modalità mappa resta) ed <i>Elimina</i> (toglie subito la forma, conferma nell'action
  * bar, senza {@code Screen} né annullamento, come <i>Elimina</i> dei checkpoint). Solo render thread.
  */
 public final class DrawingMenu {

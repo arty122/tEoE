@@ -373,7 +373,7 @@ public final class DrawingGeometry {
 	}
 
 	/**
-	 * Il contorno d'accento di un segmento o di una retta (WP-97: la forma sotto il cursore in modalità disegno), come
+	 * Il contorno d'accento di un segmento o di una retta (WP-97: la forma sotto il cursore nella modalità mappa), come
 	 * linee di 1 px da passare a {@code MapTheme.line}: i due lati lunghi a {@code width / 2 + 0,5} px dalla linea (il
 	 * pixel subito fuori dallo spessore: il bordo esterno a {@code width / 2 + 1}) e, solo per il segmento, i due
 	 * estremi 0,5 px oltre i centri di A e B, lunghi quanto lo spessore più 2 px (chiudono gli angoli). Ritagliate come
