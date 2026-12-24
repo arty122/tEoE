@@ -167,7 +167,8 @@ their name above.
   old ones have none. In the Overlay they are drawn at full size over the Nether, whatever the size of the Overworld
   cells. Zooming out, blocks lose detail but stay visible down to 4 × 4 chunks per screen pixel; from 8 × 8 the map
   shows only cells. A screenshot of an area with mapped chunks shows their blocks too, 1 pixel per block; if the image
-  would be over 32768 pixels per side it uses fewer pixels, with the same limit of 4 × 4 chunks per pixel for the blocks.
+  would be over 32768 pixels per side it uses fewer pixels, with the same limit of 4 × 4 chunks per pixel for the blocks
+  (see [Screenshot detail](#screenshot-detail)).
 - **Hide coordinates** (setting): every coordinate shown by the map becomes `???`, for streaming or recording.
   *Copy coordinates* still copies the real ones. F3, other mods and old chat messages are not hidden.
 - <a name="hidden-areas"></a>**Hidden areas**, for screenshots and screen sharing (your base, for example): select an
@@ -190,6 +191,17 @@ their name above.
 
 The settings open from the gear button of the map. Every option has a short tooltip on its name; this section explains
 the ones that need more than that.
+
+### Screenshot detail
+
+*Full quality screenshots* (on by default, *Map* tab) chooses how much detail an area screenshot has:
+
+- **On**: the most detail possible, whatever the zoom: 1 pixel per block if the area has mapped chunks, otherwise 1 pixel
+  per chunk.
+- **Off**: the detail you see on the map at that moment. Zoom out before taking the screenshot of a very large area to
+  get a smaller file in less time; zoom in to see the blocks of the mapped chunks.
+
+In both cases an image never has more than 32768 pixels per side: larger areas use fewer pixels per chunk.
 
 ### Elytra engine
 

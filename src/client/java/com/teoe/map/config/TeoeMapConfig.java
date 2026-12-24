@@ -208,6 +208,11 @@ public final class TeoeMapConfig {
 	 * aggiungerli restano. Letto a ogni uso.
 	 */
 	public boolean showPins = true;
+	/**
+	 * WP-130: screenshot col massimo dettaglio (1 pixel per blocco con chunk mappati nell'area, altrimenti 1 per chunk);
+	 * spento, col dettaglio dello zoom attuale della mappa. Letto all'avvio di ogni screenshot.
+	 */
+	public boolean screenshotMaxQuality = true;
 	/** WP-81: negli screenshot i checkpoint dell'area (rombi senza nome). Letto all'avvio di ogni screenshot. */
 	public boolean screenshotCheckpoints = true;
 	/** WP-81: negli screenshot i pin dell'area (anche delle mod). Letto all'avvio di ogni screenshot. */

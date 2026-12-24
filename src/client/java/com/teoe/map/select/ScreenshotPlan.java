@@ -1,8 +1,10 @@
 package com.teoe.map.select;
 
 import com.teoe.map.blocks.BlockTile;
+import com.teoe.map.blocks.MappedBlocksLayer;
 import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.Lod;
+import com.teoe.map.view.Camera;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -62,6 +64,18 @@ public record ScreenshotPlan(ChunkRect area, int scale, int cellMinX, int cellMi
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * La scala da cui parte uno screenshot con chunk mappati nell'area (senza, si parte almeno da 0): il massimo dettaglio
+	 * oppure, senza {@code maxQuality} (WP-130), quello che la mappa mostra con lo zoom di {@code cam}.
+	 */
+	static int startScale(boolean maxQuality, Camera cam) {
+		if (maxQuality) {
+			return BLOCK_SCALE;
+		}
+		int blockLevel = MappedBlocksLayer.levelFor(cam);
+		return blockLevel >= 0 ? blockLevel + BLOCK_SCALE : cam.level();
 	}
 
 	private static long pixels(int min, int max, int scale) {
