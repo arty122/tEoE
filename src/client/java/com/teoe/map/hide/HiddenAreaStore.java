@@ -2,14 +2,13 @@ package com.teoe.map.hide;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.teoe.map.TeoeMapClient;
-import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.ChunkShape;
+import com.teoe.map.core.ChunkShapeJson;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.WorldId;
 import com.teoe.map.storage.AtomicFiles;
@@ -272,23 +271,7 @@ public final class HiddenAreaStore {
 			o.addProperty("dim", a.dim().id());
 			o.addProperty("hidden", a.hidden());
 			o.addProperty("createdAt", a.createdAt());
-			JsonArray shape = new JsonArray();
-			if (a.shape() instanceof ChunkShape.Polygon p) {
-				for (int v = 0; v < p.size(); v++) {
-					JsonArray xz = new JsonArray();
-					xz.add(p.x(v));
-					xz.add(p.z(v));
-					shape.add(xz);
-				}
-				o.add("polygon", shape);
-			} else {
-				ChunkRect r = a.shape().bounds();
-				shape.add(r.minX());
-				shape.add(r.minZ());
-				shape.add(r.maxX());
-				shape.add(r.maxZ());
-				o.add("rect", shape);
-			}
+			ChunkShapeJson.write(a.shape(), o);
 			sb.append(i == 0 ? "\n    " : ",\n    ").append(GSON.toJson(o));
 		}
 		sb.append(list.isEmpty() ? "]\n}\n" : "\n  ]\n}\n");
@@ -337,40 +320,6 @@ public final class HiddenAreaStore {
 		DimKey dim = new DimKey(o.get("dim").getAsString());
 		boolean hidden = !o.has("hidden") || o.get("hidden").getAsBoolean();
 		long createdAt = o.has("createdAt") ? o.get("createdAt").getAsLong() : 0L;
-		ChunkShape shape;
-		if (o.has("polygon")) {
-			JsonArray vs = o.getAsJsonArray("polygon");
-			int[] xs = new int[vs.size()];
-			int[] zs = new int[vs.size()];
-			for (int i = 0; i < xs.length; i++) {
-				JsonArray xz = vs.get(i).getAsJsonArray();
-				if (xz.size() != 2) {
-					throw new IllegalArgumentException("vertice senza due coordinate");
-				}
-				xs[i] = exactInt(xz.get(0));
-				zs[i] = exactInt(xz.get(1));
-			}
-			shape = ChunkShape.polygon(xs, zs);
-		} else {
-			JsonArray r = o.getAsJsonArray("rect");
-			if (r == null || r.size() != 4) {
-				throw new IllegalArgumentException("né rect di 4 numeri né polygon");
-			}
-			int minX = exactInt(r.get(0));
-			int minZ = exactInt(r.get(1));
-			int maxX = exactInt(r.get(2));
-			int maxZ = exactInt(r.get(3));
-			shape = ChunkShape.rect(new ChunkRect(minX, minZ, maxX, maxZ));
-		}
-		return new HiddenArea(id, dim, shape, hidden, createdAt);
-	}
-
-	/** Un intero senza parte decimale né overflow; altrimenti {@link IllegalArgumentException}. */
-	private static int exactInt(JsonElement e) {
-		double v = e.getAsDouble();
-		if (v != Math.rint(v) || v < Integer.MIN_VALUE || v > Integer.MAX_VALUE) {
-			throw new IllegalArgumentException("non è un intero: " + e);
-		}
-		return (int) v;
+		return new HiddenArea(id, dim, ChunkShapeJson.read(o), hidden, createdAt);
 	}
 }

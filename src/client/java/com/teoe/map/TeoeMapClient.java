@@ -1,6 +1,7 @@
 package com.teoe.map;
 
 import com.teoe.map.action.MapActions;
+import com.teoe.map.blocks.MappedAreas;
 import com.teoe.map.bridge.GameHost;
 import com.teoe.map.checkpoint.Checkpoints;
 import com.teoe.map.classify.Classifiers;
@@ -55,7 +56,8 @@ public class TeoeMapClient implements ClientModInitializer {
 		MapActions.init(); // menu contestuale con le azioni di action (WP-49: azioni interne)
 		NavActions.register(MapActions.registry()); // le azioni di navigazione (action non dipende da nav)
 		NavQuickClick.init(); // dopo MapActions: click della rotellina sulla mappa (WP-31)
-		Drawings.init(); // dopo MapActions: forme della modalità disegno, store per mondo e menu del tasto destro (WP-95)
+		Drawings.init(); // dopo MapActions: forme della modalità mappa, store per mondo e menu del tasto destro (WP-95)
+		MappedAreas.init(); // aree mappate della modalità mappa per mondo (WP-126), come i disegni
 		HiddenAreas.init(); // aree nascoste della mappa per mondo (WP-108), come i disegni
 		ImportController.init(); // import dei chunk di XaeroPlus dalla config: il DISCONNECT lo interrompe (WP-98)
 		DebugCommands.init(); // /teoemap … solo con -Dteoe_map.debugCommands=true, tranne elytra dump, debug e hide|show|delete (WP12, WP-49, WP-53, WP-107, WP-108)

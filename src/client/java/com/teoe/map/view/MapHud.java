@@ -2,6 +2,9 @@ package com.teoe.map.view;
 
 import com.teoe.map.TeoeMapClient;
 import com.teoe.map.action.MapMessages;
+import com.teoe.map.blocks.MappedArea;
+import com.teoe.map.blocks.MappedAreaLayer;
+import com.teoe.map.blocks.MappedAreas;
 import com.teoe.map.compat.Client;
 import com.teoe.map.compat.GuiCanvas;
 import com.teoe.map.config.TeoeMapConfig;
@@ -54,7 +57,7 @@ import java.util.Set;
  * <b>Blocco dei controlli (WP-68):</b> il lucchetto della camera (WP-62, {@link MapCameraLock}) con a destra il
  * bottone delle viste ({@link MapViewButton}), a destra di questo quello di pausa e ripresa della navigazione
  * ({@link MapNavButton}, WP-72, stato da {@code NavQueues.isRunning}), in fondo quello delle opzioni
- * ({@link MapConfigButton}, WP-76), poi <i>Disegna</i> (WP-95), tutti in un riquadro del tema (WP-96), e sotto la
+ * ({@link MapConfigButton}, WP-76), poi <i>Modalità mappa</i> (WP-95), tutti in un riquadro del tema (WP-96), e sotto la
  * legenda ({@link MapLegend}), nella posizione della minimappa
  * ({@code minimapPosition}, letta a ogni frame: un cambio vale subito). Il layout ({@link MapControlsLayout}) si calcola
  * a ogni frame, dopo la misura della legenda, e resta in {@link #controls()} per i click del frame dopo; senza mappa
@@ -62,11 +65,12 @@ import java.util.Set;
  * riservata anche se vuota. I tooltip dei bottoni si disegnano dopo tutti i bottoni. I bottoni vanno a capo entro la
  * larghezza della legenda più stretta delle viste del ciclo ({@link MapLegend.NarrowestWidth}, WP-125).
  * <p>
- * <b>Modalità disegno (WP-95):</b> legenda e bottoni lasciano il posto alla colonna degli strumenti
+ * <b>Modalità mappa (WP-95):</b> legenda e bottoni lasciano il posto alla colonna degli strumenti
  * ({@link MapDrawToolbar}, dal WP-96 nella posizione della minimappa, nel suo riquadro); sopra i layer l'anteprima
  * della forma in costruzione ({@link DrawingLayer#renderPreview}) e, con uno strumento scelto, l'aiuto vicino al
  * cursore. Senza forma in costruzione la forma che il tasto destro aprirebbe ha il bordo d'accento (WP-97,
- * {@link #highlightsDrawing}, {@link DrawingLayer#renderHighlight}).
+ * {@link #highlightsDrawing}, {@link DrawingLayer#renderHighlight}); se non c'è una forma, lo stesso per l'area mappata
+ * (WP-126). Anche l'area mappata in costruzione ha la sua anteprima, e i suoi chunk nell'aiuto ({@link #areaHelpKey}).
  * <p>
  * A ogni frame: viewport della camera, spostamento animato verso il giocatore (WP-70) o centro sul giocatore col blocco
  * (WP-62), pan del trascinamento o scivolata (WP-70),
@@ -80,10 +84,14 @@ final class MapHud {
 	private static final int NAV_STATUS_TEXT = 0xFFCDD5E0;
 	/** L'aiuto della costruzione del poligono (WP-84). */
 	static final String POLYGON_HELP = "teoe_map.select.polygon.help";
-	/** L'aiuto della modalità disegno prima del primo punto (WP-95). */
+	/** L'aiuto della modalità mappa prima del primo punto (WP-95). */
 	static final String DRAW_HELP_FIRST = "teoe_map.draw.help.first";
-	/** L'aiuto della modalità disegno tra il primo e il secondo punto (WP-95). */
+	/** L'aiuto della modalità mappa tra il primo e il secondo punto (WP-95). */
 	static final String DRAW_HELP_SECOND = "teoe_map.draw.help.second";
+	/** Gli aiuti delle aree mappate (WP-126); quelli durante la costruzione hanno il numero dei chunk. */
+	static final String AREA_HELP_RECT = "teoe_map.blocks.help.rect";
+	static final String AREA_HELP_POLYGON_FIRST = "teoe_map.blocks.help.polygon.first";
+	static final String AREA_HELP_POLYGON = "teoe_map.blocks.help.polygon";
 
 	private final MapController controller;
 	private final MapPerfLog perf = new MapPerfLog();
@@ -205,6 +213,18 @@ final class MapHud {
 			DrawingLayer.renderPreview(g, preview.kind(), preview.dim(), preview.overlay(), preview.x1(), preview.z1(),
 					preview.x2(), preview.z2(), view, cam, w, h); // WP-95
 		}
+		// WP-126: l'area mappata in costruzione, coi suoi chunk per l'aiuto vicino al cursore
+		ChunkRect areaRect = input.areaRectPreview();
+		MapInputController.PolygonDraft areaDraft = input.areaPolygonDraft();
+		long areaChunks = 0;
+		if (areaRect != null) {
+			ChunkShape shape = ChunkShape.rect(areaRect);
+			areaChunks = shape.chunkCount();
+			MappedAreaLayer.renderPreview(g, shape, cam, w, h);
+		} else if (areaDraft != null) {
+			areaChunks = MappedAreaLayer.draftChunks(areaDraft);
+			MappedAreaLayer.renderDraft(g, areaDraft, cam, w, h);
+		}
 		// WP-97: la forma che il tasto destro aprirebbe, col bordo d'accento; il riquadro della colonna (WP-96) è
 		// quello dell'ultimo frame (questo frame lo calcola dopo, sopra i layer), come per i click
 		if (highlightsDrawing(input.isDrawMode(), input.isBuildingDrawing(), popupOpen,
@@ -212,6 +232,11 @@ final class MapHud {
 			Drawing hovered = Drawings.at(view, cam, mx, my);
 			if (hovered != null) {
 				DrawingLayer.renderHighlight(g, hovered, view, cam, w, h);
+			} else {
+				MappedArea area = MappedAreas.get().at(view, cam, mx, my); // WP-126
+				if (area != null) {
+					MappedAreaLayer.renderHighlight(g, area, cam, w, h);
+				}
 			}
 		}
 
@@ -223,10 +248,13 @@ final class MapHud {
 			// WP-84: l'aiuto della costruzione del poligono al posto dei tooltip dei bottoni
 			MapCameraLock.drawTooltip(g, mc.font, Component.translatable(POLYGON_HELP).getString(), mx, my, w, h);
 		}
-		String drawHelp = drawHelpKey(input.isDrawMode(), input.drawTool() != null, input.isBuildingDrawing(),
-				popupOpen, controls != null && controls.toolbar().contains(mx, my));
+		DrawMode.AreaTool areaTool = input.areaTool();
+		String drawHelp = drawHelpKey(input.isDrawMode(), input.drawTool() != null || areaTool != null,
+				input.isBuildingDrawing(), popupOpen, controls != null && controls.toolbar().contains(mx, my));
 		if (drawHelp != null) {
-			MapCameraLock.drawTooltip(g, mc.font, Component.translatable(drawHelp).getString(), mx, my, w, h);
+			Component text = areaTool == null ? Component.translatable(drawHelp)
+					: Component.translatable(areaHelpKey(areaTool, input.isBuildingDrawing()), areaChunks);
+			MapCameraLock.drawTooltip(g, mc.font, text.getString(), mx, my, w, h);
 		}
 
 		if (popupOpen) {
@@ -249,9 +277,10 @@ final class MapHud {
 		MapInputController input = controller.input();
 		if (input.isDrawMode()) {
 			// WP-95: la colonna degli strumenti al posto di legenda e bottoni
-			layout.toolbar().render(g, input.drawTool(), mx, my);
+			boolean areas = input.areaToolsAvailable(); // WP-126
+			layout.toolbar().render(g, input.drawTool(), input.areaTool(), areas, mx, my);
 			if (tooltips) {
-				layout.toolbar().renderTooltip(g, font, mx, my, w, h);
+				layout.toolbar().renderTooltip(g, font, areas, mx, my, w, h);
 			}
 			return;
 		}
@@ -285,7 +314,7 @@ final class MapHud {
 	}
 
 	/**
-	 * La chiave dell'aiuto della modalità disegno vicino al cursore (WP-95): con uno strumento scelto
+	 * La chiave dell'aiuto della modalità mappa vicino al cursore (WP-95): con uno strumento scelto
 	 * {@value #DRAW_HELP_FIRST} prima del primo punto e {@value #DRAW_HELP_SECOND} dopo; niente con la modalità spenta,
 	 * senza strumento, col popup aperto o col cursore sulla colonna (lì il tooltip del bottone; WP-96: su tutto il
 	 * riquadro della colonna, non solo sui bottoni).
@@ -299,7 +328,18 @@ final class MapHud {
 	}
 
 	/**
-	 * {@code true} se la forma sotto il cursore va evidenziata (WP-97): modalità disegno accesa, nessuna forma in
+	 * La chiave dell'aiuto con uno strumento delle aree mappate (WP-126), quando {@link #drawHelpKey} ne vuole uno: con
+	 * {@code building} il testo ha come argomento il numero dei chunk.
+	 */
+	static String areaHelpKey(DrawMode.AreaTool tool, boolean building) {
+		if (tool == DrawMode.AreaTool.POLYGON) {
+			return building ? AREA_HELP_POLYGON : AREA_HELP_POLYGON_FIRST;
+		}
+		return building ? AREA_HELP_RECT : DRAW_HELP_FIRST;
+	}
+
+	/**
+	 * {@code true} se la forma sotto il cursore va evidenziata (WP-97): modalità mappa accesa, nessuna forma in
 	 * costruzione, nessun popup aperto e il cursore fuori da {@code excluded} (il riquadro della colonna degli strumenti,
 	 * WP-96; {@code null}
 	 * = nessuna zona esclusa). Vale anche con uno strumento scelto. Solo mappa aperta: la minimappa non la chiama.

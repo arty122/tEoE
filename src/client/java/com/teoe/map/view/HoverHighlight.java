@@ -16,7 +16,7 @@ import org.jetbrains.annotations.Nullable;
  * Nether (8×8 chunk OW, allineato ai multipli di 8) se il giocatore è nel Nether, altrimenti il chunk OW. Il chunk
  * sotto il cursore viene dalle conversioni della {@link Camera} con {@code floor}, come la barra informativa e il menu
  * contestuale; il chunk del Nether da {@link DimTransform#overworldToNether} (la barra, dal WP-69, ci calcola il blocco).
- * In modalità disegno (WP-95) nell'overlay è sempre il chunk OW: si disegna sulle celle dei chunk dell'Overworld.
+ * In modalità mappa (WP-95) nell'overlay è sempre il chunk OW: si disegna sulle celle dei chunk dell'Overworld.
  * <p>
  * <b>Quando</b>: sempre (dal WP-45 non è più un'opzione), con il cursore dentro il viewport, nessuna selezione
  * trascinata e nessun popup aperto. Sotto {@value #MIN_SIZE_PX} px della GUI per lato si disegna un quadrato di {@value #MIN_SIZE_PX} px
