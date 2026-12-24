@@ -231,7 +231,6 @@ final class BlockTileCache<H> {
 		}
 		Request r = new Request(id, source, gen, mask);
 		inFlight.put(id, r);
-		int veil = BlockPixels.veil(palette.colorOf(id.dim, CellState.NEW));
 		CompletableFuture<BlockTile> blocks;
 		CompletableFuture<TileSnapshot> cellStates;
 		ColorPalette colors = palette;
@@ -249,7 +248,7 @@ final class BlockTileCache<H> {
 				out = new int[BlockPixels.COUNT];
 			}
 			r.news = BlockPixels.newCells(id.key, states, colors.priority());
-			BlockPixels.fill(tile, argb, r.news, veil, hidden, out);
+			BlockPixels.fill(tile, BlockPixels.Colors.abgr(argb, colors.colorOf(id.dim, CellState.NEW)), r.news, hidden, out);
 			r.pixels = out;
 			return null;
 		}, converter).whenComplete((v, error) -> completed.add(r));

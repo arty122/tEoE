@@ -13,16 +13,56 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 /**
- * Da un {@link BlockTile} ai pixel ABGR della sua texture (WP-128, Java puro): i colori delle mappe di Minecraft, il velo
- * dei chunk nuovi e i chunk delle aree nascoste trasparenti. Gira sul thread di conversione.
+ * Da un {@link BlockTile} ai suoi pixel a colori (WP-128, Java puro): i colori delle mappe di Minecraft, il velo dei
+ * chunk nuovi e i chunk delle aree nascoste trasparenti. Lo usano le texture della mappa (ABGR, thread di conversione) e
+ * gli screenshot (ARGB, thread di IO, WP-129).
  * <p>
  * Velo e aree nascoste si decidono per <b>cella</b>: un chunk fino a {@code B4}, poi le celle dei livelli 1 e 2 degli
  * stati (WP-131), con le stesse regole delle celle della mappa.
  */
-final class BlockPixels {
-	static final int COUNT = BlockTile.BYTES;
+public final class BlockPixels {
+	/** Pixel di un tile. */
+	public static final int COUNT = BlockTile.BYTES;
 
 	private BlockPixels() {
+	}
+
+	/**
+	 * I colori dei 256 valori di un pixel, senza e con il velo dei nuovi; {@code 0} = trasparente.
+	 *
+	 * @param plain  per le celle non nuove
+	 * @param veiled per le celle nuove
+	 */
+	public record Colors(int[] plain, int[] veiled) {
+		/**
+		 * @param mapColors i colori ARGB dei 256 valori ({@code MapColor.getColorFromPackedId}); alpha 0 = trasparente
+		 * @param newArgb   il colore dei nuovi della config per la dimensione
+		 */
+		public static Colors argb(int[] mapColors, int newArgb) {
+			int veil = veil(newArgb);
+			int a = veil >>> 24;
+			int[] plain = new int[256];
+			int[] veiled = new int[256];
+			for (int i = 1; i < 256; i++) { // 0 = non catturato, trasparente
+				int c = mapColors[i];
+				if (c >>> 24 != 0) {
+					plain[i] = c;
+					veiled[i] = c & 0xFF000000 | mix(c >> 16, veil >> 16, a) << 16 | mix(c >> 8, veil >> 8, a) << 8
+							| mix(c, veil, a);
+				}
+			}
+			return new Colors(plain, veiled);
+		}
+
+		/** Come {@link #argb}, nell'ordine dei pixel delle texture. */
+		static Colors abgr(int[] mapColors, int newArgb) {
+			Colors c = argb(mapColors, newArgb);
+			for (int i = 0; i < 256; i++) {
+				c.plain[i] = BlockPixels.abgr(c.plain[i]);
+				c.veiled[i] = BlockPixels.abgr(c.veiled[i]);
+			}
+			return c;
+		}
 	}
 
 	/** I chunk per lato di un tile: 16 al livello 0, 1024 al livello 6. */
@@ -46,7 +86,7 @@ final class BlockPixels {
 	}
 
 	/** Il tile degli stati, di livello {@link #cellLevel}, che contiene tutte le celle del tile dei blocchi. */
-	static TileKey stateTile(BlockTile.Key key) {
+	public static TileKey stateTile(BlockTile.Key key) {
 		int s = Math.max(0, BlockTile.CHUNK_LEVEL - key.level());
 		return new TileKey(cellLevel(key.level()), key.x() >> s, key.z() >> s);
 	}
@@ -62,7 +102,7 @@ final class BlockPixels {
 	 * @param states   il tile {@link #stateTile}
 	 * @param priority la priorità di {@code ColorPalette}, per le celle di più chunk
 	 */
-	static long[] newCells(BlockTile.Key key, TileSnapshot states, List<CellState> priority) {
+	public static long[] newCells(BlockTile.Key key, TileSnapshot states, List<CellState> priority) {
 		int n = cells(key.level());
 		long[] bits = new long[n * n + 63 >>> 6];
 		if (states.isEmpty()) {
@@ -85,7 +125,7 @@ final class BlockPixels {
 	}
 
 	/** Le celle nascoste del tile, come {@link #newCells}; {@code null} = nessuna. */
-	static long @Nullable [] hiddenCells(BlockTile.Key key, DimKey dim, HiddenMask mask) {
+	public static long @Nullable [] hiddenCells(BlockTile.Key key, DimKey dim, HiddenMask mask) {
 		int level = key.level();
 		int n = cells(level);
 		return mask.maskCells(dim, cellLevel(level), firstCell(level, key.x()), firstCell(level, key.z()), n, n);
@@ -102,23 +142,10 @@ final class BlockPixels {
 	/**
 	 * Scrive i {@link #COUNT} pixel di {@code out}.
 	 *
-	 * @param argb   i colori dei 256 valori di un pixel ({@code MapColor.getColorFromPackedId}); alpha 0 = trasparente
 	 * @param news   {@link #newCells}
-	 * @param veil   {@link #veil}: ARGB sopra le celle nuove
 	 * @param hidden le celle nascoste, come {@code news}; {@code null} = nessuno
 	 */
-	static void fill(BlockTile tile, int[] argb, long[] news, int veil, long @Nullable [] hidden, int[] out) {
-		int[] plain = new int[256];
-		int[] veiled = new int[256];
-		int a = veil >>> 24;
-		for (int i = 1; i < 256; i++) { // 0 = non catturato, trasparente
-			int c = argb[i];
-			if (c >>> 24 != 0) {
-				plain[i] = abgr(c);
-				veiled[i] = abgr(c & 0xFF000000 | mix(c >> 16, veil >> 16, a) << 16 | mix(c >> 8, veil >> 8, a) << 8
-						| mix(c, veil, a));
-			}
-		}
+	public static void fill(BlockTile tile, Colors colors, long[] news, long @Nullable [] hidden, int[] out) {
 		byte[] pixels = tile.pixels();
 		int shift = Math.max(0, BlockTile.CHUNK_LEVEL - tile.key().level()); // pixel per cella
 		int n = cells(tile.key().level());
@@ -126,10 +153,10 @@ final class BlockPixels {
 			for (int cx = 0; cx < n; cx++) {
 				int i = cz * n + cx;
 				boolean hide = hidden != null && (hidden[i >>> 6] & 1L << i) != 0;
-				int[] colors = (news[i >>> 6] & 1L << i) != 0 ? veiled : plain;
+				int[] table = (news[i >>> 6] & 1L << i) != 0 ? colors.veiled : colors.plain;
 				for (int z = cz << shift; z < cz + 1 << shift; z++) {
 					for (int p = z << 8 | cx << shift, end = p + (1 << shift); p < end; p++) {
-						out[p] = hide ? 0 : colors[pixels[p] & 0xFF];
+						out[p] = hide ? 0 : table[pixels[p] & 0xFF];
 					}
 				}
 			}
