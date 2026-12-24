@@ -68,9 +68,9 @@ import java.util.concurrent.TimeUnit;
  *       di IO, avanzamento in chat); {@code fill stop} lo interrompe. Uno alla volta;</li>
  *   <li>{@code rebuild}: {@link DimensionStore#rebuildPyramid()} sulla dimensione corrente;</li>
  *   <li>{@code stats}: tile su disco per livello e spazio occupato (scansione su un thread a parte), cache dei tile
- *       (hit/miss, MB, texture), upload per frame;</li>
+ *       (hit/miss, MB, texture), upload per frame, chunk mappati con i blocchi (WP-127);</li>
  *   <li>{@code wipe confirm}: cancella i dati della dimensione corrente (non {@code checkpoints.json}), compreso il
- *       registro cronologico dei chunk (WP-47);</li>
+ *       registro cronologico dei chunk (WP-47) e i blocchi mappati (WP-127, le aree restano);</li>
  *   <li>{@code follow status}: il trail follower (WP-47): navigatore, tipo di trail, registro della dimensione,
  *       stato del navigatore, goal corrente ed esclusi;</li>
  *   <li>{@code debug}: mostra o nasconde l'overlay di debug ({@link DebugOverlay});</li>
@@ -425,6 +425,7 @@ public final class DebugCommands {
 		Minecraft mc = Minecraft.getInstance();
 		src.sendFeedback(Component.literal("wipe di " + dim.id() + " avviato"));
 		session.trailLogs().wipe(dim); // il file sta nella cartella della dimensione, che il wipe cancella
+		session.wipeBlocks(dim); // blocchi mappati (WP-127): anche la loro cartella è lì dentro; le aree restano
 		session.storage().wipe(dim).whenComplete((v, e) -> mc.execute(() -> {
 			MapController.get().cache().clear(); // texture e snapshot del vecchio store
 			if (e != null) {
@@ -433,7 +434,7 @@ public final class DebugCommands {
 						.withStyle(ChatFormatting.RED));
 			} else {
 				TeoeMapClient.LOGGER.info("Wipe di {} ({}) completato", dim.id(), session.worldId().id());
-				chat(Component.literal("wipe di " + dim.id() + " completato (checkpoint conservati)")
+				chat(Component.literal("wipe di " + dim.id() + " completato (checkpoint e aree mappate conservati)")
 						.withStyle(ChatFormatting.GREEN));
 			}
 		}));
@@ -518,6 +519,10 @@ public final class DebugCommands {
 		Minecraft mc = Minecraft.getInstance();
 		src.sendFeedback(Component.literal("Disco: scansione di " + dir.getFileName() + " in corso…")
 				.withStyle(ChatFormatting.GRAY));
+		session.blocks(dim).stats().whenComplete((s, e) -> mc.execute(() -> chat(e != null
+				? Component.literal("Blocchi mappati non letti: " + rootMessage(e)).withStyle(ChatFormatting.RED)
+				: Component.literal(String.format(Locale.ROOT, "Blocchi mappati: %,d chunk in %,d tile, %s", s.chunks(),
+						s.tiles(), DiskUsage.mb(s.bytes()))))));
 		SCANNER.execute(() -> {
 			List<Component> lines = new ArrayList<>();
 			try {
