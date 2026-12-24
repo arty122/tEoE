@@ -99,6 +99,10 @@ public final class TeoeMapConfig {
 	public static final int DEFAULT_NAV_SPIRAL_TURNS = 5;
 	public static final int MIN_NAV_SPIRAL_TURNS = 1;
 	public static final int MAX_NAV_SPIRAL_TURNS = 100;
+	/** Minuti di navigazione attiva da cui la fine della coda disconnette (WP-124). */
+	public static final int DEFAULT_NAV_QUEUE_END_DISCONNECT_MINUTES = 15;
+	public static final int MIN_NAV_QUEUE_END_DISCONNECT_MINUTES = 1;
+	public static final int MAX_NAV_QUEUE_END_DISCONNECT_MINUTES = 1440;
 	/** Stati del Nether che contano come trail (WP-19). */
 	public static final List<CellState> DEFAULT_NAV_TRAIL_STATES = List.of(CellState.OLD, CellState.OLD_GEN);
 	public static final int DEFAULT_NAV_TRAIL_EDGE_EXCLUSION = 1;
@@ -230,6 +234,12 @@ public final class TeoeMapConfig {
 	public int navSpiralGap = DEFAULT_NAV_SPIRAL_GAP;
 	/** Giri di default della spirale, {@value #MIN_NAV_SPIRAL_TURNS}..{@value #MAX_NAV_SPIRAL_TURNS}. */
 	public int navSpiralTurns = DEFAULT_NAV_SPIRAL_TURNS;
+	/**
+	 * WP-124: raggiunto l'ultimo goal della coda con la navigazione attiva da almeno questi minuti si esce dal mondo come
+	 * con un <i>Finisci qui</i>, {@value #MIN_NAV_QUEUE_END_DISCONNECT_MINUTES}..
+	 * {@value #MAX_NAV_QUEUE_END_DISCONNECT_MINUTES}. Letto a ogni fine della coda; nessun valore lo spegne.
+	 */
+	public int navQueueEndDisconnectMinutes = DEFAULT_NAV_QUEUE_END_DISCONNECT_MINUTES;
 	/** Sottoinsieme non vuoto di {@link #STATES}: gli stati dei chunk del Nether seguiti come trail. */
 	public List<CellState> navTrailStates = new ArrayList<>(DEFAULT_NAV_TRAIL_STATES);
 	/**
@@ -573,6 +583,8 @@ public final class TeoeMapConfig {
 		navRowGap = Math.clamp(navRowGap, MIN_NAV_GAP, MAX_NAV_GAP);
 		navSpiralGap = Math.clamp(navSpiralGap, MIN_NAV_GAP, MAX_NAV_GAP);
 		navSpiralTurns = Math.clamp(navSpiralTurns, MIN_NAV_SPIRAL_TURNS, MAX_NAV_SPIRAL_TURNS);
+		navQueueEndDisconnectMinutes = Math.clamp(navQueueEndDisconnectMinutes, MIN_NAV_QUEUE_END_DISCONNECT_MINUTES,
+				MAX_NAV_QUEUE_END_DISCONNECT_MINUTES);
 		navTrailStates = normalizeTrailStates(navTrailStates);
 		navTrailEdgeExclusion = Math.clamp(navTrailEdgeExclusion, MIN_NAV_TRAIL_EDGE_EXCLUSION,
 				MAX_NAV_TRAIL_EDGE_EXCLUSION);

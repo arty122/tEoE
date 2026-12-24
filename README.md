@@ -135,6 +135,12 @@ their name above.
   - *Follow the trail*: from the old chunks you loaded recently, it works out where to go and follows a trail by itself
     (see [Trail follower](#trail-follower)).
 
+  When the last goal of the queue is reached, the navigation pauses. If it had been running for at least 15 minutes
+  (*Disconnect when the queue ends after*, 1–1440 minutes), you are also **disconnected from the server**, as with
+  *Finish here*, even in flight. It can't be turned off, only delayed. Pausing restarts the count; changing dimension,
+  dying or being kicked doesn't, and the time spent out of the world isn't counted. Emptying the queue yourself never
+  disconnects you.
+
   The navigator behaves differently depending on where you are:
   - In the **Nether** goals are flown by the **elytra pilot**, with path finding ported from Baritone, automatic
     takeoff, fireworks, elytra swap and emergency landing.

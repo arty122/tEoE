@@ -1000,6 +1000,10 @@ public final class ConfigEntries {
 				d.navSpiralGap, TeoeMapConfig.MIN_NAV_GAP, TeoeMapConfig.MAX_NAV_GAP));
 		nav.add(intField("nav.spiral_turns", "navSpiralTurns", c -> c.navSpiralTurns, (c, v) -> c.navSpiralTurns = v,
 				d.navSpiralTurns, TeoeMapConfig.MIN_NAV_SPIRAL_TURNS, TeoeMapConfig.MAX_NAV_SPIRAL_TURNS));
+		nav.add(intField("nav.queue_end_disconnect", "navQueueEndDisconnectMinutes",
+				c -> c.navQueueEndDisconnectMinutes, (c, v) -> c.navQueueEndDisconnectMinutes = v,
+				d.navQueueEndDisconnectMinutes, TeoeMapConfig.MIN_NAV_QUEUE_END_DISCONNECT_MINUTES,
+				TeoeMapConfig.MAX_NAV_QUEUE_END_DISCONNECT_MINUTES));
 		// Gli stati delle trail: un interruttore per stato (nessuno → default, lo decide sanitize al salvataggio).
 		List<Entry<?>> trailStates = new ArrayList<>();
 		for (CellState s : TeoeMapConfig.STATES) {
