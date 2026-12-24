@@ -13,8 +13,13 @@ public record BlockTile(Key key, byte[] pixels) {
 	static final int SHIFT = 8;
 	static final int MASK = SIZE - 1;
 	static final int BYTES = SIZE * SIZE;
-	/** I livelli: {@code B0} (un pixel per blocco) … {@code B3} (un pixel per 8 × 8 blocchi). */
-	public static final int LEVELS = 4;
+	/**
+	 * I livelli: {@code B0} (un pixel per blocco) … {@code B4} (un pixel per chunk) … {@code B6} (un pixel per 4 × 4
+	 * chunk). Un tile {@code B(4 + L)} copre la stessa area del tile {@code L} degli stati (WP-131).
+	 */
+	public static final int LEVELS = 7;
+	/** Il livello con un pixel per chunk: da qui in su un pixel è una cella del livello {@code level − CHUNK_LEVEL}. */
+	public static final int CHUNK_LEVEL = 4;
 
 	/** Il pixel {@code (px, pz)} del tile (0..255); {@code 0} = non catturato. */
 	public byte at(int px, int pz) {
@@ -34,7 +39,7 @@ public record BlockTile(Key key, byte[] pixels) {
 			return new Key(level, blockX >> (SHIFT + level), blockZ >> (SHIFT + level));
 		}
 
-		/** Il tile di {@code level} che contiene il chunk (i suoi pixel stanno sempre in un solo tile). */
+		/** Il tile di {@code level} che contiene il chunk (i suoi pixel, o il suo pixel, stanno sempre in un solo tile). */
 		public static Key ofChunk(int level, int cx, int cz) {
 			return new Key(level, cx >> (4 + level), cz >> (4 + level));
 		}

@@ -1,14 +1,23 @@
 package com.teoe.map.blocks;
 
 import com.teoe.map.core.CellState;
+import com.teoe.map.core.DimKey;
 import com.teoe.map.core.TileKey;
+import com.teoe.map.hide.HiddenMask;
+import com.teoe.map.storage.MaskTile;
 import com.teoe.map.storage.StateTile;
+import com.teoe.map.storage.TileSnapshot;
 
 import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
 
 /**
  * Da un {@link BlockTile} ai pixel ABGR della sua texture (WP-128, Java puro): i colori delle mappe di Minecraft, il velo
  * dei chunk nuovi e i chunk delle aree nascoste trasparenti. Gira sul thread di conversione.
+ * <p>
+ * Velo e aree nascoste si decidono per <b>cella</b>: un chunk fino a {@code B4}, poi le celle dei livelli 1 e 2 degli
+ * stati (WP-131), con le stesse regole delle celle della mappa.
  */
 final class BlockPixels {
 	static final int COUNT = BlockTile.BYTES;
@@ -16,15 +25,30 @@ final class BlockPixels {
 	private BlockPixels() {
 	}
 
-	/** I chunk per lato di un tile: 16 al livello 0, 128 al livello 3. */
+	/** I chunk per lato di un tile: 16 al livello 0, 1024 al livello 6. */
 	static int chunks(int level) {
 		return 16 << level;
 	}
 
-	/** Il tile L0 degli stati che contiene tutti i chunk del tile dei blocchi. */
+	/** Il livello degli stati le cui celle danno velo e aree nascoste. */
+	static int cellLevel(int level) {
+		return Math.max(0, level - BlockTile.CHUNK_LEVEL);
+	}
+
+	/** Le celle di {@link #cellLevel} per lato di un tile: 16 al livello 0, 256 dal livello 4. */
+	static int cells(int level) {
+		return Math.min(BlockTile.SIZE, chunks(level));
+	}
+
+	/** La prima cella del tile, per la coordinata {@code x} o {@code z} della sua chiave. */
+	static int firstCell(int level, int tileCoord) {
+		return tileCoord * cells(level);
+	}
+
+	/** Il tile degli stati, di livello {@link #cellLevel}, che contiene tutte le celle del tile dei blocchi. */
 	static TileKey stateTile(BlockTile.Key key) {
-		int s = 4 - key.level();
-		return new TileKey(0, key.x() >> s, key.z() >> s);
+		int s = Math.max(0, BlockTile.CHUNK_LEVEL - key.level());
+		return new TileKey(cellLevel(key.level()), key.x() >> s, key.z() >> s);
 	}
 
 	/** Il velo per un colore dei nuovi della config: lo stesso colore con metà dell'alpha. */
@@ -32,18 +56,26 @@ final class BlockPixels {
 		return (newArgb >>> 25) << 24 | newArgb & 0xFFFFFF;
 	}
 
-	/** I chunk {@code NEW} del tile: bit {@code z · chunks + x}. */
-	static long[] newChunks(BlockTile.Key key, StateTile states) {
-		int n = chunks(key.level());
+	/**
+	 * Le celle del tile che la mappa colora come nuove: bit {@code z · cells + x}.
+	 *
+	 * @param states   il tile {@link #stateTile}
+	 * @param priority la priorità di {@code ColorPalette}, per le celle di più chunk
+	 */
+	static long[] newCells(BlockTile.Key key, TileSnapshot states, List<CellState> priority) {
+		int n = cells(key.level());
 		long[] bits = new long[n * n + 63 >>> 6];
 		if (states.isEmpty()) {
 			return bits;
 		}
-		int cx0 = key.minBlockX() >> 4 & 255;
-		int cz0 = key.minBlockZ() >> 4 & 255;
+		boolean[] newMask = states instanceof MaskTile ? newMasks(priority) : null;
+		int x0 = firstCell(key.level(), key.x()) & 255;
+		int z0 = firstCell(key.level(), key.z()) & 255;
 		for (int z = 0; z < n; z++) {
 			for (int x = 0; x < n; x++) {
-				if (states.stateId(cz0 + z << 8 | cx0 + x) == CellState.NEW.id()) {
+				int cell = z0 + z << 8 | x0 + x;
+				if (states instanceof MaskTile m ? newMask[m.mask(cell) & 0xFF]
+						: ((StateTile) states).stateId(cell) == CellState.NEW.id()) {
 					int i = z * n + x;
 					bits[i >>> 6] |= 1L << i;
 				}
@@ -52,13 +84,28 @@ final class BlockPixels {
 		return bits;
 	}
 
+	/** Le celle nascoste del tile, come {@link #newCells}; {@code null} = nessuna. */
+	static long @Nullable [] hiddenCells(BlockTile.Key key, DimKey dim, HiddenMask mask) {
+		int level = key.level();
+		int n = cells(level);
+		return mask.maskCells(dim, cellLevel(level), firstCell(level, key.x()), firstCell(level, key.z()), n, n);
+	}
+
+	private static boolean[] newMasks(List<CellState> priority) {
+		boolean[] out = new boolean[256];
+		for (int m = 1; m < out.length; m++) {
+			out[m] = CellState.pick((byte) m, priority) == CellState.NEW;
+		}
+		return out;
+	}
+
 	/**
 	 * Scrive i {@link #COUNT} pixel di {@code out}.
 	 *
 	 * @param argb   i colori dei 256 valori di un pixel ({@code MapColor.getColorFromPackedId}); alpha 0 = trasparente
-	 * @param news   {@link #newChunks}
-	 * @param veil   {@link #veil}: ARGB sopra i chunk nuovi
-	 * @param hidden i chunk nascosti, come {@code news}; {@code null} = nessuno
+	 * @param news   {@link #newCells}
+	 * @param veil   {@link #veil}: ARGB sopra le celle nuove
+	 * @param hidden le celle nascoste, come {@code news}; {@code null} = nessuno
 	 */
 	static void fill(BlockTile tile, int[] argb, long[] news, int veil, long @Nullable [] hidden, int[] out) {
 		int[] plain = new int[256];
@@ -73,8 +120,8 @@ final class BlockPixels {
 			}
 		}
 		byte[] pixels = tile.pixels();
-		int shift = 4 - tile.key().level(); // pixel per chunk
-		int n = chunks(tile.key().level());
+		int shift = Math.max(0, BlockTile.CHUNK_LEVEL - tile.key().level()); // pixel per cella
+		int n = cells(tile.key().level());
 		for (int cz = 0; cz < n; cz++) {
 			for (int cx = 0; cx < n; cx++) {
 				int i = cz * n + cx;

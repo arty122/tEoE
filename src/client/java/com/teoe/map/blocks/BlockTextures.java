@@ -8,7 +8,7 @@ import com.teoe.map.render.PixelTextures;
 import com.teoe.map.render.TileTexture;
 import com.teoe.map.session.MapSession;
 import com.teoe.map.storage.DimensionStore;
-import com.teoe.map.storage.StateTile;
+import com.teoe.map.storage.TileSnapshot;
 
 import net.minecraft.world.level.material.MapColor;
 
@@ -27,7 +27,7 @@ import java.util.concurrent.Executors;
  */
 public final class BlockTextures {
 	private static final String THREAD_NAME = "teoe-map-blocks";
-	/** Texture tenute, 256 KB di VRAM l'una: bastano per uno schermo 4K. */
+	/** Texture tenute, 256 KB di VRAM l'una, più quelle a schermo quando sono di più (4K tutto mappato, da lontano). */
 	private static final int BUDGET = 192;
 
 	private static @Nullable BlockTileCache<TileTexture> cache;
@@ -112,8 +112,8 @@ public final class BlockTextures {
 		}
 
 		@Override
-		public CompletableFuture<StateTile> states(TileKey key) {
-			return states.loadTile(key).thenApply(StateTile.class::cast);
+		public CompletableFuture<TileSnapshot> states(TileKey key) {
+			return states.loadTile(key);
 		}
 	}
 }

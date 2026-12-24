@@ -29,12 +29,13 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 
 import org.jetbrains.annotations.Nullable;
 
 /**
- * I blocchi mappati di una dimensione (WP-127, Java puro): tile {@code B0..B3} in {@code <dimFolder>/blocks/}. {@code B0}
- * è il dato; {@code B1..B3} si aggiornano con lui e si ricostruiscono dai figli se il loro file manca.
+ * I blocchi mappati di una dimensione (WP-127, Java puro): tile {@code B0..B6} in {@code <dimFolder>/blocks/}. {@code B0}
+ * è il dato; {@code B1..B6} si aggiornano con lui e si ricostruiscono dai figli se il loro file manca.
  * <p>
  * <b>Scritture</b> ({@link #putChunk}, {@link #putFirstRow}, {@link #remove}, {@link #clear}): da qualsiasi thread, senza
  * attendere; si accodano sul thread di IO e lì si eseguono in ordine, quindi una cattura accodata prima di
@@ -58,8 +59,12 @@ public final class BlockStore {
 	private final List<Consumer<BlockTile.Key>> listeners = new CopyOnWriteArrayList<>();
 	private volatile boolean closed;
 
-	/** I tile B0 non vuoti, su disco o in RAM. Lo cambia il thread di IO; si legge da tutti. Protetto da se stesso. */
-	private final Set<BlockTile.Key> index = new HashSet<>();
+	/**
+	 * Per livello, i tile non vuoti: i B0 su disco o in RAM e tutti i loro antenati. Lo cambia il thread di IO; si legge
+	 * da tutti. Protetto da se stesso.
+	 */
+	private final List<Set<BlockTile.Key>> index = IntStream.range(0, BlockTile.LEVELS)
+			.<Set<BlockTile.Key>>mapToObj(level -> new HashSet<>()).toList();
 
 	// --- solo thread di IO ---
 	private final LinkedHashMap<BlockTile.Key, Tile> tiles = new LinkedHashMap<>(64, 0.75f, true);
@@ -135,7 +140,7 @@ public final class BlockStore {
 			}
 			tiles.clear();
 			synchronized (index) {
-				index.clear();
+				index.forEach(Set::clear);
 			}
 			AtomicFiles.deleteRecursively(dir);
 		});
@@ -167,18 +172,7 @@ public final class BlockStore {
 	 */
 	public boolean hasTile(BlockTile.Key key) {
 		synchronized (index) {
-			if (index.isEmpty()) {
-				return false;
-			}
-			int n = 1 << key.level();
-			for (int z = 0; z < n; z++) {
-				for (int x = 0; x < n; x++) {
-					if (index.contains(new BlockTile.Key(0, (key.x() << key.level()) + x, (key.z() << key.level()) + z))) {
-						return true;
-					}
-				}
-			}
-			return false;
+			return index.get(key.level()).contains(key);
 		}
 	}
 
@@ -297,9 +291,7 @@ public final class BlockStore {
 		for (Path f : files(0)) {
 			BlockTile.Key key = keyOf(f);
 			if (key != null) {
-				synchronized (index) {
-					index.add(key);
-				}
+				addToIndex(key);
 				touchChain(key);
 			}
 		}
@@ -340,7 +332,33 @@ public final class BlockStore {
 
 	private List<BlockTile.Key> indexed() {
 		synchronized (index) {
-			return List.copyOf(index);
+			return List.copyOf(index.get(0));
+		}
+	}
+
+	/** Un tile B0 non più vuoto, con i suoi antenati. */
+	private void addToIndex(BlockTile.Key key) {
+		synchronized (index) {
+			while (index.get(key.level()).add(key) && key.level() < BlockTile.LEVELS - 1) {
+				key = key.parent(); // se c'era già, ci sono anche gli antenati
+			}
+		}
+	}
+
+	/** Un tile B0 vuoto, con gli antenati rimasti senza figli. */
+	private void removeFromIndex(BlockTile.Key key) {
+		synchronized (index) {
+			index.get(0).remove(key);
+			while (key.level() < BlockTile.LEVELS - 1) {
+				key = key.parent();
+				Set<BlockTile.Key> children = index.get(key.level() - 1);
+				for (int i = 0; i < 4; i++) {
+					if (children.contains(key.child(i))) {
+						return;
+					}
+				}
+				index.get(key.level()).remove(key);
+			}
 		}
 	}
 
@@ -349,7 +367,10 @@ public final class BlockStore {
 		return (cz & 15) << (BlockTile.SHIFT + 4) | (cx & 15) << 4;
 	}
 
-	/** Il tile, dalla RAM, dal disco o (B1..B3 senza file) dai figli. */
+	/**
+	 * Il tile, dalla RAM, dal disco o (B1..B6 senza file) dai figli. Può togliere altri tile dalla RAM: chi ne modifica uno
+	 * lo segna con {@link #changed} prima di chiedere il successivo.
+	 */
 	private Tile acquire(BlockTile.Key key) {
 		Tile t = tiles.get(key);
 		if (t != null) {
@@ -361,7 +382,6 @@ public final class BlockStore {
 			pixels = readQuietly(key);
 		}
 		t = new Tile(key, pixels != null ? pixels : new byte[BlockTile.BYTES]);
-		tiles.put(key, t);
 		if (exists && pixels == null) {
 			if (key.level() == 0) {
 				corrupt.add(key); // resta nell'indice fino a finish: i livelli sopra devono ancora leggersi dal disco
@@ -370,12 +390,13 @@ public final class BlockStore {
 					BlockTile.Key child = key.child(i);
 					if (hasTile(child)) {
 						BlockTile.aggregate(child, acquire(child).pixels, t.pixels, 0, 0, BlockTile.SIZE, BlockTile.SIZE);
+						trim(); // un B6 senza nessun livello sotto passerebbe da 4096 B0
 					}
 				}
-				t.dirty = true;
-				touched.add(key);
+				changed(t);
 			}
 		}
+		tiles.put(key, t); // dopo i figli: trim non deve toglierlo mentre si riempie
 		return t;
 	}
 
@@ -412,9 +433,7 @@ public final class BlockStore {
 			}
 		}
 		if (changed) {
-			synchronized (index) {
-				index.add(t.key);
-			}
+			addToIndex(t.key);
 			changed(t);
 			propagate(t, base & BlockTile.MASK, base >> BlockTile.SHIFT, CHUNK, rows);
 		}
@@ -461,9 +480,7 @@ public final class BlockStore {
 
 	private void dropIfEmpty(Tile t) {
 		if (isEmpty(t.pixels)) {
-			synchronized (index) {
-				index.remove(t.key);
-			}
+			removeFromIndex(t.key);
 		}
 	}
 
