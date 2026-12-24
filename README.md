@@ -41,7 +41,7 @@ The mod keeps its data in the game folder:
 
 | Path | Content |
 |---|---|
-| `teoe_map/<world>/` | the map of each server or world, checkpoints, pins, drawings, hidden areas (`hidden-areas.json`), navigation queues |
+| `teoe_map/<world>/` | the map of each server or world, checkpoints, pins, drawings, hidden areas (`hidden-areas.json`), mapped areas (`mapped-areas.json`), navigation queues |
 | `teoe_map/session.lock` | an empty file that keeps two clients from writing the map at the same time (see below); don't delete it |
 | `config/teoe_map.json` | settings |
 | `config/teoe_map_highways.json` | highway lines (see [Highways file](#highways-file)) |
@@ -74,7 +74,7 @@ With the map open you can use these buttons:
   click for the next one, like `V`.
 - **Navigation**: pause and resume the navigation, like `C`.
 - **Options** (gear): opens the settings; closing them brings the map back.
-- **Draw** (pencil): drawing mode, see [Features](#drawings).
+- **Map editing mode** (pencil): [drawings](#drawings) and [mapped areas](#mapped-areas).
 
 ### Mouse on the map
 
@@ -141,14 +141,20 @@ their name above.
   - In the **Overworld** and the **End** the mod turns your view towards the goal and you do the flying.
 - **Highways**: thin lines on the map and minimap for the axes and the diagonals of every
   dimension, plus your own lines from `config/teoe_map_highways.json` (see [Highways file](#highways-file)).
-- <a name="drawings"></a>**Drawing mode** (*Draw* button): segments, infinite lines, rectangles and circles on the chunk
-  grid, two clicks each. Right click a shape to change its color, width or fill, or to delete it. Shapes are saved per
+- <a name="drawings"></a>**Drawings** (*Map editing mode* button): segments, infinite lines, rectangles and circles on the
+  chunk grid, two clicks each. Right click a shape to change its color, width or fill, or to delete it. Shapes are saved per
   world, and each view has its own: a shape drawn in the Overlay is shown only in the Overlay, one drawn in the
   Overworld view only there (the minimap shows the shapes of the view it shows). *Edit* can also move a shape to
   another view (Overworld, Nether or Overlay; shapes in the End and in custom dimensions stay where they are): it
   keeps its place in the world (×8 or ÷8 between Overworld and Nether, so a shape moved to the Nether loses detail
   below 8 chunks) and disappears from the view you are in. A line shorter than one Nether cell can't be moved to the
   Nether.
+- <a name="mapped-areas"></a>**Mapped areas** (*Map editing mode* button): the chunks of the Overworld and the End
+  you want to map with their blocks. Choose *Mapped area: rectangle* (two clicks) or *Mapped area: polygon* (one click
+  per corner; click the first corner or double click to close it, right click to undo the last corner). They work in
+  the Overworld, End and Overlay views. The areas are shown only in this mode, below the drawings: right click one to
+  delete it. Deleting an area loses the blocks saved for the chunks that no other area covers; the new/old state of
+  the chunks never changes. Areas are saved per world in `teoe_map/<world>/mapped-areas.json`.
 - **Hide coordinates** (setting): every coordinate shown by the map becomes `???`, for streaming or recording.
   *Copy coordinates* still copies the real ones. F3, other mods and old chat messages are not hidden.
 - <a name="hidden-areas"></a>**Hidden areas**, for screenshots and screen sharing (your base, for example): select an

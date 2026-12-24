@@ -1,6 +1,8 @@
 package com.teoe.map.view;
 
 import com.teoe.map.TeoeMapClient;
+import com.teoe.map.blocks.MappedArea;
+import com.teoe.map.blocks.MappedAreaLayer;
 import com.teoe.map.checkpoint.CheckpointLayer;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.DimTransform;
@@ -51,7 +53,8 @@ public final class ViewManager {
 	private float overlayInset = DEFAULT_OVERLAY_INSET;
 
 	/**
-	 * La vista della dimensione {@code dim}: griglia, chunk di {@code dim}, highway (WP-94), disegni (WP-95), pin di
+	 * La vista della dimensione {@code dim}: griglia, chunk di {@code dim}, highway (WP-94), aree mappate in Overworld ed
+	 * End (WP-126, solo nella modalità mappa), disegni (WP-95), pin di
 	 * {@code dim} (WP-79), checkpoint di {@code dim}, goal della navigazione di {@code dim} (WP-16), gli altri giocatori
 	 * della condivisione (WP-118), giocatore; nel
 	 * Nether anche le celle presunte delle trail (WP-27), sotto le highway. Il percorso elytra non si disegna sulla
@@ -65,6 +68,9 @@ public final class ViewManager {
 				layers.add(new TrailFillLayer(ChunkLayerStyle.DEFAULT.alpha(), 1));
 			}
 			layers.add(new HighwayLayer()); // WP-94
+			if (MappedArea.supports(d)) {
+				layers.add(new MappedAreaLayer()); // WP-126
+			}
 			layers.add(new DrawingLayer()); // WP-95
 			layers.add(new PinLayer(Set.of(d)));
 			layers.add(new CheckpointLayer(Set.of(d)));
@@ -85,6 +91,7 @@ public final class ViewManager {
 					new TrailFillLayer(overlayNetherAlpha, DimTransform.SCALE),
 					new ChunkLayer(DimKey.OVERWORLD, new ChunkLayerStyle(1f, overlayInset, 1)),
 					new HighwayLayer(), // WP-94
+					new MappedAreaLayer(), // WP-126
 					new DrawingLayer(), // WP-95
 					new PinLayer(Set.of(DimKey.OVERWORLD, DimKey.NETHER)),
 					new CheckpointLayer(Set.of(DimKey.OVERWORLD, DimKey.NETHER)),

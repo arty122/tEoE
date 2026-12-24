@@ -2,6 +2,7 @@ package com.teoe.map.view;
 
 import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.ChunkShape;
+import com.teoe.map.core.DimKey;
 import com.teoe.map.draw.Drawing;
 import com.teoe.map.draw.DrawingKind;
 
@@ -62,7 +63,8 @@ import java.util.function.Supplier;
  * ({@link #cancelPolygon}), {@code Shift} + trascinamento e {@link #reset()} lo annullano. Il click della rotellina,
  * anche con {@code Ctrl}, va al suo gestore con i modificatori come prima.
  * <p>
- * <b>Modalità disegno (WP-95, {@link DrawMode}):</b> il bottone <i>Disegna</i> la accende; legenda e bottoni non
+ * <b>Modalità mappa (WP-95, {@link DrawMode}; fino al WP-126 <i>modalità disegno</i>):</b> il suo bottone la
+ * accende; legenda e bottoni non
  * ricevono click e al loro posto c'è la colonna degli strumenti ({@link MapDrawToolbar}, dal WP-96 nella posizione
  * della minimappa: un click sceglie o toglie lo strumento, <i>Esci</i> spegne la modalità, un click nel riquadro fuori
  * dai bottoni non fa nulla, come nel riquadro della riga dei bottoni a modalità spenta). Senza forma in costruzione
@@ -73,6 +75,12 @@ import java.util.function.Supplier;
  * finisce la forma, che va al gestore di {@link #setDrawHandler}. Il click destro annulla la forma in costruzione,
  * altrimenti va al gestore di {@link #setDrawRightClickHandler} (le forme); niente selezioni, poligoni, menu del punto
  * né click della rotellina. {@link #reset()} annulla la costruzione ma lascia la modalità accesa.
+ * <p>
+ * <b>Aree mappate (WP-126):</b> nella modalità mappa gli strumenti {@link DrawMode.AreaTool} fanno un rettangolo a due
+ * click o un poligono, un vertice per click sull'angolo di chunk più vicino, con la chiusura e il limite della
+ * selezione a poligono; il tasto destro toglie l'ultimo vertice. L'area finita va al gestore di
+ * {@link #setMappedAreaHandler}. Il click destro fuori dalla costruzione va prima ai disegni e, se non ne prende
+ * nessuno, a {@link #setMappedAreaRightClickHandler}.
  * <p>
  * Solo render thread (in Minecraft è anche il main thread).
  */
@@ -114,11 +122,25 @@ public final class MapInputController {
 	public record PolygonDraft(int[] xs, int[] zs, int cursorX, int cursorZ, boolean closable) {
 	}
 
-	/** Chi riceve le forme finite della modalità disegno (WP-95). */
+	/** Chi riceve le forme finite della modalità mappa (WP-95). */
 	@FunctionalInterface
 	public interface DrawHandler {
 		/** Una forma finita al secondo click, da salvare. */
 		void onDrawn(DrawMode.Shape shape);
+	}
+
+	/** Il click destro sui disegni nella modalità mappa. */
+	@FunctionalInterface
+	public interface DrawRightClickHandler {
+		/** @return {@code true} se c'era un disegno sotto il cursore: il click non va alle aree mappate (WP-126) */
+		boolean onRightClick(double screenX, double screenY);
+	}
+
+	/** Chi riceve le aree mappate finite (WP-126). */
+	@FunctionalInterface
+	public interface MappedAreaHandler {
+		/** Un'area nuova, in chunk di {@code dim} (Overworld o End), con almeno un chunk dentro. */
+		void onArea(DimKey dim, ChunkShape shape);
 	}
 
 	private final Supplier<Camera> camera;
@@ -145,7 +167,10 @@ public final class MapInputController {
 	private Supplier<DrawMode.@Nullable Target> drawTarget = () -> null;
 	private DrawHandler drawHandler = shape -> {
 	};
-	private RightClickHandler drawRightClickHandler = (x, y) -> {
+	private DrawRightClickHandler drawRightClickHandler = (x, y) -> false;
+	private MappedAreaHandler mappedAreaHandler = (dim, shape) -> {
+	};
+	private RightClickHandler mappedAreaRightClickHandler = (x, y) -> {
 	};
 
 	private boolean panning;
@@ -167,7 +192,7 @@ public final class MapInputController {
 	/** L'angolo di chunk sotto il cursore alla pressione: il vertice del click. */
 	private int ctrlVertexX;
 	private int ctrlVertexZ;
-	/** Un click sinistro premuto in modalità disegno (WP-95): al rilascio, se non è un trascinamento, un punto. */
+	/** Un click sinistro premuto nella modalità mappa (WP-95): al rilascio, se non è un trascinamento, un punto. */
 	private boolean drawPress;
 	private boolean drawMoved;
 	private double drawPressX;
@@ -175,6 +200,9 @@ public final class MapInputController {
 	/** La cella della vista sotto il cursore alla pressione. */
 	private long drawCellX;
 	private long drawCellZ;
+	/** L'angolo di chunk più vicino al cursore alla pressione (WP-126): il vertice del poligono. */
+	private int drawVertexX;
+	private int drawVertexZ;
 
 	/**
 	 * @param camera           la camera della vista attuale
@@ -223,21 +251,31 @@ public final class MapInputController {
 	}
 
 	/**
-	 * Dove va una forma della modalità disegno (WP-95), chiesto al primo click: la vista (WP-110); {@code null} = nessuna
+	 * Dove va una forma della modalità mappa (WP-95), chiesto al primo click: la vista (WP-110); {@code null} = nessuna
 	 * vista, il click non fa nulla. Di default nessuna.
 	 */
 	public void setDrawTarget(Supplier<DrawMode.@Nullable Target> target) {
 		drawTarget = Objects.requireNonNull(target);
 	}
 
-	/** Le forme finite della modalità disegno (WP-95); di default non fa nulla. */
+	/** Le forme finite della modalità mappa (WP-95); di default non fa nulla. */
 	public void setDrawHandler(DrawHandler handler) {
 		drawHandler = Objects.requireNonNull(handler);
 	}
 
-	/** Il click destro in modalità disegno fuori dalla costruzione (WP-95: le forme); di default non fa nulla. */
-	public void setDrawRightClickHandler(RightClickHandler handler) {
+	/** Il click destro nella modalità mappa fuori dalla costruzione (WP-95: le forme); di default non fa nulla. */
+	public void setDrawRightClickHandler(DrawRightClickHandler handler) {
 		drawRightClickHandler = Objects.requireNonNull(handler);
+	}
+
+	/** Le aree mappate finite (WP-126); di default non fa nulla. */
+	public void setMappedAreaHandler(MappedAreaHandler handler) {
+		mappedAreaHandler = Objects.requireNonNull(handler);
+	}
+
+	/** Il click destro nella modalità mappa che non ha preso un disegno (WP-126); di default non fa nulla. */
+	public void setMappedAreaRightClickHandler(RightClickHandler handler) {
+		mappedAreaRightClickHandler = Objects.requireNonNull(handler);
 	}
 
 	/** Click destro: chiama il gestore del WP08. */
@@ -266,7 +304,13 @@ public final class MapInputController {
 			if (press) {
 				MapControlsLayout c = controls.get();
 				DrawingKind tool = c != null && draw.active() ? c.toolbar().toolAt(x, y) : null;
-				if (tool != null) {
+				DrawMode.AreaTool areaTool = c != null && draw.active() ? c.toolbar().areaToolAt(x, y) : null;
+				if (areaTool != null) {
+					if (areaToolsAvailable()) { // WP-126: spento, non tocca nemmeno la costruzione
+						draw.selectAreaTool(areaTool, drawTarget.get());
+						edgePan.stop();
+					}
+				} else if (tool != null) {
 					draw.selectTool(tool); // WP-95: annulla la forma in costruzione
 					edgePan.stop();
 				} else if (draw.active() && c != null && c.toolbar().exit().contains(x, y)) {
@@ -341,14 +385,19 @@ public final class MapInputController {
 					drawPress = false;
 					if (!drawMoved) {
 						inertia.cancel(); // un click, non un trascinamento: niente scivolata
-						drawClick(drawCellX, drawCellZ);
+						drawClick();
 					}
 				}
 			}
 		} else if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && press) {
 			if (draw.active()) {
-				if (!cancelDrawing()) {
-					drawRightClickHandler.onRightClick(x, y); // WP-95: il tasto destro serve solo per le forme
+				if (draw.removeVertex()) { // WP-126: un vertice alla volta
+					drawPress = false;
+					if (!draw.building()) {
+						edgePan.stop();
+					}
+				} else if (!cancelDrawing() && !drawRightClickHandler.onRightClick(x, y)) {
+					mappedAreaRightClickHandler.onRightClick(x, y); // WP-126: i disegni stanno sopra le aree
 				}
 			} else if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0 && polygon.active()) {
 				if (!polygon.removeLast()) {
@@ -358,7 +407,7 @@ public final class MapInputController {
 				onRightClick(x, y);
 			}
 		} else if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE && press && !selecting && !draw.active()) {
-			// WP-31; ignorato durante una selezione d'area e in modalità disegno (WP-95)
+			// WP-31; ignorato durante una selezione d'area e nella modalità mappa (WP-95)
 			middleClickHandler.onMiddleClick(x, y, modifiers);
 		}
 	}
@@ -449,7 +498,7 @@ public final class MapInputController {
 	}
 
 	/**
-	 * Il tasto sinistro premuto in modalità disegno (WP-95) fuori dalla colonna: senza forma in costruzione inizia il
+	 * Il tasto sinistro premuto nella modalità mappa (WP-95) fuori dalla colonna: senza forma in costruzione inizia il
 	 * pan; in ogni caso ricorda la cella sotto il cursore per il click.
 	 */
 	private void drawPress(double x, double y) {
@@ -460,26 +509,82 @@ public final class MapInputController {
 		drawPressY = y;
 		drawCellX = DrawMode.cellIndex(cam.screenToChunkX(x));
 		drawCellZ = DrawMode.cellIndex(cam.screenToChunkZ(y));
+		drawVertexX = corner(cam.screenToChunkX(x));
+		drawVertexZ = corner(cam.screenToChunkZ(y));
 		if (!draw.building()) {
 			panning = true;
 			inertia.startDrag(clock.getAsLong());
 		}
 	}
 
-	/** Un click della modalità disegno sulla cella {@code (cx, cz)} della vista (WP-95). */
-	private void drawClick(long cx, long cz) {
-		switch (draw.click(cx, cz, drawTarget)) {
-			case FIRST -> edgePan.start(clock.getAsLong());
+	/** Un click della modalità mappa: sulla cella o, col poligono (WP-126), sul vertice della pressione. */
+	private void drawClick() {
+		long now = clock.getAsLong();
+		DrawMode.Click result;
+		if (draw.areaTool() == DrawMode.AreaTool.POLYGON) {
+			PolygonSelection p = draw.polygon();
+			Camera cam = camera.get();
+			double fx = p.active() ? cam.chunkToScreenX(p.x(0)) : drawPressX;
+			double fy = p.active() ? cam.chunkToScreenZ(p.z(0)) : drawPressY;
+			result = draw.clickVertex(drawVertexX, drawVertexZ, drawPressX, drawPressY, fx, fy, now, drawTarget);
+		} else {
+			result = draw.click(drawCellX, drawCellZ, drawTarget);
+		}
+		switch (result) {
+			case FIRST -> edgePan.start(now);
 			case DONE -> {
 				edgePan.stop();
-				drawHandler.onDrawn(draw.lastShape());
+				if (draw.areaTool() != null) {
+					mappedAreaHandler.onArea(draw.lastAreaDim(), draw.lastArea());
+				} else {
+					drawHandler.onDrawn(draw.lastShape());
+				}
 			}
-			case IGNORED -> {
+			case EMPTY -> edgePan.stop();
+			case IGNORED, VERTEX -> {
 			}
 		}
 	}
 
-	/** Accende la modalità disegno (WP-95): annulla un poligono in costruzione. */
+	/** La vista della mappa è cambiata (WP-126): fuori da Overworld, End e overlay lo strumento delle aree si toglie. */
+	void onViewChanged() {
+		if (draw.building()) {
+			edgePan.stop();
+		}
+		drawPress = false;
+		draw.viewChanged(drawTarget.get());
+	}
+
+	/** {@code true} se nella vista di adesso si possono fare le aree mappate (WP-126). */
+	boolean areaToolsAvailable() {
+		return DrawMode.mapsAreas(drawTarget.get());
+	}
+
+	/** Lo strumento scelto delle aree mappate (WP-126); {@code null} se nessuno. */
+	DrawMode.@Nullable AreaTool areaTool() {
+		return draw.areaTool();
+	}
+
+	/** Il rettangolo dell'area mappata in costruzione (WP-126), fino al chunk sotto il cursore; {@code null} se non c'è. */
+	@Nullable ChunkRect areaRectPreview() {
+		if (!draw.building() || draw.areaTool() != DrawMode.AreaTool.RECT) {
+			return null;
+		}
+		return ChunkRect.normalized(draw.firstX(), draw.firstZ(), cursorCell(camera.get().screenToChunkX(mouseX)),
+				cursorCell(camera.get().screenToChunkZ(mouseY)));
+	}
+
+	/** Il poligono dell'area mappata in costruzione (WP-126); {@code null} se non c'è. */
+	@Nullable PolygonDraft areaPolygonDraft() {
+		return draftOf(draw.polygon());
+	}
+
+	/** La cella della vista alla coordinata {@code c}, entro il limite dei disegni. */
+	private static int cursorCell(double c) {
+		return (int) Math.clamp(DrawMode.cellIndex(c), -Drawing.MAX_INDEX, Drawing.MAX_INDEX);
+	}
+
+	/** Accende la modalità mappa (WP-95): annulla un poligono in costruzione. */
 	void enterDrawMode() {
 		cancelPolygon();
 		selecting = false;
@@ -488,7 +593,7 @@ public final class MapInputController {
 	}
 
 	/**
-	 * Spegne la modalità disegno (WP-95), con lo strumento e la forma in costruzione.
+	 * Spegne la modalità mappa (WP-95), con lo strumento e la forma in costruzione.
 	 *
 	 * @return {@code true} se era accesa
 	 */
@@ -515,12 +620,12 @@ public final class MapInputController {
 		return true;
 	}
 
-	/** {@code true} con la modalità disegno accesa (WP-95). */
+	/** {@code true} con la modalità mappa accesa (WP-95). */
 	public boolean isDrawMode() {
 		return draw.active();
 	}
 
-	/** Lo strumento scelto della modalità disegno (WP-95); {@code null} se nessuno o con la modalità spenta. */
+	/** Lo strumento scelto della modalità mappa (WP-95); {@code null} se nessuno o con la modalità spenta. */
 	public @Nullable DrawingKind drawTool() {
 		return draw.tool();
 	}
@@ -541,9 +646,8 @@ public final class MapInputController {
 			return null;
 		}
 		Camera cam = camera.get();
-		long bx = Math.clamp(DrawMode.cellIndex(cam.screenToChunkX(mouseX)), -Drawing.MAX_INDEX, Drawing.MAX_INDEX);
-		long bz = Math.clamp(DrawMode.cellIndex(cam.screenToChunkZ(mouseY)), -Drawing.MAX_INDEX, Drawing.MAX_INDEX);
-		return new DrawMode.Shape(tool, t.dim(), t.overlay(), draw.firstX(), draw.firstZ(), (int) bx, (int) bz);
+		return new DrawMode.Shape(tool, t.dim(), t.overlay(), draw.firstX(), draw.firstZ(),
+				cursorCell(cam.screenToChunkX(mouseX)), cursorCell(cam.screenToChunkZ(mouseY)));
 	}
 
 	/** L'angolo di chunk più vicino alla coordinata {@code c} (in chunk) dello spazio della vista. */
@@ -576,6 +680,10 @@ public final class MapInputController {
 	 * costruisce uno.
 	 */
 	public @Nullable PolygonDraft polygonDraft() {
+		return draftOf(polygon);
+	}
+
+	private @Nullable PolygonDraft draftOf(PolygonSelection polygon) {
 		if (!polygon.active()) {
 			return null;
 		}
@@ -594,7 +702,7 @@ public final class MapInputController {
 
 	/**
 	 * Annulla trascinamenti, selezioni, poligoni e forme in costruzione e scivolate in corso (alla chiusura della mappa
-	 * o al cambio di vista). La modalità disegno resta accesa (WP-95: la spegne {@link #exitDrawMode()}). Lo zoom fluido
+	 * o al cambio di vista). La modalità mappa resta accesa (WP-95: la spegne {@link #exitDrawMode()}). Lo zoom fluido
 	 * (WP-100) arriva subito al bersaglio sulla camera su cui stava andando: uno scatto non si perde a metà (WP-112:
 	 * al cambio vista {@link MapController} chiama questo metodo prima di riportare la camera nello spazio della vista
 	 * nuova).
@@ -627,7 +735,7 @@ public final class MapInputController {
 	}
 
 	/**
-	 * {@code true} durante una selezione (WP-78), la costruzione di un poligono (WP-84) o con la modalità disegno accesa
+	 * {@code true} durante una selezione (WP-78), la costruzione di un poligono (WP-84) o con la modalità mappa accesa
 	 * (WP-95): la camera è libera anche col lucchetto, che riprende alla fine.
 	 */
 	boolean freesCamera() {

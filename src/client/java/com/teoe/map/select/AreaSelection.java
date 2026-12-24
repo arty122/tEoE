@@ -87,45 +87,79 @@ public final class AreaSelection {
 
 	/** Disegna il rettangolo di chunk {@code rect} con le sue dimensioni, in uno schermo di {@code w × h} pixel della GUI. */
 	public static void render(GuiCanvas g, Font font, Camera cam, ChunkRect rect, int w, int h) {
+		int[] b = renderRect(g, cam, rect, w, h, FILL, BORDER, CORNER);
+		if (b != null) {
+			label(g, font, sizeLabel(rect), b[0], b[1], b[2], b[3], w, h);
+		}
+	}
+
+	/**
+	 * Disegna una forma senza etichetta, coi colori dati (WP-126: le aree mappate); {@code fill} 0 = solo il bordo.
+	 */
+	public static void renderShape(GuiCanvas g, Camera cam, ChunkShape shape, int w, int h, int fill, int border,
+			int corner) {
+		if (shape instanceof ChunkShape.Polygon p) {
+			renderPolygon(g, cam, p, w, h, fill, border, corner);
+		} else {
+			renderRect(g, cam, shape.bounds(), w, h, fill, border, corner);
+		}
+	}
+
+	/** Il rettangolo {@code {x0, y0, x1, y1}} disegnato a schermo; {@code null} se è tutto fuori. */
+	private static int @Nullable [] renderRect(GuiCanvas g, Camera cam, ChunkRect rect, int w, int h, int fill,
+			int border, int corner) {
 		int x0 = clamp(Math.floor(cam.chunkToScreenX(rect.minX())), w);
 		int y0 = clamp(Math.floor(cam.chunkToScreenZ(rect.minZ())), h);
 		int x1 = clamp(Math.ceil(cam.chunkToScreenX(rect.maxX() + 1.0)), w);
 		int y1 = clamp(Math.ceil(cam.chunkToScreenZ(rect.maxZ() + 1.0)), h);
 		if (x1 <= 0 || y1 <= 0 || x0 >= w || y0 >= h) {
-			return; // tutta fuori dallo schermo: niente rettangolo né etichetta
+			return null; // tutta fuori dallo schermo: niente rettangolo né etichetta
 		}
 		x1 = Math.max(x1, x0 + 1);
 		y1 = Math.max(y1, y0 + 1);
-		g.fill(x0, y0, x1, y1, FILL);
-		g.renderOutline(x0, y0, x1 - x0, y1 - y0, BORDER);
-		corner(g, x0, y0);
-		corner(g, x1 - 1, y0);
-		corner(g, x0, y1 - 1);
-		corner(g, x1 - 1, y1 - 1);
-		label(g, font, sizeLabel(rect), x0, y0, x1, y1, w, h);
+		if (fill != 0) {
+			g.fill(x0, y0, x1, y1, fill);
+		}
+		g.renderOutline(x0, y0, x1 - x0, y1 - y0, border);
+		corner(g, x0, y0, corner);
+		corner(g, x1 - 1, y0, corner);
+		corner(g, x0, y1 - 1, corner);
+		corner(g, x1 - 1, y1 - 1, corner);
+		return new int[] {x0, y0, x1, y1};
 	}
 
 	/** Il poligono chiuso (WP-84): riempimento dei chunk dentro, lati, vertici ed etichetta col conteggio. */
 	private static void renderPolygon(GuiCanvas g, Font font, Camera cam, ChunkShape.Polygon p, int w, int h) {
+		int[] b = renderPolygon(g, cam, p, w, h, FILL, BORDER, CORNER);
+		if (b != null) {
+			label(g, font, countLabel(p), b[0], b[1], b[2], b[3], w, h);
+		}
+	}
+
+	/** Come {@link #renderRect}, per il poligono. */
+	private static int @Nullable [] renderPolygon(GuiCanvas g, Camera cam, ChunkShape.Polygon p, int w, int h, int fill,
+			int border, int corner) {
 		ChunkRect b = p.bounds();
 		int x0 = clamp(Math.floor(cam.chunkToScreenX(b.minX())), w);
 		int y0 = clamp(Math.floor(cam.chunkToScreenZ(b.minZ())), h);
 		int x1 = clamp(Math.ceil(cam.chunkToScreenX(b.maxX() + 1.0)), w);
 		int y1 = clamp(Math.ceil(cam.chunkToScreenZ(b.maxZ() + 1.0)), h);
 		if (x1 <= 0 || y1 <= 0 || x0 >= w || y0 >= h) {
-			return; // tutto fuori dallo schermo
+			return null; // tutto fuori dallo schermo
 		}
-		fillRows(cam, p, w, h, (fx0, fy0, fx1, fy1) -> g.fill(fx0, fy0, fx1, fy1, FILL));
+		if (fill != 0) {
+			fillRows(cam, p, w, h, (fx0, fy0, fx1, fy1) -> g.fill(fx0, fy0, fx1, fy1, fill));
+		}
 		int n = p.size();
 		for (int i = 0; i < n; i++) {
 			int j = (i + 1) % n;
 			line(g, cam.chunkToScreenX(p.x(i)), cam.chunkToScreenZ(p.z(i)), cam.chunkToScreenX(p.x(j)),
-					cam.chunkToScreenZ(p.z(j)), w, h, BORDER);
+					cam.chunkToScreenZ(p.z(j)), w, h, border);
 		}
 		for (int i = 0; i < n; i++) {
-			vertex(g, cam.chunkToScreenX(p.x(i)), cam.chunkToScreenZ(p.z(i)), 1, w, h);
+			vertex(g, cam.chunkToScreenX(p.x(i)), cam.chunkToScreenZ(p.z(i)), 1, w, h, corner);
 		}
-		label(g, font, countLabel(p), x0, y0, Math.max(x1, x0 + 1), Math.max(y1, y0 + 1), w, h);
+		return new int[] {x0, y0, Math.max(x1, x0 + 1), Math.max(y1, y0 + 1)};
 	}
 
 	/**
@@ -133,17 +167,23 @@ public final class AreaSelection {
 	 * vertici (il primo più grande se un click lo chiuderebbe).
 	 */
 	public static void renderDraft(GuiCanvas g, Camera cam, MapInputController.PolygonDraft d, int w, int h) {
+		renderDraft(g, cam, d, w, h, BORDER, CORNER);
+	}
+
+	/** Come l'altro {@code renderDraft}, coi colori dati (WP-126). */
+	public static void renderDraft(GuiCanvas g, Camera cam, MapInputController.PolygonDraft d, int w, int h, int border,
+			int corner) {
 		int[] xs = d.xs();
 		int[] zs = d.zs();
 		int n = xs.length;
 		for (int i = 0; i + 1 < n; i++) {
 			line(g, cam.chunkToScreenX(xs[i]), cam.chunkToScreenZ(zs[i]), cam.chunkToScreenX(xs[i + 1]),
-					cam.chunkToScreenZ(zs[i + 1]), w, h, BORDER);
+					cam.chunkToScreenZ(zs[i + 1]), w, h, border);
 		}
 		line(g, cam.chunkToScreenX(xs[n - 1]), cam.chunkToScreenZ(zs[n - 1]), cam.chunkToScreenX(d.cursorX()),
-				cam.chunkToScreenZ(d.cursorZ()), w, h, BORDER);
+				cam.chunkToScreenZ(d.cursorZ()), w, h, border);
 		for (int i = n - 1; i >= 0; i--) {
-			vertex(g, cam.chunkToScreenX(xs[i]), cam.chunkToScreenZ(zs[i]), i == 0 && d.closable() ? 2 : 1, w, h);
+			vertex(g, cam.chunkToScreenX(xs[i]), cam.chunkToScreenZ(zs[i]), i == 0 && d.closable() ? 2 : 1, w, h, corner);
 		}
 	}
 
@@ -223,18 +263,18 @@ public final class AreaSelection {
 	}
 
 	/** Un quadratino di 3 × 3 px centrato sul pixel d'angolo {@code (x, y)} del bordo. */
-	private static void corner(GuiCanvas g, int x, int y) {
-		g.fill(x - 1, y - 1, x + 2, y + 2, CORNER);
+	private static void corner(GuiCanvas g, int x, int y, int argb) {
+		g.fill(x - 1, y - 1, x + 2, y + 2, argb);
 	}
 
 	/** Un vertice del poligono in {@code (sx, sy)}: quadratino di lato {@code 2r + 1}, se è sullo schermo. */
-	private static void vertex(GuiCanvas g, double sx, double sy, int r, int w, int h) {
+	private static void vertex(GuiCanvas g, double sx, double sy, int r, int w, int h, int argb) {
 		if (sx < -r || sy < -r || sx > w + r || sy > h + r) {
 			return;
 		}
 		int x = (int) Math.floor(sx);
 		int y = (int) Math.floor(sy);
-		g.fill(x - r, y - r, x + r + 1, y + r + 1, CORNER);
+		g.fill(x - r, y - r, x + r + 1, y + r + 1, argb);
 	}
 
 	/**
