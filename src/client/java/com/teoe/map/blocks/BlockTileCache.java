@@ -5,7 +5,7 @@ import com.teoe.map.core.DimKey;
 import com.teoe.map.core.TileKey;
 import com.teoe.map.hide.HiddenMask;
 import com.teoe.map.render.ColorPalette;
-import com.teoe.map.storage.StateTile;
+import com.teoe.map.storage.TileSnapshot;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -28,8 +28,8 @@ import java.util.concurrent.Executor;
  * sull'executor dato ({@link BlockPixels}) e si carica in {@link #tick}, pochi per frame.
  * <p>
  * <b>Cambi:</b> un tile coi blocchi cambiati resta visibile e si ricarica al più ogni {@value #RELOAD_MS} ms (in volo ne
- * arrivano di continuo). Quando cambiano gli stati di un tile L0 si ricaricano solo i tile in cui è cambiato l'insieme
- * dei chunk nuovi. Con altri colori si ricarica tutto; con altre aree nascoste le texture si scartano subito, così un
+ * arrivano di continuo). Quando cambiano gli stati di un tile L0..L2 si ricaricano solo i tile in cui è cambiato
+ * l'insieme delle celle nuove. Con altri colori si ricarica tutto; con altre aree nascoste le texture si scartano subito, così un
  * chunk appena nascosto non si vede per nessun frame.
  * <p>
  * <b>Thread:</b> tutto dal render thread, tranne {@link #blocksChanged} e {@link #statesChanged} (qualsiasi thread).
@@ -46,8 +46,8 @@ final class BlockTileCache<H> {
 
 		CompletableFuture<BlockTile> blocks(BlockTile.Key key);
 
-		/** Il tile L0 degli stati. */
-		CompletableFuture<StateTile> states(TileKey key);
+		/** Il tile degli stati, di livello 0..2. */
+		CompletableFuture<TileSnapshot> states(TileKey key);
 	}
 
 	/** Le texture; l'array dei pixel si riusa, quindi va copiato. */
@@ -137,7 +137,7 @@ final class BlockTileCache<H> {
 	}
 
 	void statesChanged(DimKey dim, TileKey key) {
-		if (key.level() == 0) {
+		if (key.level() <= BlockPixels.cellLevel(BlockTile.LEVELS - 1)) {
 			changedStates.add(new StateId(dim, key));
 		}
 	}
@@ -233,22 +233,22 @@ final class BlockTileCache<H> {
 		inFlight.put(id, r);
 		int veil = BlockPixels.veil(palette.colorOf(id.dim, CellState.NEW));
 		CompletableFuture<BlockTile> blocks;
-		CompletableFuture<StateTile> chunkStates;
+		CompletableFuture<TileSnapshot> cellStates;
+		ColorPalette colors = palette;
 		try {
 			blocks = source.blocks(id.key);
-			chunkStates = source.states(BlockPixels.stateTile(id.key));
+			cellStates = source.states(BlockPixels.stateTile(id.key));
 		} catch (RuntimeException e) { // store chiuso
 			completed.add(r);
 			return;
 		}
-		blocks.thenCombineAsync(chunkStates, (tile, states) -> {
-			int n = BlockPixels.chunks(id.key.level());
-			long[] hidden = r.mask.maskCells(id.dim, 0, id.key.minBlockX() >> 4, id.key.minBlockZ() >> 4, n, n);
+		blocks.thenCombineAsync(cellStates, (tile, states) -> {
+			long[] hidden = BlockPixels.hiddenCells(id.key, id.dim, r.mask);
 			int[] out = buffers.poll();
 			if (out == null) {
 				out = new int[BlockPixels.COUNT];
 			}
-			r.news = BlockPixels.newChunks(id.key, states);
+			r.news = BlockPixels.newCells(id.key, states, colors.priority());
 			BlockPixels.fill(tile, argb, r.news, veil, hidden, out);
 			r.pixels = out;
 			return null;
@@ -296,7 +296,7 @@ final class BlockTileCache<H> {
 		}
 	}
 
-	/** Rilegge gli stati di un tile L0 e segna cambiati i tile dei blocchi coi chunk nuovi diversi. */
+	/** Rilegge un tile degli stati e segna cambiati i tile dei blocchi con le celle nuove diverse. */
 	private void checkStates(StateId state) {
 		Source source = sources.get(state.dim);
 		if (source == null) {
@@ -316,14 +316,15 @@ final class BlockTileCache<H> {
 		if (known.isEmpty()) {
 			return;
 		}
-		CompletableFuture<StateTile> read;
+		CompletableFuture<TileSnapshot> read;
+		ColorPalette colors = palette; // con un'altra priorità i tile si ricaricano comunque
 		try {
 			read = source.states(state.key);
 		} catch (RuntimeException e) { // store chiuso
 			return;
 		}
 		read.thenAcceptAsync(states -> known.forEach((id, news) -> {
-			if (!Arrays.equals(news, BlockPixels.newChunks(id.key, states))) {
+			if (!Arrays.equals(news, BlockPixels.newCells(id.key, states, colors.priority()))) {
 				changedBlocks.add(id);
 			}
 		}), converter);
