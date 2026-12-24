@@ -3,6 +3,7 @@ package com.teoe.map.view;
 import com.teoe.map.TeoeMapClient;
 import com.teoe.map.blocks.MappedArea;
 import com.teoe.map.blocks.MappedAreaLayer;
+import com.teoe.map.blocks.MappedBlocksLayer;
 import com.teoe.map.checkpoint.CheckpointLayer;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.DimTransform;
@@ -67,6 +68,9 @@ public final class ViewManager {
 				// celle presunte delle trail in coda (WP-27), sopra i chunk del Nether
 				layers.add(new TrailFillLayer(ChunkLayerStyle.DEFAULT.alpha(), 1));
 			}
+			if (MappedArea.supports(d)) {
+				layers.add(new MappedBlocksLayer(d)); // WP-128, sopra le celle
+			}
 			layers.add(new HighwayLayer()); // WP-94
 			if (MappedArea.supports(d)) {
 				layers.add(new MappedAreaLayer()); // WP-126
@@ -90,6 +94,7 @@ public final class ViewManager {
 					new ChunkLayer(DimKey.NETHER, new ChunkLayerStyle(overlayNetherAlpha, 1f, DimTransform.SCALE)),
 					new TrailFillLayer(overlayNetherAlpha, DimTransform.SCALE),
 					new ChunkLayer(DimKey.OVERWORLD, new ChunkLayerStyle(1f, overlayInset, 1)),
+					new MappedBlocksLayer(DimKey.OVERWORLD), // WP-128: a grandezza piena, senza overlayInset
 					new HighwayLayer(), // WP-94
 					new MappedAreaLayer(), // WP-126
 					new DrawingLayer(), // WP-95

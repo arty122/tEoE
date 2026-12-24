@@ -5,6 +5,7 @@ import com.teoe.map.action.MapMessages;
 import com.teoe.map.blocks.MappedArea;
 import com.teoe.map.blocks.MappedAreaLayer;
 import com.teoe.map.blocks.MappedAreas;
+import com.teoe.map.blocks.MappedBlocksLayer;
 import com.teoe.map.compat.Client;
 import com.teoe.map.compat.GuiCanvas;
 import com.teoe.map.config.TeoeMapConfig;
@@ -351,14 +352,15 @@ final class MapHud {
 
 
 	/**
-	 * L'indice dell'ultimo {@link ChunkLayer} (o {@link TrailFillLayer}, WP-27) della vista, o della griglia se non ce
+	 * L'indice dell'ultimo {@link ChunkLayer} (o {@link TrailFillLayer}, WP-27, o {@link MappedBlocksLayer}, WP-128) della vista, o della griglia se non ce
 	 * ne sono; -1 se nessuno dei due.
 	 */
 	private static int lastChunkLayerIndex(MapView view) {
 		List<MapLayer> layers = view.layers();
 		int grid = -1;
 		for (int i = layers.size() - 1; i >= 0; i--) {
-			if (layers.get(i) instanceof ChunkLayer || layers.get(i) instanceof TrailFillLayer) {
+			if (layers.get(i) instanceof ChunkLayer || layers.get(i) instanceof TrailFillLayer
+					|| layers.get(i) instanceof MappedBlocksLayer) {
 				return i;
 			}
 			if (grid < 0 && layers.get(i) instanceof GridLayer) {

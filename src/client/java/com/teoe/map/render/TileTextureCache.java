@@ -1,29 +1,18 @@
 package com.teoe.map.render;
 
-import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
 import com.teoe.map.TeoeMapClient;
-import com.teoe.map.core.Lod;
 import com.teoe.map.core.TileKey;
 import com.teoe.map.hide.HiddenMask;
 import com.teoe.map.storage.DimensionStore;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.resources.Identifier;
-
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.system.MemoryUtil;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 
 /**
- * Texture GPU dei tile per il renderer (SPEC §7.2): {@link TileCache} con texture {@link DynamicTexture} 256×256
+ * Texture GPU dei tile per il renderer (SPEC §7.2): {@link TileCache} con texture {@link PixelTextures} 256×256
  * RGBA registrate nel {@code TextureManager}. La conversione in pixel gira sul thread daemon {@value #THREAD_NAME}.
  * <p>
  * <b>Thread:</b> tutti i metodi vanno chiamati dal render thread. Le texture espulse vengono rilasciate solo dentro
@@ -140,44 +129,23 @@ public final class TileTextureCache implements AutoCloseable {
 		converter.shutdownNow();
 	}
 
-	/** {@link DynamicTexture} con campionamento nearest e senza ripetizione ai bordi. */
-	private static final class TileDynamicTexture extends DynamicTexture {
-		TileDynamicTexture(String label) {
-			super(() -> label, Lod.TILE_SIZE, Lod.TILE_SIZE, false);
-			sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-		}
-
-		void write(int[] abgr) {
-			NativeImage pixels = getPixels();
-			MemoryUtil.memIntBuffer(pixels.getPointer(), TilePixels.COUNT).put(0, abgr);
-			upload();
-		}
-	}
-
 	private static final class GpuBackend implements TileCache.Backend<TileTexture> {
-		private final Map<Identifier, TileDynamicTexture> textures = new HashMap<>();
-		private int nextId;
+		private final PixelTextures textures = new PixelTextures("tile");
 		private int loggedErrors;
 
 		@Override
 		public TileTexture create(TileKey key, int[] abgr) {
-			Identifier id = Identifier.fromNamespaceAndPath(TeoeMapClient.MOD_ID, "tile/" + nextId++);
-			TileDynamicTexture texture = new TileDynamicTexture(id.toString());
-			texture.write(abgr);
-			Minecraft.getInstance().getTextureManager().register(id, texture);
-			textures.put(id, texture);
-			return new TileTexture(key, id);
+			return new TileTexture(key, textures.create(abgr));
 		}
 
 		@Override
 		public void update(TileTexture handle, int[] abgr) {
-			textures.get(handle.id()).write(abgr);
+			textures.update(handle.id(), abgr);
 		}
 
 		@Override
 		public void release(TileTexture handle) {
-			textures.remove(handle.id());
-			Minecraft.getInstance().getTextureManager().release(handle.id()); // chiude la texture
+			textures.release(handle.id());
 		}
 
 		@Override
