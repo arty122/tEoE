@@ -1,6 +1,7 @@
 package com.teoe.map;
 
 import com.teoe.map.action.MapActions;
+import com.teoe.map.blocks.BlockMapping;
 import com.teoe.map.blocks.MappedAreas;
 import com.teoe.map.bridge.GameHost;
 import com.teoe.map.checkpoint.Checkpoints;
@@ -43,6 +44,7 @@ public class TeoeMapClient implements ClientModInitializer {
 		Classifiers.initFromSystemProperty();
 		SessionManager.init();
 		LinkBinding.init(); // condivisione tra istanze (WP-117): parte a CLIENT_STARTED, anche nel menu principale
+		BlockMapping.init(MappedAreas.get()); // blocchi dei chunk nelle aree mappate (WP-127), dopo SessionManager
 		Checkpoints.init(); // dopo SessionManager: al JOIN la sessione è già aperta
 		Pins.init(); // pin del giocatore (WP-79), come i checkpoint
 		Highways.init(); // dopo SessionManager: highway della mappa lette sul thread di IO (WP-94)

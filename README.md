@@ -266,7 +266,7 @@ Chunks already on the tEoE map don't change: the import only fills empty cells. 
 **Backup.** Before writing, the mod copies the map of the dimensions it will touch to
 `teoe_map/<world>/backup/pre-import-<date>-<time>/<dimension>/`. To restore it, close the game and replace the
 dimension folders in `teoe_map/<world>/` with the ones from the backup. The backup doesn't include `trail-log.bin` (the
-trail follower's memory).
+trail follower's memory) or `blocks/` (the blocks of mapped areas): copy them over from the old folders to keep them.
 
 ### Sharing between instances
 

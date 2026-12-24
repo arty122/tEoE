@@ -1,6 +1,7 @@
 package com.teoe.map.session;
 
 import com.teoe.map.TeoeMapClient;
+import com.teoe.map.blocks.BlockMapping;
 import com.teoe.map.classify.Classifiers;
 import com.teoe.map.elytra.ElytraWorld;
 
@@ -45,6 +46,11 @@ public final class PacketHooks {
 			return;
 		}
 		try {
+			BlockMapping.onBlockUpdate(level, packet); // blocchi mappati (WP-127)
+		} catch (RuntimeException e) {
+			TeoeMapClient.LOGGER.error("Errore nell'inoltro di un block update ai blocchi mappati", e);
+		}
+		try {
 			Classifiers.get().onBlockUpdate(packet, session.contextFor(level));
 		} catch (RuntimeException e) {
 			TeoeMapClient.LOGGER.error("Errore nella classificazione di un block update", e);
@@ -60,6 +66,11 @@ public final class PacketHooks {
 		MapSession session = MapSession.current().orElse(null);
 		if (session == null || level == null) {
 			return;
+		}
+		try {
+			BlockMapping.onSectionUpdate(level, packet); // blocchi mappati (WP-127)
+		} catch (RuntimeException e) {
+			TeoeMapClient.LOGGER.error("Errore nell'inoltro di un section update ai blocchi mappati", e);
 		}
 		try {
 			Classifiers.get().onSectionUpdate(packet, session.contextFor(level));
