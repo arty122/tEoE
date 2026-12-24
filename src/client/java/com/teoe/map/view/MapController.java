@@ -2,6 +2,7 @@ package com.teoe.map.view;
 
 import com.teoe.map.TeoeMapClient;
 import com.teoe.map.action.MapMessages;
+import com.teoe.map.blocks.BlockTextures;
 import com.teoe.map.compat.Client;
 import com.teoe.map.compat.Hud;
 import com.teoe.map.config.ConfigScreen;
@@ -528,5 +529,6 @@ public final class MapController {
 		if (cache != null) {
 			cache.clear();
 		}
+		BlockTextures.clear(); // WP-128
 	}
 }

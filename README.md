@@ -161,6 +161,11 @@ their name above.
   the Overworld, End and Overlay views. The areas are shown only in this mode, below the drawings: right click one to
   delete it. Deleting an area loses the blocks saved for the chunks that no other area covers; the new/old state of
   the chunks never changes. Areas are saved per world in `teoe_map/<world>/mapped-areas.json`.
+  Chunks inside an area are drawn block by block from above, with the colors and shading of a Minecraft map, as soon as
+  your client receives them: chunks you explored before creating the area keep their normal cell until you pass by
+  again. Passing by again also updates the blocks. New chunks have a veil in your *new chunks* color (half its opacity),
+  old ones have none. In the Overlay they are drawn at full size over the Nether, whatever the size of the Overworld
+  cells. Zoomed out below 2 screen pixels per chunk the map goes back to cells; screenshots always use cells.
 - **Hide coordinates** (setting): every coordinate shown by the map becomes `???`, for streaming or recording.
   *Copy coordinates* still copies the real ones. F3, other mods and old chat messages are not hidden.
 - <a name="hidden-areas"></a>**Hidden areas**, for screenshots and screen sharing (your base, for example): select an

@@ -11,7 +11,7 @@ import java.util.Objects;
  * Il blocco dei controlli della mappa aperta (WP-68): la riga dei bottoni (lucchetto della camera,
  * {@link MapCameraLock}, a destra il bottone delle viste, {@link MapViewButton}, e ancora a destra quello di pausa e
  * ripresa della navigazione, {@link MapNavButton}, WP-72, poi quello delle opzioni, {@link MapConfigButton},
- * WP-76, e in fondo <i>Disegna</i>, WP-95) dentro il suo riquadro (WP-96: pannello del tema con {@value #PAD} px di
+ * WP-76, e in fondo <i>Modalità mappa</i>, WP-95 e WP-126) dentro il suo riquadro (WP-96: pannello del tema con {@value #PAD} px di
  * margine interno) e, staccata di {@value #GAP} px sotto il riquadro, la legenda. Il blocco sta nella posizione scelta
  * per la minimappa ({@code minimapPosition}): con la mappa aperta la minimappa è nascosta, quindi non si sovrappongono.
  * Java puro, coordinate in pixel della GUI.
@@ -26,7 +26,7 @@ import java.util.Objects;
  * alza quando la legenda si allunga; lo stesso al centro se la legenda non sta sopra le barre. Il blocco non sale mai
  * oltre il margine superiore. Le icone degli effetti non contano.
  * <p>
- * WP-95: il layout contiene anche la colonna della modalità disegno ({@link MapDrawToolbar}, dal WP-96 nella stessa
+ * WP-95: il layout contiene anche la colonna della modalità mappa ({@link MapDrawToolbar}, dal WP-96 nella stessa
  * posizione della minimappa e con le stesse regole, applicate al suo riquadro), che {@code MapHud} disegna al posto di
  * legenda e bottoni quando la modalità è accesa.
  *
@@ -39,7 +39,7 @@ import java.util.Objects;
  * @param legend  il rettangolo della legenda
  * @param buttonsPanel il riquadro attorno ai bottoni (WP-96): un click dentro, fuori dai bottoni, non fa nulla
  * @param buttons i rettangoli dei bottoni, nell'ordine di {@link Button} (WP-125)
- * @param toolbar la colonna della modalità disegno (WP-95)
+ * @param toolbar la colonna della modalità mappa (WP-95)
  */
 record MapControlsLayout(Rect legend, Rect buttonsPanel, List<Rect> buttons, MapDrawToolbar toolbar) {
 	/** I bottoni del riquadro, nell'ordine in cui compaiono (WP-125). */
@@ -52,7 +52,7 @@ record MapControlsLayout(Rect legend, Rect buttonsPanel, List<Rect> buttons, Map
 		NAV,
 		/** Le opzioni (WP-76). */
 		CONFIG,
-		/** <i>Disegna</i> (WP-95). */
+		/** <i>Modalità mappa</i> (WP-95). */
 		DRAW
 	}
 
@@ -117,7 +117,7 @@ record MapControlsLayout(Rect legend, Rect buttonsPanel, List<Rect> buttons, Map
 		return button(Button.CONFIG);
 	}
 
-	/** Il bottone <i>Disegna</i> (WP-95). */
+	/** Il bottone <i>Modalità mappa</i> (WP-95). */
 	Rect drawBtn() {
 		return button(Button.DRAW);
 	}
@@ -179,7 +179,7 @@ record MapControlsLayout(Rect legend, Rect buttonsPanel, List<Rect> buttons, Map
 
 	/**
 	 * La x di un riquadro largo {@code width} nella posizione {@code position} (WP-96, comune alla riga dei bottoni e
-	 * alla colonna della modalità disegno): a destra allineato al bordo destro, a sinistra al sinistro, a
+	 * alla colonna della modalità mappa): a destra allineato al bordo destro, a sinistra al sinistro, a
 	 * {@value #MARGIN} px.
 	 */
 	static int horizontalPosition(MinimapPosition position, int width, int screenW) {
@@ -188,7 +188,7 @@ record MapControlsLayout(Rect legend, Rect buttonsPanel, List<Rect> buttons, Map
 
 	/**
 	 * La y del bordo alto di un blocco alto {@code blockH} che parte con un riquadro alto {@code anchorH} (WP-96,
-	 * comune alla riga dei bottoni, con la legenda sotto, e alla colonna della modalità disegno, dove i due coincidono):
+	 * comune alla riga dei bottoni, con la legenda sotto, e alla colonna della modalità mappa, dove i due coincidono):
 	 * in alto dal margine; al centro il riquadro centrato sull'altezza dello schermo; in basso il blocco finisce
 	 * {@value #MARGIN} px sopra le barre ({@code bottomReserved}), e così anche al centro se non ci sta; mai oltre il
 	 * margine superiore.
