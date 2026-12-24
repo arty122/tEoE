@@ -10,13 +10,16 @@ import com.teoe.map.render.MapLayer;
 import com.teoe.map.render.MapTheme;
 
 import net.minecraft.client.gui.Font;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.ToIntFunction;
 
 /**
  * Legenda della vista (WP06): riquadro con il nome della vista e, per ogni layer di chunk (dall'alto
@@ -58,11 +61,53 @@ final class MapLegend {
 	 * @param layers  i layer di chunk attivi, dall'alto verso il basso
 	 * @param fill    il layer delle celle presunte delle trail, se ha dati; {@code null} altrimenti
 	 * @param headers con più layer di chunk ogni gruppo ha il nome della sua dimensione
+	 * @param baseWidth larghezza del riquadro senza il gruppo delle celle presunte (WP-125)
 	 * @param width   larghezza del riquadro
 	 * @param height  altezza del riquadro
 	 */
-	record Measure(MapView view, List<ChunkLayer> layers, @Nullable TrailFillLayer fill, boolean headers, int width,
-			int height) {
+	record Measure(MapView view, List<ChunkLayer> layers, @Nullable TrailFillLayer fill, boolean headers,
+			int baseWidth, int width, int height) {
+	}
+
+	/**
+	 * La larghezza della legenda più stretta tra le viste del ciclo, senza le celle presunte (WP-125): è la larghezza
+	 * disponibile per i bottoni ({@link MapControlsLayout}), la stessa in tutte le viste, così i bottoni restano fermi
+	 * passando dall'una all'altra. Si ricalcola solo quando cambiano le viste, la lingua (Minecraft crea una
+	 * {@link Language} nuova a ogni ricarica delle risorse) o la larghezza misurata della vista attuale, che cambia
+	 * con il font (es. il font Unicode delle opzioni). Solo render thread.
+	 */
+	static final class NarrowestWidth {
+		private List<MapView> views = List.of();
+		private int[] widths = {};
+		private @Nullable Object language;
+		private int narrowest;
+
+		/**
+		 * @param cycle   le viste del ciclo
+		 * @param current la legenda della vista attuale, già misurata; la vista conta anche se è uscita dal ciclo
+		 *                (quella di una dimensione custom appena lasciata)
+		 */
+		int get(Font font, List<MapView> cycle, Measure current) {
+			return get(cycle, current.view(), current.baseWidth(), Language.getInstance(),
+					v -> measure(font, v).baseWidth());
+		}
+
+		/** La parte senza Minecraft: {@code baseWidth} misura una vista e si chiama solo quando si ricalcola. */
+		int get(List<MapView> cycle, MapView current, int currentWidth, Object language,
+				ToIntFunction<MapView> baseWidth) {
+			List<MapView> all = cycle;
+			if (!cycle.contains(current)) {
+				all = new ArrayList<>(cycle);
+				all.add(current);
+			}
+			if (this.language != language || !views.equals(all) || widths[views.indexOf(current)] != currentWidth) {
+				this.language = language;
+				views = List.copyOf(all);
+				widths = views.stream().mapToInt(baseWidth).toArray();
+				narrowest = Arrays.stream(widths).min().orElseThrow();
+			}
+			return narrowest;
+		}
 	}
 
 	/** Misura la legenda di {@code view}: cambia altezza quando compaiono o spariscono le celle presunte. */
@@ -95,13 +140,14 @@ final class MapLegend {
 				textW = Math.max(textW, SWATCH + 4 + font.width(stateName(s)));
 			}
 		}
+		int baseWidth = textW + 2 * PADDING;
 		if (fill != null) {
 			textW = Math.max(textW, font.width(FILL_HEADER));
 			textW = Math.max(textW, SWATCH + 4 + Math.max(Math.max(font.width(FILL_OLD),
 					font.width(FILL_OLD_GEN)), font.width(FILL_NEW)));
 		}
 		int rows = 1 + stateRows + (headers ? layers.size() : 0) + (fill != null ? 4 : 0);
-		return new Measure(view, List.copyOf(layers), fill, headers, textW + 2 * PADDING,
+		return new Measure(view, List.copyOf(layers), fill, headers, baseWidth, textW + 2 * PADDING,
 				rows * ROW + 2 * PADDING - 2 + TITLE_GAP);
 	}
 
