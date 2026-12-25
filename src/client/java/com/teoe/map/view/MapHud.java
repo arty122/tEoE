@@ -89,10 +89,8 @@ final class MapHud {
 	static final String DRAW_HELP_FIRST = "teoe_map.draw.help.first";
 	/** L'aiuto della modalità mappa tra il primo e il secondo punto (WP-95). */
 	static final String DRAW_HELP_SECOND = "teoe_map.draw.help.second";
-	/** Gli aiuti delle aree mappate (WP-126); quelli durante la costruzione hanno il numero dei chunk. */
+	/** L'aiuto delle aree mappate durante la costruzione (WP-126), col numero dei chunk. */
 	static final String AREA_HELP_RECT = "teoe_map.blocks.help.rect";
-	static final String AREA_HELP_POLYGON_FIRST = "teoe_map.blocks.help.polygon.first";
-	static final String AREA_HELP_POLYGON = "teoe_map.blocks.help.polygon";
 
 	private final MapController controller;
 	private final MapPerfLog perf = new MapPerfLog();
@@ -216,15 +214,11 @@ final class MapHud {
 		}
 		// WP-126: l'area mappata in costruzione, coi suoi chunk per l'aiuto vicino al cursore
 		ChunkRect areaRect = input.areaRectPreview();
-		MapInputController.PolygonDraft areaDraft = input.areaPolygonDraft();
 		long areaChunks = 0;
 		if (areaRect != null) {
 			ChunkShape shape = ChunkShape.rect(areaRect);
 			areaChunks = shape.chunkCount();
 			MappedAreaLayer.renderPreview(g, shape, cam, w, h);
-		} else if (areaDraft != null) {
-			areaChunks = MappedAreaLayer.draftChunks(areaDraft);
-			MappedAreaLayer.renderDraft(g, areaDraft, cam, w, h);
 		}
 		// WP-97: la forma che il tasto destro aprirebbe, col bordo d'accento; il riquadro della colonna (WP-96) è
 		// quello dell'ultimo frame (questo frame lo calcola dopo, sopra i layer), come per i click
@@ -333,10 +327,9 @@ final class MapHud {
 	 * {@code building} il testo ha come argomento il numero dei chunk.
 	 */
 	static String areaHelpKey(DrawMode.AreaTool tool, boolean building) {
-		if (tool == DrawMode.AreaTool.POLYGON) {
-			return building ? AREA_HELP_POLYGON : AREA_HELP_POLYGON_FIRST;
-		}
-		return building ? AREA_HELP_RECT : DRAW_HELP_FIRST;
+		return switch (tool) {
+			case RECT -> building ? AREA_HELP_RECT : DRAW_HELP_FIRST;
+		};
 	}
 
 	/**

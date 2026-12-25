@@ -19,10 +19,10 @@ import java.util.function.Supplier;
  * chunk dello spazio della vista, quindi nell'overlay sempre i chunk dell'Overworld; a quale vista appartiene la forma
  * (WP-110) lo dice il {@link Target} preso al primo click ({@link #target}).
  * <p>
- * <b>Aree mappate (WP-126):</b> oltre agli strumenti dei disegni ({@link #tool()}) ci sono i due delle aree
+ * <b>Aree mappate (WP-126):</b> oltre agli strumenti dei disegni ({@link #tool()}) c'è quello delle aree
  * ({@link #areaTool()}); ne è scelto al più uno in tutto. Il rettangolo si fa a due click come i disegni
- * ({@link #click}), il poligono un vertice alla volta ({@link #clickVertex}, {@link PolygonSelection}). Si usano solo
- * nelle viste Overworld, End e overlay ({@link #mapsAreas}).
+ * ({@link #click}); il poligono è stato tolto col WP-132. Si usa solo nelle viste Overworld, End e overlay
+ * ({@link #mapsAreas}).
  * <p>
  * Lo stato è in RAM (lo tiene {@link MapInputController}), non in config. Solo render thread.
  */
@@ -46,8 +46,7 @@ public final class DrawMode {
 
 	/** Gli strumenti delle aree mappate (WP-126), nell'ordine della colonna. */
 	public enum AreaTool {
-		RECT("teoe_map.blocks.tool.rect"),
-		POLYGON("teoe_map.blocks.tool.polygon");
+		RECT("teoe_map.blocks.tool.rect");
 
 		private final String translationKey;
 
@@ -68,18 +67,13 @@ public final class DrawMode {
 		IGNORED,
 		/** Primo punto: inizia la costruzione. */
 		FIRST,
-		/** Un altro vertice del poligono (WP-126): la costruzione continua. */
-		VERTEX,
-		/** Secondo punto o poligono chiuso: la forma è finita ({@link #lastShape()}, {@link #lastArea()}). */
-		DONE,
-		/** Poligono chiuso senza chunk dentro (WP-126): la costruzione è finita senza un'area. */
-		EMPTY
+		/** Secondo punto: la forma è finita ({@link #lastShape()}, {@link #lastArea()}). */
+		DONE
 	}
 
 	private boolean active;
 	private @Nullable DrawingKind tool;
 	private @Nullable AreaTool areaTool;
-	private final PolygonSelection polygon = new PolygonSelection();
 	private @Nullable Target target;
 	private int ax;
 	private int az;
@@ -202,7 +196,6 @@ public final class DrawMode {
 	boolean cancel() {
 		boolean was = target != null;
 		target = null;
-		polygon.cancel();
 		return was;
 	}
 
@@ -238,66 +231,6 @@ public final class DrawMode {
 		lastShape = new Shape(tool, target.dim(), target.overlay(), ax, az, (int) cx, (int) cz);
 		target = null;
 		return Click.DONE;
-	}
-
-	/**
-	 * Un click con lo strumento del poligono (WP-126) sul vertice {@code (vx, vz)}, un angolo di chunk della vista; gli
-	 * altri parametri come in {@link PolygonSelection#click}. Al primo vertice prende il {@link Target} come
-	 * {@link #click}.
-	 */
-	Click clickVertex(int vx, int vz, double sx, double sy, double firstX, double firstY, long now,
-			Supplier<@Nullable Target> targetOf) {
-		if (!active || areaTool != AreaTool.POLYGON || !Drawing.inRange(vx) || !Drawing.inRange(vz)) {
-			return Click.IGNORED;
-		}
-		boolean first = target == null;
-		if (first) {
-			Target t = targetOf.get();
-			if (!mapsAreas(t)) {
-				return Click.IGNORED;
-			}
-			target = t;
-		}
-		return switch (polygon.click(vx, vz, sx, sy, firstX, firstY, now)) {
-			case ADDED -> first ? Click.FIRST : Click.VERTEX;
-			case IGNORED -> {
-				if (!polygon.active()) {
-					target = null;
-				}
-				yield Click.IGNORED;
-			}
-			case CLOSED -> {
-				ChunkShape.Polygon p = polygon.closed();
-				DimKey dim = target.dim();
-				target = null;
-				if (p == null || p.chunkCount() == 0) {
-					yield Click.EMPTY;
-				}
-				lastArea = p;
-				lastAreaDim = dim;
-				yield Click.DONE;
-			}
-		};
-	}
-
-	/**
-	 * Toglie l'ultimo vertice del poligono in costruzione (WP-126); tolto il primo la costruzione è annullata.
-	 *
-	 * @return {@code true} se c'era un vertice
-	 */
-	boolean removeVertex() {
-		if (!polygon.active()) {
-			return false;
-		}
-		if (!polygon.removeLast()) {
-			target = null;
-		}
-		return true;
-	}
-
-	/** Il poligono in costruzione (WP-126), da leggere. */
-	PolygonSelection polygon() {
-		return polygon;
 	}
 
 	/** L'area dell'ultimo {@link Click#DONE} di uno strumento delle aree (WP-126), nei chunk di {@link #lastAreaDim}. */

@@ -167,23 +167,17 @@ public final class AreaSelection {
 	 * vertici (il primo più grande se un click lo chiuderebbe).
 	 */
 	public static void renderDraft(GuiCanvas g, Camera cam, MapInputController.PolygonDraft d, int w, int h) {
-		renderDraft(g, cam, d, w, h, BORDER, CORNER);
-	}
-
-	/** Come l'altro {@code renderDraft}, coi colori dati (WP-126). */
-	public static void renderDraft(GuiCanvas g, Camera cam, MapInputController.PolygonDraft d, int w, int h, int border,
-			int corner) {
 		int[] xs = d.xs();
 		int[] zs = d.zs();
 		int n = xs.length;
 		for (int i = 0; i + 1 < n; i++) {
 			line(g, cam.chunkToScreenX(xs[i]), cam.chunkToScreenZ(zs[i]), cam.chunkToScreenX(xs[i + 1]),
-					cam.chunkToScreenZ(zs[i + 1]), w, h, border);
+					cam.chunkToScreenZ(zs[i + 1]), w, h, BORDER);
 		}
 		line(g, cam.chunkToScreenX(xs[n - 1]), cam.chunkToScreenZ(zs[n - 1]), cam.chunkToScreenX(d.cursorX()),
-				cam.chunkToScreenZ(d.cursorZ()), w, h, border);
+				cam.chunkToScreenZ(d.cursorZ()), w, h, BORDER);
 		for (int i = n - 1; i >= 0; i--) {
-			vertex(g, cam.chunkToScreenX(xs[i]), cam.chunkToScreenZ(zs[i]), i == 0 && d.closable() ? 2 : 1, w, h, corner);
+			vertex(g, cam.chunkToScreenX(xs[i]), cam.chunkToScreenZ(zs[i]), i == 0 && d.closable() ? 2 : 1, w, h, CORNER);
 		}
 	}
 
