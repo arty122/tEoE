@@ -18,8 +18,8 @@ import java.util.Objects;
 /**
  * La colonna dei bottoni della modalità mappa (WP-95): dall'alto <i>Segmento</i>, <i>Retta</i>, <i>Rettangolo</i>,
  * <i>Cerchio</i> ({@link DrawingKind}, nell'ordine dell'enum), {@value #GAP} px tra l'uno e l'altro, poi, staccati di
- * {@value #EXIT_GAP} px, i due strumenti delle aree mappate (WP-126, {@link DrawMode.AreaTool}) e in fondo, con lo
- * stesso distacco, <i>Esci dalla modalità mappa</i> (la matita d'accento). Bottoni di
+ * {@value #EXIT_GAP} px, lo strumento delle aree mappate (WP-126, {@link DrawMode.AreaTool}; uno solo dal WP-132) e in
+ * fondo, con lo stesso distacco, <i>Esci dalla modalità mappa</i> (la matita d'accento). Bottoni di
  * {@value MapControlsLayout#BUTTON} px dentro un solo riquadro (WP-96: pannello del tema attorno a tutta la colonna,
  * margine interno di {@value MapControlsLayout#PAD} px; un click dentro, fuori dai bottoni, non fa nulla).
  * <p>
@@ -49,7 +49,7 @@ record MapDrawToolbar(Rect panel, List<Rect> tools, List<Rect> areaTools, Rect e
 			+ MapControlsLayout.BUTTON;
 	/** Larghezza del riquadro della colonna (WP-96): 18 px. */
 	static final int PANEL_WIDTH = MapControlsLayout.BUTTON + 2 * MapControlsLayout.PAD;
-	/** Altezza del riquadro della colonna (WP-96): la colonna (118 px) più il margine interno, 122 px. */
+	/** Altezza del riquadro della colonna (WP-96): la colonna (102 px) più il margine interno, 106 px. */
 	static final int PANEL_HEIGHT = HEIGHT + 2 * MapControlsLayout.PAD;
 	static final String EXIT_KEY = "teoe_map.draw.exit";
 	/** Il tooltip degli strumenti delle aree mappate nelle viste dove sono spenti (WP-126). */
@@ -125,18 +125,6 @@ record MapDrawToolbar(Rect panel, List<Rect> tools, List<Rect> areaTools, Rect e
 			"..##..##.#",
 			"#........#",
 			"###.##.###"};
-	/** Area mappata: poligono (WP-126): il contorno coi vertici e la stessa scacchiera. */
-	static final String[] AREA_POLYGON = {
-			"....##....",
-			"...####...",
-			"..#.##.#..",
-			".#......#.",
-			"##.##...##",
-			"##.##...##",
-			".#...##.#.",
-			".#...##.#.",
-			".##....##.",
-			".########."};
 
 	MapDrawToolbar {
 		Objects.requireNonNull(panel);
@@ -215,7 +203,6 @@ record MapDrawToolbar(Rect panel, List<Rect> tools, List<Rect> areaTools, Rect e
 	static String[] icon(DrawMode.AreaTool t) {
 		return switch (t) {
 			case RECT -> AREA_RECT;
-			case POLYGON -> AREA_POLYGON;
 		};
 	}
 

@@ -76,9 +76,8 @@ import java.util.function.Supplier;
  * altrimenti va al gestore di {@link #setDrawRightClickHandler} (le forme); niente selezioni, poligoni, menu del punto
  * né click della rotellina. {@link #reset()} annulla la costruzione ma lascia la modalità accesa.
  * <p>
- * <b>Aree mappate (WP-126):</b> nella modalità mappa gli strumenti {@link DrawMode.AreaTool} fanno un rettangolo a due
- * click o un poligono, un vertice per click sull'angolo di chunk più vicino, con la chiusura e il limite della
- * selezione a poligono; il tasto destro toglie l'ultimo vertice. L'area finita va al gestore di
+ * <b>Aree mappate (WP-126):</b> nella modalità mappa lo strumento {@link DrawMode.AreaTool} fa un rettangolo a due
+ * click, come i disegni (il poligono è stato tolto col WP-132). L'area finita va al gestore di
  * {@link #setMappedAreaHandler}. Il click destro fuori dalla costruzione va prima ai disegni e, se non ne prende
  * nessuno, a {@link #setMappedAreaRightClickHandler}.
  * <p>
@@ -200,9 +199,6 @@ public final class MapInputController {
 	/** La cella della vista sotto il cursore alla pressione. */
 	private long drawCellX;
 	private long drawCellZ;
-	/** L'angolo di chunk più vicino al cursore alla pressione (WP-126): il vertice del poligono. */
-	private int drawVertexX;
-	private int drawVertexZ;
 
 	/**
 	 * @param camera           la camera della vista attuale
@@ -391,12 +387,7 @@ public final class MapInputController {
 			}
 		} else if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && press) {
 			if (draw.active()) {
-				if (draw.removeVertex()) { // WP-126: un vertice alla volta
-					drawPress = false;
-					if (!draw.building()) {
-						edgePan.stop();
-					}
-				} else if (!cancelDrawing() && !drawRightClickHandler.onRightClick(x, y)) {
+				if (!cancelDrawing() && !drawRightClickHandler.onRightClick(x, y)) {
 					mappedAreaRightClickHandler.onRightClick(x, y); // WP-126: i disegni stanno sopra le aree
 				}
 			} else if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0 && polygon.active()) {
@@ -509,29 +500,16 @@ public final class MapInputController {
 		drawPressY = y;
 		drawCellX = DrawMode.cellIndex(cam.screenToChunkX(x));
 		drawCellZ = DrawMode.cellIndex(cam.screenToChunkZ(y));
-		drawVertexX = corner(cam.screenToChunkX(x));
-		drawVertexZ = corner(cam.screenToChunkZ(y));
 		if (!draw.building()) {
 			panning = true;
 			inertia.startDrag(clock.getAsLong());
 		}
 	}
 
-	/** Un click della modalità mappa: sulla cella o, col poligono (WP-126), sul vertice della pressione. */
+	/** Un click della modalità mappa, sulla cella della pressione. */
 	private void drawClick() {
-		long now = clock.getAsLong();
-		DrawMode.Click result;
-		if (draw.areaTool() == DrawMode.AreaTool.POLYGON) {
-			PolygonSelection p = draw.polygon();
-			Camera cam = camera.get();
-			double fx = p.active() ? cam.chunkToScreenX(p.x(0)) : drawPressX;
-			double fy = p.active() ? cam.chunkToScreenZ(p.z(0)) : drawPressY;
-			result = draw.clickVertex(drawVertexX, drawVertexZ, drawPressX, drawPressY, fx, fy, now, drawTarget);
-		} else {
-			result = draw.click(drawCellX, drawCellZ, drawTarget);
-		}
-		switch (result) {
-			case FIRST -> edgePan.start(now);
+		switch (draw.click(drawCellX, drawCellZ, drawTarget)) {
+			case FIRST -> edgePan.start(clock.getAsLong());
 			case DONE -> {
 				edgePan.stop();
 				if (draw.areaTool() != null) {
@@ -540,8 +518,7 @@ public final class MapInputController {
 					drawHandler.onDrawn(draw.lastShape());
 				}
 			}
-			case EMPTY -> edgePan.stop();
-			case IGNORED, VERTEX -> {
+			case IGNORED -> {
 			}
 		}
 	}
@@ -572,11 +549,6 @@ public final class MapInputController {
 		}
 		return ChunkRect.normalized(draw.firstX(), draw.firstZ(), cursorCell(camera.get().screenToChunkX(mouseX)),
 				cursorCell(camera.get().screenToChunkZ(mouseY)));
-	}
-
-	/** Il poligono dell'area mappata in costruzione (WP-126); {@code null} se non c'è. */
-	@Nullable PolygonDraft areaPolygonDraft() {
-		return draftOf(draw.polygon());
 	}
 
 	/** La cella della vista alla coordinata {@code c}, entro il limite dei disegni. */
@@ -680,10 +652,6 @@ public final class MapInputController {
 	 * costruisce uno.
 	 */
 	public @Nullable PolygonDraft polygonDraft() {
-		return draftOf(polygon);
-	}
-
-	private @Nullable PolygonDraft draftOf(PolygonSelection polygon) {
 		if (!polygon.active()) {
 			return null;
 		}

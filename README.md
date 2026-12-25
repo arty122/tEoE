@@ -156,8 +156,7 @@ their name above.
   below 8 chunks) and disappears from the view you are in. A line shorter than one Nether cell can't be moved to the
   Nether.
 - <a name="mapped-areas"></a>**Mapped areas** (*Map editing mode* button): the chunks of the Overworld and the End
-  you want to map with their blocks. Choose *Mapped area: rectangle* (two clicks) or *Mapped area: polygon* (one click
-  per corner; click the first corner or double click to close it, right click to undo the last corner). They work in
+  you want to map with their blocks. Choose *Mapped area: rectangle* and click two opposite corners. It works in
   the Overworld, End and Overlay views. The areas are shown only in this mode, below the drawings: right click one to
   delete it. Deleting an area loses the blocks saved for the chunks that no other area covers; the new/old state of
   the chunks never changes. Areas are saved per world in `teoe_map/<world>/mapped-areas.json`.
