@@ -387,10 +387,11 @@ public final class ConfigEntries {
 		private final List<E> values;
 		private final Function<E, Label> valueName;
 
-		EnumEntry(String id, String field, Label name, @Nullable Label tooltip, Function<TeoeMapConfig, E> getter,
-				BiConsumer<TeoeMapConfig, E> setter, E defaultValue, Function<E, Label> valueName) {
+		EnumEntry(String id, String field, List<E> values, Label name, @Nullable Label tooltip,
+				Function<TeoeMapConfig, E> getter, BiConsumer<TeoeMapConfig, E> setter, E defaultValue,
+				Function<E, Label> valueName) {
 			super(id, field, Kind.ENUM, name, tooltip, getter, setter, defaultValue);
-			this.values = List.of(defaultValue.getDeclaringClass().getEnumConstants());
+			this.values = List.copyOf(values);
 			this.valueName = valueName;
 		}
 
@@ -897,12 +898,6 @@ public final class ConfigEntries {
 		return new IntEntry(id, field, Kind.INT, key(id), tip(id, min, max), get, set, def, min, max, "");
 	}
 
-	/** Un campo decimale da 0 a {@code max}, con l'intervallo nel tooltip (come la vecchia schermata). */
-	private static DoubleEntry doubleField(String id, String field, Function<TeoeMapConfig, Double> get,
-			BiConsumer<TeoeMapConfig, Double> set, double def, double max) {
-		return new DoubleEntry(id, field, key(id), tip(id, 0, (int) max), get, set, def, 0, max);
-	}
-
 	private static PercentEntry percent(String id, String field, Function<TeoeMapConfig, Float> get,
 			BiConsumer<TeoeMapConfig, Float> set, float def, int minPercent) {
 		return new PercentEntry(id, field, key(id), tip(id), get, set, def, minPercent);
@@ -910,7 +905,13 @@ public final class ConfigEntries {
 
 	private static <E extends Enum<E>> EnumEntry<E> enumField(String id, String field, Function<TeoeMapConfig, E> get,
 			BiConsumer<TeoeMapConfig, E> set, E def, Function<E, Label> valueName) {
-		return new EnumEntry<>(id, field, key(id), tip(id), get, set, def, valueName);
+		return enumField(id, field, List.of(def.getDeclaringClass().getEnumConstants()), get, set, def, valueName);
+	}
+
+	/** Come sopra, ma si scelgono solo {@code values} (WP-133). */
+	private static <E extends Enum<E>> EnumEntry<E> enumField(String id, String field, List<E> values,
+			Function<TeoeMapConfig, E> get, BiConsumer<TeoeMapConfig, E> set, E def, Function<E, Label> valueName) {
+		return new EnumEntry<>(id, field, values, key(id), tip(id), get, set, def, valueName);
 	}
 
 	/** Il nome di un valore di un enum: {@code <prefisso>.<valore in minuscolo>}. */
@@ -1028,12 +1029,10 @@ public final class ConfigEntries {
 						(c, v) -> c.navTrailSkipLoaded = v, d.navTrailSkipLoaded))));
 		// Trail follower (WP-47): tutte le sue opzioni in un gruppo chiuso. WP-90: le comuni sempre, le altre solo con il
 		// navigatore che le usa (sulla bozza: cambiando il navigatore le righe cambiano subito).
-		Predicate<TeoeMapConfig> predictive = navigator(FollowNavigatorType.PREDICTIVE);
 		Predicate<TeoeMapConfig> skeleton = navigator(FollowNavigatorType.SKELETON);
-		Predicate<TeoeMapConfig> weighted = navigator(FollowNavigatorType.FRONTIER, FollowNavigatorType.PREDICTIVE);
 		nav.add(new Group("nav.follow", key("nav.follow"), tip("nav.follow"), false, List.of(
-				enumField("nav.follow_navigator", "navFollowNavigator", c -> c.navFollowNavigator,
-						(c, v) -> c.navFollowNavigator = v, d.navFollowNavigator,
+				enumField("nav.follow_navigator", "navFollowNavigator", FollowNavigatorType.SELECTABLE,
+						c -> c.navFollowNavigator, (c, v) -> c.navFollowNavigator = v, d.navFollowNavigator,
 						ConfigEntries.<FollowNavigatorType>enumNames("nav.follow_navigator")),
 				enumField("nav.follow_trail", "navFollowTrail", c -> c.navFollowTrail, (c, v) -> c.navFollowTrail = v,
 						d.navFollowTrail, ConfigEntries::trailName),
@@ -1041,24 +1040,9 @@ public final class ConfigEntries {
 						c -> c.navFollowSkeletonGoalMargin, (c, v) -> c.navFollowSkeletonGoalMargin = v,
 						d.navFollowSkeletonGoalMargin, TeoeMapConfig.MIN_NAV_FOLLOW_SKELETON_GOAL_MARGIN,
 						TeoeMapConfig.MAX_NAV_FOLLOW_SKELETON_GOAL_MARGIN).shownWhen(skeleton),
-				intField("nav.follow_predict_distance", "navFollowPredictDistance", c -> c.navFollowPredictDistance,
-						(c, v) -> c.navFollowPredictDistance = v, d.navFollowPredictDistance,
-						TeoeMapConfig.MIN_NAV_FOLLOW_PREDICT_DISTANCE, TeoeMapConfig.MAX_NAV_FOLLOW_PREDICT_DISTANCE)
-						.shownWhen(predictive),
-				doubleField("nav.follow_hop_weight", "navFollowHopWeight", c -> c.navFollowHopWeight,
-						(c, v) -> c.navFollowHopWeight = v, d.navFollowHopWeight, 1).shownWhen(predictive),
 				intField("nav.follow_direction_window", "navFollowDirectionWindow", c -> c.navFollowDirectionWindow,
 						(c, v) -> c.navFollowDirectionWindow = v, d.navFollowDirectionWindow,
 						TeoeMapConfig.MIN_NAV_FOLLOW_DIRECTION_WINDOW, TeoeMapConfig.MAX_NAV_FOLLOW_DIRECTION_WINDOW),
-				doubleField("nav.follow_recency_weight", "navFollowRecencyWeight", c -> c.navFollowRecencyWeight,
-						(c, v) -> c.navFollowRecencyWeight = v, d.navFollowRecencyWeight,
-						TeoeMapConfig.MAX_NAV_FOLLOW_WEIGHT).shownWhen(weighted),
-				doubleField("nav.follow_direction_weight", "navFollowDirectionWeight", c -> c.navFollowDirectionWeight,
-						(c, v) -> c.navFollowDirectionWeight = v, d.navFollowDirectionWeight,
-						TeoeMapConfig.MAX_NAV_FOLLOW_WEIGHT).shownWhen(weighted),
-				doubleField("nav.follow_avoid_weight", "navFollowAvoidWeight", c -> c.navFollowAvoidWeight,
-						(c, v) -> c.navFollowAvoidWeight = v, d.navFollowAvoidWeight,
-						TeoeMapConfig.MAX_NAV_FOLLOW_AVOID_WEIGHT).shownWhen(weighted),
 				intField("nav.follow_log_size", "navFollowLogSize", c -> c.navFollowLogSize,
 						(c, v) -> c.navFollowLogSize = v, d.navFollowLogSize, TeoeMapConfig.MIN_NAV_FOLLOW_LOG_SIZE,
 						TeoeMapConfig.MAX_NAV_FOLLOW_LOG_SIZE))));

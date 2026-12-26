@@ -103,8 +103,8 @@ public final class NavContext {
 		public int fallbackSteps = TrailFollower.PREDICT_FALLBACK_STEPS;
 
 		/**
-		 * Peso della direzione del salto tra candidati nella media con la direzione della trail ({@code
-		 * navFollowHopWeight}, WP-47): 0,5 = punto medio del prototipo, 0 = solo la direzione della trail, 1 = solo il
+		 * Peso della direzione del salto tra candidati nella media con la direzione della trail (WP-47, dal
+		 * WP-133 fisso): 0,5 = punto medio del prototipo, 0 = solo la direzione della trail, 1 = solo il
 		 * salto.
 		 */
 		public double hopWeight = 0.5;

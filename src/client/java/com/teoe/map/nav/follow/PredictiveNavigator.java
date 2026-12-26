@@ -26,8 +26,8 @@ import java.util.List;
  *   <li><b>Candidate hop</b> — the step from the frontier chunk that produced the previous goal to the one that
  *       produced this goal. Short memory, reacts to bends immediately, noisy.</li>
  * </ul>
- * Each direction is projected {@code navFollowPredictDistance} blocks out from the current candidate, giving points A
- * (hop) and B (direction); the goal is their midpoint (dal WP-47 la media è pesata: {@code navFollowHopWeight} su A,
+ * Each direction is projected {@code projectionDistance} blocks out from the current candidate, giving points A
+ * (hop) and B (direction); the goal is their midpoint (dal WP-47 la media è pesata: {@code hopWeight} su A,
  * il resto su B; 0,5 = il punto medio del prototipo, 0 = solo la direzione, senza il salto). On the very first goal
  * there is no previous candidate, so only
  * B exists and the goal is B itself. If the two estimates point more than 90° apart there is no direction worth
