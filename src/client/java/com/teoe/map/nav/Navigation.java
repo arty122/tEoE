@@ -407,8 +407,11 @@ public final class Navigation {
 	private static TrailFollower.Settings followSettings() {
 		TeoeMapConfig c = TeoeMapConfig.get();
 		return new TrailFollower.Settings(c.navFollowNavigator, c.navFollowTrail, c.navFollowDirectionWindow,
-				c.navFollowPredictDistance, c.navFollowHopWeight, c.navFollowRecencyWeight, c.navFollowDirectionWeight,
-				c.navFollowAvoidWeight, c.navBaritoneReachRadius, c.navLookReachRadius, Client.viewDistanceChunks(),
+				// WP-133: solo per Frontier e Predictive, non più nella config
+				TeoeMapConfig.DEFAULT_NAV_FOLLOW_PREDICT_DISTANCE, TeoeMapConfig.DEFAULT_NAV_FOLLOW_HOP_WEIGHT,
+				TeoeMapConfig.DEFAULT_NAV_FOLLOW_RECENCY_WEIGHT, TeoeMapConfig.DEFAULT_NAV_FOLLOW_DIRECTION_WEIGHT,
+				TeoeMapConfig.DEFAULT_NAV_FOLLOW_AVOID_WEIGHT, c.navBaritoneReachRadius, c.navLookReachRadius,
+				Client.viewDistanceChunks(),
 				c.navFollowSkeletonGoalMargin, SkeletonNavigator.NO_RESTEER); // WP-106: re-steering spento
 	}
 

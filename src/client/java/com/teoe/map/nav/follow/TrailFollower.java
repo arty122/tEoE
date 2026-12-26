@@ -65,7 +65,7 @@ public final class TrailFollower {
 	/**
 	 * Le opzioni lette a ogni tick (config, GUIDE §14).
 	 *
-	 * @param hopWeight         {@code navFollowHopWeight}: peso del salto tra candidati nella media di Predictive
+	 * @param hopWeight         peso del salto tra candidati nella media di Predictive
 	 * @param elytraReachRadius {@code navBaritoneReachRadius}: raggio del runner nel Nether
 	 * @param lookReachRadius   {@code navLookReachRadius}: raggio del runner in Overworld e nell'End
 	 * @param viewRadius        la vista del giocatore in chunk ({@link NavContext#viewRadius}, WP-89), {@code 0} = non

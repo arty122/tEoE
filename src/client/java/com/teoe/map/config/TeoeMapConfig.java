@@ -114,8 +114,8 @@ public final class TeoeMapConfig {
 	/** Il motore dell'elytra del Nether (WP-83): il pilota della mod. */
 	public static final ElytraEngine DEFAULT_NAV_ELYTRA_ENGINE = ElytraEngine.TEOE;
 	/**
-	 * Il navigatore del trail follower (WP-47); dal WP-106 Skeleton (prima Predictive): una config che ha già un valore
-	 * lo tiene.
+	 * Il navigatore del trail follower (WP-47); dal WP-106 Skeleton (prima Predictive). Una config con un valore di
+	 * {@link FollowNavigatorType#SELECTABLE} lo tiene; Frontier e Predictive tornano al default (WP-133).
 	 */
 	public static final FollowNavigatorType DEFAULT_NAV_FOLLOW_NAVIGATOR = FollowNavigatorType.SKELETON;
 	/** Dal WP-63 le due code insieme; una config che ha già un valore lo tiene ({@link #CONFIG_VERSION} non cambia). */
@@ -124,13 +124,17 @@ public final class TeoeMapConfig {
 	public static final int DEFAULT_NAV_FOLLOW_LOG_SIZE = 8192;
 	public static final int MIN_NAV_FOLLOW_LOG_SIZE = 1024;
 	public static final int MAX_NAV_FOLLOW_LOG_SIZE = 65536;
+	/** Solo Predictive: dal WP-133 un valore fisso, non un'opzione (gli estremi li usa il simulatore). */
 	public static final int DEFAULT_NAV_FOLLOW_PREDICT_DISTANCE = 300;
 	public static final int MIN_NAV_FOLLOW_PREDICT_DISTANCE = 32;
 	public static final int MAX_NAV_FOLLOW_PREDICT_DISTANCE = 2000;
 	public static final int DEFAULT_NAV_FOLLOW_DIRECTION_WINDOW = 256;
 	public static final int MIN_NAV_FOLLOW_DIRECTION_WINDOW = 16;
 	public static final int MAX_NAV_FOLLOW_DIRECTION_WINDOW = 2048;
-	/** Peso del salto tra candidati nella media di Predictive (0,5 = il punto medio del prototipo). */
+	/**
+	 * Peso del salto tra candidati nella media di Predictive (0,5 = il punto medio del prototipo). Con i tre pesi qui sotto,
+	 * di Frontier e Predictive, dal WP-133 è un valore fisso.
+	 */
 	public static final double DEFAULT_NAV_FOLLOW_HOP_WEIGHT = 0.5;
 	public static final double DEFAULT_NAV_FOLLOW_RECENCY_WEIGHT = 1.0;
 	public static final double DEFAULT_NAV_FOLLOW_DIRECTION_WEIGHT = 1.5;
@@ -270,7 +274,7 @@ public final class TeoeMapConfig {
 	 * un raggio di metà {@link #navRowGap}; {@code false} = come prima del WP-66.
 	 */
 	public boolean navTrailSkipLoaded = false;
-	/** Il navigatore del trail follower (WP-47); un valore sconosciuto nel JSON torna al default. */
+	/** Il navigatore del trail follower (WP-47); un valore sconosciuto o non più offerto (WP-133) torna al default. */
 	public FollowNavigatorType navFollowNavigator = DEFAULT_NAV_FOLLOW_NAVIGATOR;
 	/** Il tipo di trail seguito: {@code OLD} (con {@code SOFT_OLD}) o {@code OLD_GEN}; l'altro si evita. */
 	public GoalSelector.TrailType navFollowTrail = DEFAULT_NAV_FOLLOW_TRAIL;
@@ -279,21 +283,8 @@ public final class TeoeMapConfig {
 	 * {@value #MAX_NAV_FOLLOW_LOG_SIZE}; vale al prossimo JOIN.
 	 */
 	public int navFollowLogSize = DEFAULT_NAV_FOLLOW_LOG_SIZE;
-	/** Quanto oltre la frontiera Predictive mette il goal, in blocchi della dimensione. */
-	public int navFollowPredictDistance = DEFAULT_NAV_FOLLOW_PREDICT_DISTANCE;
-	/**
-	 * Predictive: peso della direzione del salto tra candidati nella media con la direzione della trail, 0..1 (0 = solo
-	 * la direzione della trail, 1 = solo il salto).
-	 */
-	public double navFollowHopWeight = DEFAULT_NAV_FOLLOW_HOP_WEIGHT;
 	/** Gli ultimi chunk della trail usati per la direzione; è anche il warm-up. */
 	public int navFollowDirectionWindow = DEFAULT_NAV_FOLLOW_DIRECTION_WINDOW;
-	/** Peso dei chunk di frontiera arrivati da poco, 0..{@value #MAX_NAV_FOLLOW_WEIGHT}. */
-	public double navFollowRecencyWeight = DEFAULT_NAV_FOLLOW_RECENCY_WEIGHT;
-	/** Peso dell'allineamento con la direzione della trail, 0..{@value #MAX_NAV_FOLLOW_WEIGHT}. */
-	public double navFollowDirectionWeight = DEFAULT_NAV_FOLLOW_DIRECTION_WEIGHT;
-	/** Penalità dei candidati vicini ai NEW e all'altro tipo di old, 0..{@value #MAX_NAV_FOLLOW_AVOID_WEIGHT}. */
-	public double navFollowAvoidWeight = DEFAULT_NAV_FOLLOW_AVOID_WEIGHT;
 	/**
 	 * Skeleton (WP-90): blocchi oltre la render distance e il raggio d'arrivo a cui va il goal,
 	 * {@value #MIN_NAV_FOLLOW_SKELETON_GOAL_MARGIN}..{@value #MAX_NAV_FOLLOW_SKELETON_GOAL_MARGIN}.
@@ -594,24 +585,15 @@ public final class TeoeMapConfig {
 		navTrailEdgeExclusion = Math.clamp(navTrailEdgeExclusion, MIN_NAV_TRAIL_EDGE_EXCLUSION,
 				MAX_NAV_TRAIL_EDGE_EXCLUSION);
 		navTrailFillRadius = Math.clamp(navTrailFillRadius, MIN_NAV_TRAIL_FILL_RADIUS, MAX_NAV_TRAIL_FILL_RADIUS);
-		if (navFollowNavigator == null) {
+		if (navFollowNavigator == null || !FollowNavigatorType.SELECTABLE.contains(navFollowNavigator)) {
 			navFollowNavigator = DEFAULT_NAV_FOLLOW_NAVIGATOR;
 		}
 		if (navFollowTrail == null) {
 			navFollowTrail = DEFAULT_NAV_FOLLOW_TRAIL;
 		}
 		navFollowLogSize = Math.clamp(navFollowLogSize, MIN_NAV_FOLLOW_LOG_SIZE, MAX_NAV_FOLLOW_LOG_SIZE);
-		navFollowPredictDistance = Math.clamp(navFollowPredictDistance, MIN_NAV_FOLLOW_PREDICT_DISTANCE,
-				MAX_NAV_FOLLOW_PREDICT_DISTANCE);
 		navFollowDirectionWindow = Math.clamp(navFollowDirectionWindow, MIN_NAV_FOLLOW_DIRECTION_WINDOW,
 				MAX_NAV_FOLLOW_DIRECTION_WINDOW);
-		navFollowHopWeight = clamp(navFollowHopWeight, 0, 1, DEFAULT_NAV_FOLLOW_HOP_WEIGHT);
-		navFollowRecencyWeight = clamp(navFollowRecencyWeight, 0, MAX_NAV_FOLLOW_WEIGHT,
-				DEFAULT_NAV_FOLLOW_RECENCY_WEIGHT);
-		navFollowDirectionWeight = clamp(navFollowDirectionWeight, 0, MAX_NAV_FOLLOW_WEIGHT,
-				DEFAULT_NAV_FOLLOW_DIRECTION_WEIGHT);
-		navFollowAvoidWeight = clamp(navFollowAvoidWeight, 0, MAX_NAV_FOLLOW_AVOID_WEIGHT,
-				DEFAULT_NAV_FOLLOW_AVOID_WEIGHT);
 		navFollowSkeletonGoalMargin = Math.clamp(navFollowSkeletonGoalMargin, MIN_NAV_FOLLOW_SKELETON_GOAL_MARGIN,
 				MAX_NAV_FOLLOW_SKELETON_GOAL_MARGIN);
 		elytraMinimumDurability = Math.clamp(elytraMinimumDurability, MIN_ELYTRA_MINIMUM_DURABILITY,
@@ -648,10 +630,6 @@ public final class TeoeMapConfig {
 
 	private static float clamp(float v, float min, float max, float fallback) {
 		return Float.isFinite(v) ? Math.clamp(v, min, max) : fallback;
-	}
-
-	private static double clamp(double v, double min, double max, double fallback) {
-		return Double.isFinite(v) ? Math.clamp(v, min, max) : fallback;
 	}
 
 	private static Map<String, Map<CellState, String>> defaultColors() {
