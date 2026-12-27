@@ -33,12 +33,28 @@ public final class MapStorage implements AutoCloseable {
 		return root;
 	}
 
-	/** Lo store della dimensione, aperto in modo lazy (la lettura dell'indice avviene sul thread di IO). */
+	/**
+	 * Lo store della dimensione, aperto in modo lazy (la lettura dell'indice avviene sul thread di IO).
+	 *
+	 * @throws IllegalArgumentException se la cartella della dimensione sarebbe {@code .} o {@code ..} (WP-136)
+	 */
 	public DimensionStore dimension(DimKey dim) {
 		if (closeFuture != null) {
 			throw new IllegalStateException("MapStorage chiuso");
 		}
-		return dims.computeIfAbsent(dim, d -> new TileStore(root.resolve(d.folderName()), d, io, options));
+		return dims.computeIfAbsent(dim, d -> new TileStore(folder(d), d, io, options));
+	}
+
+	/**
+	 * La cartella della dimensione. {@code Names.sanitize} toglie i separatori ma lascia i punti: un id {@code .} o
+	 * {@code ..} darebbe la cartella del mondo o quella sopra, e {@link #wipe} le cancellerebbe (WP-136).
+	 */
+	private Path folder(DimKey dim) {
+		String name = dim.folderName();
+		if (name.equals(".") || name.equals("..")) {
+			throw new IllegalArgumentException("Dimensione con una cartella non valida: " + name);
+		}
+		return root.resolve(name);
 	}
 
 	/** Le dimensioni il cui store è aperto (WP-114: le custom si conoscono solo così, la cartella non ha l'id). */
@@ -54,9 +70,10 @@ public final class MapStorage implements AutoCloseable {
 	 * {@link IllegalStateException} ai report.
 	 *
 	 * @return si completa quando la cartella è stata cancellata
+	 * @throws IllegalArgumentException se la cartella della dimensione sarebbe {@code .} o {@code ..} (WP-136)
 	 */
 	public CompletableFuture<Void> wipe(DimKey dim) {
-		Path dir = root.resolve(dim.folderName());
+		Path dir = folder(dim);
 		CompletableFuture<Void> closed;
 		synchronized (this) {
 			if (closeFuture != null) {

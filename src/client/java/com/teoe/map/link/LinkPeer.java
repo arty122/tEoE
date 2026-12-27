@@ -39,6 +39,8 @@ import java.util.concurrent.TimeUnit;
  *   chiede all'altro i tile che lui ha diversi o che a sé mancano, al più {@link Options#tilesInFlight()} alla volta.</li>
  *   <li><b>Riconnessione:</b> attesa crescente da {@link Options#reconnectMinMillis()} a
  *   {@link Options#reconnectMaxMillis()}; al rientro si rientra nella stanza e si risincronizza.</li>
+ *   <li><b>Dimensioni sconosciute</b> (WP-136): celle, digest e tile di una dimensione che lo store non ammette
+ *   ({@link LinkStore#accepts}) si scartano con un warning per stanza; la connessione resta aperta.</li>
  * </ul>
  * <b>Thread:</b> {@code teoe-map-net} fa la logica e le scritture, {@code teoe-map-net-read} legge i frame; i metodi
  * pubblici si chiamano da qualunque thread e non bloccano. Le callback di {@link LinkListener} arrivano su
@@ -48,6 +50,8 @@ public final class LinkPeer implements AutoCloseable {
 	private static final Logger LOG = LoggerFactory.getLogger("teoe_map/link");
 	/** Messaggi ricevuti al massimo in attesa del thread di rete: oltre la lettura aspetta (contropressione TCP). */
 	private static final int MAX_PENDING_FRAMES = 256;
+	/** Caratteri al massimo dell'id di una dimensione non ammessa nel log. */
+	private static final int MAX_LOGGED_ID = 64;
 
 	/**
 	 * Tempi e limiti del peer.
@@ -90,6 +94,9 @@ public final class LinkPeer implements AutoCloseable {
 	private int pendingCellCount;
 	private boolean droppedCells;
 	private byte @Nullable [] pendingPosition;
+
+	/** Solo thread di rete: {@code joinToken} della stanza che ha già il warning della dimensione non ammessa (WP-136). */
+	private int warnedJoin;
 
 	public LinkPeer(String token, long instanceId, HubLocator locator, LinkListener listener, Options options) {
 		if (token == null || token.isEmpty()) {
@@ -285,6 +292,28 @@ public final class LinkPeer implements AutoCloseable {
 			Thread.currentThread().interrupt();
 			close();
 		}
+	}
+
+	/**
+	 * Thread di rete: {@code true} se lo store della stanza ammette {@code dim} (WP-136); altrimenti il messaggio non va
+	 * applicato e, la prima volta nella stanza, si scrive un warning.
+	 */
+	private boolean accepts(Room r, DimKey dim) {
+		if (r.store().accepts(dim)) {
+			return true;
+		}
+		if (warnedJoin != r.joinToken()) {
+			warnedJoin = r.joinToken();
+			LOG.warn("Condivisione: dati scartati di una dimensione che non esiste su questo server: {} (i prossimi si "
+					+ "scartano senza avviso)", printable(dim.id()));
+		}
+		return false;
+	}
+
+	/** Testo di un'altra istanza per il log: accorciato, con i soli caratteri ASCII stampabili. */
+	static String printable(String s) {
+		String cut = s.length() > MAX_LOGGED_ID ? s.substring(0, MAX_LOGGED_ID) + "..." : s;
+		return cut.replaceAll("[^ -~]", "?");
 	}
 
 	/** Lavoro da fare sul thread di rete. */
@@ -496,12 +525,18 @@ public final class LinkPeer implements AutoCloseable {
 
 		private void handleRoom(Room r, Message m) throws IOException {
 			switch (m) {
-				case LinkProtocol.Cells c -> r.store().applyCells(c.dim(), c.cells());
+				case LinkProtocol.Cells c -> {
+					if (accepts(r, c.dim())) {
+						r.store().applyCells(c.dim(), c.cells());
+					}
+				}
 				case LinkProtocol.Position p -> safely(() -> listener.position(p.senderId(), p.payload()));
 				case LinkProtocol.SyncStart s -> startSync(r, s);
 				case LinkProtocol.Digests d -> {
 					SyncSession s = syncs.get(d.syncId());
-					if (s != null) {
+					// Una dimensione non ammessa si salta qui (WP-136): con i digest vuoti dello store si chiederebbero
+					// tutti i suoi tile per poi scartarli.
+					if (s != null && accepts(r, d.dim())) {
 						s.pendingCompares++;
 						TileDigests theirs = d.digests();
 						s.mine(d.dim()).whenComplete((mine, err) -> post(() -> compare(s, d.dim(), theirs, mine, err)));
@@ -515,6 +550,9 @@ public final class LinkPeer implements AutoCloseable {
 					}
 				}
 				case LinkProtocol.TileRequest t -> {
+					// Non ammessa (WP-136): solo il warning. Lo store dà null e si risponde col tile vuoto, così chi ha
+					// chiesto finisce la sua sincronizzazione.
+					accepts(r, t.dim());
 					for (int i = 0; i < t.tileX().length; i++) {
 						int x = t.tileX()[i];
 						int z = t.tileZ()[i];
@@ -641,7 +679,8 @@ public final class LinkPeer implements AutoCloseable {
 		}
 
 		private void receiveTile(Room r, LinkProtocol.TileData t) throws IOException {
-			if (t.compressed().length > 0) {
+			boolean hasData = t.compressed().length > 0 && accepts(r, t.dim());
+			if (hasData) {
 				try {
 					r.store().applyTile(t.dim(), t.tileX(), t.tileZ(), LinkProtocol.decompressTile(t.compressed()));
 				} catch (LinkException e) {
@@ -654,7 +693,7 @@ public final class LinkPeer implements AutoCloseable {
 			SyncSession s = syncs.get(t.syncId());
 			if (s != null && s.inFlight > 0) {
 				s.inFlight--;
-				if (t.compressed().length > 0) {
+				if (hasData) {
 					s.received++;
 				}
 				pump(s);

@@ -47,6 +47,11 @@ import java.util.concurrent.TimeUnit;
  * coda di IO di tile da 32 KB (memoria e ritardo dei tile della mappa limitati: ~10 ms per tile, GUIDE §18) e il peer
  * rallenta le richieste da sé, senza cambiare {@link LinkStore}. Sul thread di IO non si aspetta mai.
  * <p>
+ * <b>Dimensioni ammesse</b> (WP-136): l'id della dimensione arriva dalla rete e decide la cartella dello store, quindi si
+ * accettano solo le vanilla e quelle dichiarate dal server ({@link #setServerDimensions}), con un confronto esatto
+ * sull'id. Per le altre non si apre mai uno store. Controllare la forma dell'id non basta: {@code minecraft:the/nether} è
+ * valido e dà la cartella del Nether.
+ * <p>
  * Una sola istanza per {@link MapStorage}: i listener restano registrati sugli store finché questi vivono.
  */
 public final class WorldLinkStore implements LinkStore {
@@ -69,6 +74,8 @@ public final class WorldLinkStore implements LinkStore {
 	private final Map<DimKey, Integer> mergedSinceFlush = new HashMap<>();
 	/** Dimensioni vanilla con dati nella cartella del mondo (lette sul thread di IO alla costruzione). */
 	private volatile Set<DimKey> onDisk = Set.of();
+	/** Dimensioni ammesse nei messaggi delle altre istanze (WP-136), immutabile. */
+	private volatile Set<DimKey> accepted = Set.copyOf(VANILLA);
 	/** Posti per i tile remoti in coda (WP-117): uno preso in {@link #applyTile}, reso a merge finito. */
 	private final Semaphore tileSlots = new Semaphore(MAX_QUEUED_TILES);
 
@@ -78,8 +85,26 @@ public final class WorldLinkStore implements LinkStore {
 		io.run(this::scanDimensions);
 	}
 
+	/**
+	 * Le dimensioni dichiarate dal server al login (WP-136): da qui in poi si accettano queste e le vanilla. Sostituisce
+	 * l'elenco di prima. Da qualunque thread.
+	 */
+	public void setServerDimensions(Set<DimKey> dims) {
+		Set<DimKey> all = new HashSet<>(VANILLA);
+		all.addAll(dims);
+		accepted = Set.copyOf(all);
+	}
+
+	@Override
+	public boolean accepts(DimKey dim) {
+		return accepted.contains(dim);
+	}
+
 	@Override
 	public CompletableFuture<TileDigests> digests(DimKey dim) {
+		if (!accepts(dim)) {
+			return CompletableFuture.completedFuture(TileDigests.EMPTY);
+		}
 		DimensionStore store;
 		try {
 			store = open(dim);
@@ -111,6 +136,9 @@ public final class WorldLinkStore implements LinkStore {
 
 	@Override
 	public CompletableFuture<byte[]> tileCells(DimKey dim, int tileX, int tileZ) {
+		if (!accepts(dim)) {
+			return CompletableFuture.completedFuture(null);
+		}
 		DimensionStore store;
 		try {
 			store = open(dim);
@@ -205,8 +233,14 @@ public final class WorldLinkStore implements LinkStore {
 		return storage.dimension(Objects.requireNonNull(dim, "dim"));
 	}
 
-	/** Come {@link #open}, ma con il mondo chiuso {@code null} (il merge si scarta, come dopo il DISCONNECT). */
+	/**
+	 * Come {@link #open}, ma {@code null} (il merge si scarta) con il mondo chiuso, come dopo il DISCONNECT, e per una
+	 * dimensione non ammessa (WP-136; il warning lo scrive {@link LinkPeer}).
+	 */
 	private @Nullable DimensionStore openOrNull(DimKey dim) {
+		if (!accepts(dim)) {
+			return null;
+		}
 		try {
 			return open(dim);
 		} catch (IllegalStateException e) {

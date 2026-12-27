@@ -18,10 +18,13 @@ import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -80,6 +83,8 @@ public final class MapSession {
 	private long lastFlushNanos = System.nanoTime();
 	/** La condivisione tra istanze su questo storage (WP-117): una sola, creata alla prima richiesta. */
 	private WorldLinkStore linkStore;
+	/** Le dimensioni dichiarate dal server al login (WP-136), per {@link #linkStore}. */
+	private Set<DimKey> serverDimensions = Set.of();
 
 	MapSession(WorldId worldId, MapStorage storage, Executor worker, TrailLogs trailLogs) {
 		this.worldId = worldId;
@@ -112,8 +117,20 @@ public final class MapSession {
 	WorldLinkStore linkStore() {
 		if (linkStore == null) {
 			linkStore = new WorldLinkStore(storage, SessionManager.io());
+			linkStore.setServerDimensions(serverDimensions);
 		}
 		return linkStore;
+	}
+
+	/**
+	 * Main thread, a ogni login (anche il secondo sulla stessa connessione): le dimensioni che il server dichiara. Dalla
+	 * condivisione tra istanze si accettano solo queste e le vanilla (WP-136).
+	 */
+	void setServerDimensions(Set<DimKey> dims) {
+		serverDimensions = Set.copyOf(dims);
+		if (linkStore != null) {
+			linkStore.setServerDimensions(serverDimensions);
+		}
 	}
 
 	/**
@@ -253,7 +270,11 @@ public final class MapSession {
 
 	/** La dimensione di un level. */
 	public static DimKey dimOf(ClientLevel level) {
-		return new DimKey(level.dimension().identifier().toString());
+		return dimOf(level.dimension());
+	}
+
+	static DimKey dimOf(ResourceKey<Level> dimension) {
+		return new DimKey(dimension.identifier().toString());
 	}
 
 	private boolean isLoaded(DimKey dim, int cx, int cz) {
