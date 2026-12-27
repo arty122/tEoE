@@ -196,6 +196,17 @@ public final class LinkBinding {
 		return c == null ? List.of() : c.otherPlayers();
 	}
 
+	/** Main thread: le opzioni salvate della condivisione, anche se è ferma (WP-134, {@link ConsoleBinding}). */
+	static LinkClient.Settings settings() {
+		return settings;
+	}
+
+	/** Main thread: la sessione su un server ancora aperta, {@code null} altrove (anche in singleplayer). */
+	static @Nullable MapSession serverSession() {
+		MapSession s = roomSession;
+		return s == null || s.isClosed() ? null : s;
+	}
+
 	/** Main thread, dal sink della sessione: una classificazione locale scritta nello store. */
 	static void offerCell(DimKey dim, int cx, int cz, CellState state) {
 		LinkClient c = client;

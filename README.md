@@ -44,6 +44,7 @@ The mod keeps its data in the game folder:
 | `teoe_map/<world>/` | the map of each server or world, checkpoints, pins, drawings, hidden areas (`hidden-areas.json`), mapped areas (`mapped-areas.json`), navigation queues |
 | `teoe_map/session.lock` | an empty file that keeps two clients from writing the map at the same time (see below); don't delete it |
 | `config/teoe_map.json` | settings |
+| `config/teoe_map_console.p12` | certificate and private key of the [web console](#web-console), created the first time it opens; don't share it |
 | `config/teoe_map_highways.json` | highway lines (see [Highways file](#highways-file)) |
 | `screenshots/teoe_map/` | screenshots |
 
@@ -184,6 +185,8 @@ their name above.
   [Import from XaeroPlus](#import-from-xaeroplus)).
 - **Sharing between instances**: several instances of the mod on the same server, on one PC or on the LAN, see each
   other's chunks and players in real time (see [Sharing between instances](#sharing-between-instances)).
+- **Web console**: the map and the linked players in a browser, also from a phone on the LAN (see
+  [Web console](#web-console)).
 - **API** for other client mods (see [For developers](#api)).
 
 ## Configuration
@@ -330,6 +333,45 @@ and in chat: a different token, a different version of the mod, a port used by a
 Sharing works only on servers, not in singleplayer, and only between instances that joined the server with the same
 address (`2b2t.org` and `connect.2b2t.org` are two different rooms). The token is stored in plain text in
 `config/teoe_map.json`.
+
+### Web console
+
+The map of the server you are on and the players of the linked instances, live in a browser on the same computer or on
+another device of the LAN (a phone, for example). It is read-only: nothing can be changed from the page. It needs
+*Share between instances* turned on, and it is open only while the instance is on a server.
+
+In the *Sharing* tab of the settings, open the *Web console* group:
+
+- **Web console** (off by default) turns it on.
+- **Console open to LAN** (off by default): off, only this computer can open it; on, any device of the local network.
+  It doesn't depend on *Open to LAN* of the sharing.
+- **Console port** (default 47323, TCP).
+
+After *Done* the line at the top of the group shows the address, for example `https://192.168.1.5:47323`. Open it and
+type the sharing token. The token itself is never sent or saved by the page: the browser only proves that it knows it.
+
+**The browser warning.** The console uses HTTPS with a certificate made by the mod, so the first time the browser says
+that the connection is not private. Before going on, compare the SHA-256 fingerprint of the certificate shown by the
+browser with the one in the tooltip of the status line. The warning comes back when the address of the computer changes
+or when another instance answers. The certificate and its private key are in `config/teoe_map_console.p12`: don't share
+that file.
+
+**The page.** Drag to move, scroll or pinch to zoom; the buttons at the top switch between Overworld, Nether and End.
+Click a player in the list to follow them. *Log out* closes the login of that browser; *Close all logins* in the
+settings closes all of them at once (whoever knows the token can log in again: change it to keep someone out). A login
+expires after 12 hours without use.
+
+**Hidden areas** of the instance that answers are removed before anything is sent: no chunks and, unlike in the game,
+no players either (they stay in the list as *position hidden*). Hidden areas are not shared, so every instance hides
+only its own. An empty rectangle among explored chunks, or an arrow that disappears, can still tell that something is
+there.
+
+**Several instances on one computer** use the same port: the first one on the server opens the console, and when it
+leaves another one takes over within a few seconds (with its own certificate, so with a new warning).
+
+For the LAN, the firewall of the computer must let the port through; with ufw, for your local network only (use your
+own range): `sudo ufw allow from 192.168.1.0/24 to any port 47323 proto tcp`. **Never expose the port to the internet**
+(no port forwarding on the router).
 
 ## For developers
 

@@ -76,8 +76,8 @@ public final class ColorPalette {
 		return tables(dim).maskAbgr;
 	}
 
-	/** ARGB → ABGR (l'ordine dei pixel di {@code NativeImage}, byte R,G,B,A in memoria little-endian). */
-	static int toAbgr(int argb) {
+	/** ARGB → ABGR e viceversa (ABGR è l'ordine dei pixel di {@code NativeImage}, byte R,G,B,A in memoria little-endian). */
+	public static int toAbgr(int argb) {
 		return (argb & 0xFF00FF00) | ((argb >>> 16) & 0xFF) | ((argb & 0xFF) << 16);
 	}
 
