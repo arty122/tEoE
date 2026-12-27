@@ -347,7 +347,9 @@ In the *Sharing* tab of the settings, open the *Web console* group:
 
 - **Web console** (off by default) turns it on.
 - **Console open to LAN** (off by default): off, only this computer can open it; on, any device of the local network.
-  It doesn't depend on *Open to LAN* of the sharing.
+  It doesn't depend on *Open to LAN* of the sharing. Only the IPv4 addresses of a local network are accepted
+  (`10.x.x.x`, `172.16.x.x`–`172.31.x.x`, `192.168.x.x`, `169.254.x.x`): IPv6, the internet and VPNs that use other
+  addresses (Tailscale, for example, with `100.64.0.0/10`) are refused, and the first refusal is written in the log.
 - **Console port** (default 47323, TCP).
 
 After *Done* the line at the top of the group shows the address, for example `https://192.168.1.5:47323`. Open it and
