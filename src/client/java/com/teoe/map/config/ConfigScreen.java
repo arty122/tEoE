@@ -23,6 +23,7 @@ import com.teoe.map.config.ConfigEntries.TextFieldEntry;
 import com.teoe.map.importer.XaeroImportScreen;
 import com.teoe.map.link.LinkStatus;
 import com.teoe.map.render.MapTheme;
+import com.teoe.map.session.ConsoleBinding;
 import com.teoe.map.session.LinkBinding;
 import com.teoe.map.view.MapController;
 
@@ -81,7 +82,8 @@ import java.util.Map;
  * WP-117: la scheda <i>Condivisione</i> ha in cima una riga di stato ({@link StatusLine}) ricalcolata a ogni frame
  * dallo stato della condivisione ({@link LinkBinding#statusLine()}, config salvata, non la bozza), un campo di testo
  * mascherato per il token (asterischi tranne mentre lo si modifica) e il bottone che genera un token nella bozza e lo
- * copia negli appunti.
+ * copia negli appunti. WP-134: il suo gruppo <i>Console web</i> ha una riga di stato
+ * ({@link ConsoleBinding#statusLine()}) e il bottone che chiude gli accessi.
  */
 public final class ConfigScreen extends Screen {
 	/** Larghezza massima della lista. */
@@ -136,6 +138,9 @@ public final class ConfigScreen extends Screen {
 		@Nullable StringWidget status;
 		@Nullable String statusId;
 		LinkStatus.@Nullable Line statusLine;
+		/** WP-134: il bottone di un {@link Action}, da accendere e spegnere mentre la schermata è aperta. */
+		@Nullable Action action;
+		@Nullable Button actionButton;
 		int lineX;
 		int top;
 		boolean shown;
@@ -297,8 +302,8 @@ public final class ConfigScreen extends Screen {
 				rows.add(row);
 				int next = y + ROW;
 				if (open) {
-					for (Entry<?> e : shown) {
-						next = addNode(e, next, indent + INDENT);
+					for (Node child : g.nodes()) { // le voci nascoste non danno righe
+						next = addNode(child, next, indent + INDENT);
 					}
 				}
 				yield next;
@@ -340,6 +345,7 @@ public final class ConfigScreen extends Screen {
 		}
 		LinkStatus.Line line = switch (row.statusId) {
 			case ConfigEntries.LINK_STATUS -> LinkBinding.statusLine();
+			case ConfigEntries.CONSOLE_STATUS -> ConsoleBinding.statusLine();
 			default -> null;
 		};
 		if (line == null || line.equals(row.statusLine)) {
@@ -376,19 +382,34 @@ public final class ConfigScreen extends Screen {
 	 */
 	private void addAction(Action a, int y, int indent) {
 		Row row = new Row(y, ROW);
-		boolean available = actionAvailable(a);
 		Button b = Button.builder(text(a.title()), btn -> openAction(a))
-				.tooltip(Tooltip.create(text(available ? a.tooltip() : a.unavailableTooltip())))
 				.bounds(listX + PAD + indent, 0, listW - 2 * PAD - indent, WIDGET).build();
-		b.active = available;
-		row.add(addRenderableWidget(b), 1);
+		row.action = a;
+		row.actionButton = row.add(addRenderableWidget(b), 1);
+		setActionAvailable(b, a, actionAvailable(a));
 		rows.add(row);
+	}
+
+	private static void setActionAvailable(Button b, Action a, boolean available) {
+		b.active = available;
+		b.setTooltip(Tooltip.create(text(available ? a.tooltip() : a.unavailableTooltip())));
+	}
+
+	/** WP-134: un'azione può diventare possibile o impossibile a schermata aperta (es. gli accessi alla console). */
+	private static void updateAction(Row row) {
+		if (row.action != null && row.actionButton != null) {
+			boolean available = actionAvailable(row.action);
+			if (available != row.actionButton.active) {
+				setActionAvailable(row.actionButton, row.action, available);
+			}
+		}
 	}
 
 	private static boolean actionAvailable(Action a) {
 		return switch (a.id()) {
 			case ConfigEntries.IMPORT_XAEROPLUS -> XaeroImportScreen.available();
 			case ConfigEntries.LINK_GENERATE_TOKEN -> true;
+			case ConfigEntries.CONSOLE_CLOSE_SESSIONS -> ConsoleBinding.sessions() > 0;
 			default -> false;
 		};
 	}
@@ -402,6 +423,8 @@ public final class ConfigScreen extends Screen {
 			Minecraft.getInstance().keyboardHandler.setClipboard(token);
 			rebuildWidgets();
 			updateDone();
+		} else if (ConfigEntries.CONSOLE_CLOSE_SESSIONS.equals(a.id())) {
+			ConsoleBinding.closeSessions();
 		}
 	}
 
@@ -671,10 +694,11 @@ public final class ConfigScreen extends Screen {
 	}
 	//?}
 
-	/** WP-117: le righe di stato si ricalcolano a ogni frame (cambiano solo i widget il cui testo è cambiato). */
+	/** WP-117: le righe di stato (e dal WP-134 i bottoni) si ricalcolano a ogni frame (cambiano solo i widget il cui testo è cambiato). */
 	private void updateStatusRows() {
 		for (Row row : rows) {
 			updateStatus(row);
+			updateAction(row);
 		}
 	}
 

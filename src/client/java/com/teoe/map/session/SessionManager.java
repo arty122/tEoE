@@ -180,6 +180,7 @@ public final class SessionManager {
 
 	/** Alla chiusura del client si attende il flush: il thread di IO è daemon e le ultime scritture andrebbero perse. */
 	private static void onStopping() {
+		ConsoleBinding.stop(); // WP-134: porta e accessi chiusi con un'attesa breve
 		LinkBinding.stop(); // WP-117: peer, hub ed elezione chiusi con un'attesa breve
 		MapSession session = MapSession.current().orElse(null);
 		if (session != null) {

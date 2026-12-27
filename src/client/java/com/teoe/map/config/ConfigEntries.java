@@ -51,6 +51,10 @@ public final class ConfigEntries {
 	public static final String LINK_GENERATE_TOKEN = "link.generate_token";
 	/** La {@link StatusLine} della condivisione tra istanze (WP-117). */
 	public static final String LINK_STATUS = "link.status";
+	/** La {@link StatusLine} della console web (WP-134). */
+	public static final String CONSOLE_STATUS = "link.console_status";
+	/** L'{@link Action} che chiude tutti gli accessi alla console web, subito e senza passare dalla bozza (WP-134). */
+	public static final String CONSOLE_CLOSE_SESSIONS = "link.console_close_sessions";
 
 	private static final Pattern INTEGER = Pattern.compile("-?\\d+");
 	private static final Pattern DECIMAL = Pattern.compile("-?(\\d+([.,]\\d*)?|[.,]\\d+)");
@@ -180,20 +184,35 @@ public final class ConfigEntries {
 	}
 
 	/**
-	 * Un gruppo chiudibile di voci (i colori di una dimensione, gli stati delle trail, il trail follower, l'elytra).
+	 * Un gruppo chiudibile di voci (i colori di una dimensione, gli stati delle trail, il trail follower, l'elytra); dal
+	 * WP-134 può contenere anche righe di stato e bottoni, mai un altro gruppo.
 	 *
 	 * @param expanded aperto all'apertura della schermata
 	 */
-	public record Group(String id, Label title, @Nullable Label tooltip, boolean expanded, List<Entry<?>> entries)
+	public record Group(String id, Label title, @Nullable Label tooltip, boolean expanded, List<Node> nodes)
 			implements Node {
 		public Group {
-			entries = List.copyOf(entries);
+			nodes = List.copyOf(nodes);
+			if (nodes.stream().anyMatch(n -> n instanceof Group)) {
+				throw new IllegalArgumentException("gruppo dentro il gruppo " + id);
+			}
+		}
+
+		/** Le sole voci del gruppo, in ordine. */
+		public List<Entry<?>> entries() {
+			List<Entry<?>> out = new ArrayList<>();
+			for (Node n : nodes) {
+				if (n instanceof Entry<?> e) {
+					out.add(e);
+				}
+			}
+			return out;
 		}
 
 		/** Le voci del gruppo visibili con i valori di {@code c} (WP-90, {@link Entry#isShown}), in ordine. */
 		public List<Entry<?>> shownEntries(TeoeMapConfig c) {
 			List<Entry<?>> out = new ArrayList<>();
-			for (Entry<?> e : entries) {
+			for (Entry<?> e : entries()) {
 				if (e.isShown(c)) {
 					out.add(e);
 				}
@@ -928,7 +947,7 @@ public final class ConfigEntries {
 		colors.add(new Note(key("colors.note")));
 		for (DimKey dim : TeoeMapConfig.KNOWN_DIMS) {
 			String path = dim.id().substring(dim.id().indexOf(':') + 1);
-			List<Entry<?>> entries = new ArrayList<>();
+			List<Node> entries = new ArrayList<>();
 			for (CellState s : TeoeMapConfig.STATES) {
 				entries.add(new ColorEntry("colors." + path + "." + s.name().toLowerCase(Locale.ROOT), dim, s));
 			}
@@ -1008,7 +1027,7 @@ public final class ConfigEntries {
 				d.navQueueEndDisconnectMinutes, TeoeMapConfig.MIN_NAV_QUEUE_END_DISCONNECT_MINUTES,
 				TeoeMapConfig.MAX_NAV_QUEUE_END_DISCONNECT_MINUTES));
 		// Gli stati delle trail: un interruttore per stato (nessuno → default, lo decide sanitize al salvataggio).
-		List<Entry<?>> trailStates = new ArrayList<>();
+		List<Node> trailStates = new ArrayList<>();
 		for (CellState s : TeoeMapConfig.STATES) {
 			trailStates.add(new BoolEntry("nav.trail_states." + s.name().toLowerCase(Locale.ROOT), "navTrailStates",
 					stateName(s), null, c -> c.navTrailStates.contains(s), (c, v) -> setTrailState(c, s, v),
@@ -1103,6 +1122,7 @@ public final class ConfigEntries {
 
 		// WP-117: la condivisione tra istanze, in una scheda a sé: la riga di stato (dalla config salvata) in cima,
 		// poi le voci; il bottone del token subito sotto il campo. WP-118: in fondo le frecce degli altri giocatori.
+		// WP-134: la console web in un gruppo chiuso, con la sua riga di stato.
 		out.add(new Category("link", key("link"), List.of(
 				new StatusLine(LINK_STATUS),
 				toggle("link.enabled", "linkEnabled", true, c -> c.linkEnabled, (c, v) -> c.linkEnabled = v,
@@ -1117,7 +1137,17 @@ public final class ConfigEntries {
 				intField("link.port", "linkPort", c -> c.linkPort, (c, v) -> c.linkPort = v, d.linkPort,
 						TeoeMapConfig.MIN_LINK_PORT, TeoeMapConfig.MAX_LINK_PORT),
 				toggle("link.show_linked_players", "showLinkedPlayers", true, c -> c.showLinkedPlayers,
-						(c, v) -> c.showLinkedPlayers = v, d.showLinkedPlayers))));
+						(c, v) -> c.showLinkedPlayers = v, d.showLinkedPlayers),
+				new Group("link.console", key("link.console"), tip("link.console"), false, List.of(
+						new StatusLine(CONSOLE_STATUS),
+						new Action(CONSOLE_CLOSE_SESSIONS, key(CONSOLE_CLOSE_SESSIONS), tip(CONSOLE_CLOSE_SESSIONS),
+								key(CONSOLE_CLOSE_SESSIONS + ".unavailable")),
+						toggle("link.console_enabled", "consoleEnabled", true, c -> c.consoleEnabled,
+								(c, v) -> c.consoleEnabled = v, d.consoleEnabled),
+						toggle("link.console_lan", "consoleLan", true, c -> c.consoleLan, (c, v) -> c.consoleLan = v,
+								d.consoleLan),
+						intField("link.console_port", "consolePort", c -> c.consolePort, (c, v) -> c.consolePort = v,
+								d.consolePort, TeoeMapConfig.MIN_CONSOLE_PORT, TeoeMapConfig.MAX_CONSOLE_PORT))))));
 		return List.copyOf(out);
 	}
 

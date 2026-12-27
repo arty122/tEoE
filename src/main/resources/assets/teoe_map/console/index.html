@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>tEoE Map</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main id="login" hidden>
+	<form id="login-form" autocomplete="off">
+		<h1 data-text="page.title"></h1>
+		<label for="token" data-text="page.token"></label>
+		<input id="token" type="text" maxlength="200" autocomplete="off" autocapitalize="off" autocorrect="off"
+			spellcheck="false" required>
+		<p class="hint" data-text="page.token.hint"></p>
+		<button id="enter" type="submit" data-text="page.enter"></button>
+		<p id="login-error" role="alert"></p>
+	</form>
+</main>
+<div id="app" hidden>
+	<canvas id="map"></canvas>
+	<header>
+		<div id="views" role="group"></div>
+		<button id="exit" type="button" data-text="page.exit"></button>
+	</header>
+	<aside>
+		<p id="server"></p>
+		<h2 data-text="page.players"></h2>
+		<ul id="players"></ul>
+	</aside>
+	<p id="coords" aria-hidden="true"></p>
+	<p id="banner" role="status" hidden></p>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

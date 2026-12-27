@@ -11,10 +11,11 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Conversione di un {@link TileSnapshot} in pixel ABGR (formato di {@code NativeImage}): 1 pixel = 1 cella, riga
- * {@code z} e colonna {@code x} della cella, cioè l'indice {@code Lod.cellIndex}. Java puro: gira sul thread dei tile.
+ * {@code z} e colonna {@code x} della cella, cioè l'indice {@code Lod.cellIndex}. Java puro: gira sul thread dei tile (e, per la
+ * console web, sui suoi thread).
  */
-final class TilePixels {
-	static final int COUNT = LodPyramid.CELLS;
+public final class TilePixels {
+	public static final int COUNT = LodPyramid.CELLS;
 
 	private TilePixels() {
 	}
@@ -28,7 +29,7 @@ final class TilePixels {
 	 * Come {@link #fill(TileSnapshot, DimKey, ColorPalette, int[])}, con le celle nascoste (WP-108, bitmask di
 	 * {@link HiddenMask#maskTile}; {@code null} = nessuna) trasparenti (pixel 0, come {@code EMPTY}).
 	 */
-	static void fill(TileSnapshot snapshot, DimKey dim, ColorPalette palette, long @Nullable [] hidden, int[] out) {
+	public static void fill(TileSnapshot snapshot, DimKey dim, ColorPalette palette, long @Nullable [] hidden, int[] out) {
 		switch (snapshot) {
 			case StateTile t -> {
 				int[] colors = palette.stateAbgr(dim);

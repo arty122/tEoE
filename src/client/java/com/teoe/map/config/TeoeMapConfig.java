@@ -160,6 +160,10 @@ public final class TeoeMapConfig {
 	public static final int DEFAULT_LINK_PORT = LinkClient.DEFAULT_PORT;
 	public static final int MIN_LINK_PORT = LinkClient.MIN_PORT;
 	public static final int MAX_LINK_PORT = LinkClient.MAX_PORT;
+	/** WP-134: porta TCP della console web. */
+	public static final int DEFAULT_CONSOLE_PORT = 47323;
+	public static final int MIN_CONSOLE_PORT = 1024;
+	public static final int MAX_CONSOLE_PORT = 65535;
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 	private static final List<Runnable> LISTENERS = new CopyOnWriteArrayList<>();
@@ -369,6 +373,15 @@ public final class TeoeMapConfig {
 	 * ferma l'invio della propria posizione; vale subito, senza riavviare la condivisione.
 	 */
 	public boolean showLinkedPlayers = true;
+	/**
+	 * WP-134: la console web (guida §7.2), in un server e con la condivisione accesa. Le tre voci valgono al salvataggio
+	 * e non riavviano la condivisione.
+	 */
+	public boolean consoleEnabled = false;
+	/** WP-134: {@code false} = solo da questo PC ({@code 127.0.0.1}), {@code true} = da tutta la LAN. */
+	public boolean consoleLan = false;
+	/** WP-134: porta TCP, {@value #MIN_CONSOLE_PORT}..{@value #MAX_CONSOLE_PORT}. */
+	public int consolePort = DEFAULT_CONSOLE_PORT;
 
 	// ------------------------------------------------------------------ istanza globale
 
@@ -610,6 +623,7 @@ public final class TeoeMapConfig {
 		elytraUnloadedChunkMargin = Math.clamp(elytraUnloadedChunkMargin, 0, FlightSettings.MAX_UNLOADED_CHUNK_MARGIN);
 		linkToken = LinkClient.normalizeToken(linkToken);
 		linkPort = Math.clamp(linkPort, MIN_LINK_PORT, MAX_LINK_PORT);
+		consolePort = Math.clamp(consolePort, MIN_CONSOLE_PORT, MAX_CONSOLE_PORT);
 	}
 
 	/**
