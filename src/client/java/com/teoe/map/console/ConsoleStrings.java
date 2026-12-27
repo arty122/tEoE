@@ -13,6 +13,12 @@ public final class ConsoleStrings {
 			PAGE + "title", PAGE + "token", PAGE + "token.hint", PAGE + "enter", PAGE + "error.token",
 			PAGE + "error.blocked", PAGE + "error.network", PAGE + "error.browser", PAGE + "exit", PAGE + "players",
 			PAGE + "you", PAGE + "hidden", PAGE + "follow", PAGE + "following", PAGE + "lost", PAGE + "loading",
+			PAGE + "activity.none", PAGE + "activity.unknown", PAGE + "goal", PAGE + "goals", PAGE + "goal.hidden",
+			PAGE + "kind.other", "teoe_map.nav.kind.goto", "teoe_map.nav.kind.spiral", "teoe_map.nav.kind.area_scan",
+			"teoe_map.nav.kind.trail_scan", "teoe_map.nav.kind.finish", "teoe_map.action.nav_follow",
+			"teoe_map.nav.state.running", "teoe_map.nav.state.paused", "teoe_map.nav.state.waiting",
+			"teoe_map.nav.distance.km", "teoe_map.nav.distance.min", "teoe_map.nav.eta.under_minute",
+			"teoe_map.nav.eta.minutes", "teoe_map.nav.eta.hours_minutes", "teoe_map.nav.eta.hours",
 			"teoe_map.view.overworld", "teoe_map.view.the_nether", "teoe_map.view.the_end");
 
 	private ConsoleStrings() {

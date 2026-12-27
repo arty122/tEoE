@@ -363,15 +363,16 @@ public final class LinkClient implements AutoCloseable {
 	}
 
 	/**
-	 * Ogni tick, con la posizione del giocatore (blocchi, yaw in gradi): la manda alla stanza quando serve
+	 * Ogni tick, con la posizione del giocatore (blocchi, yaw in gradi) e la sua attività (WP-135): la manda alla stanza quando serve
 	 * ({@link PositionSender}); fuori da una stanza o da scollegati nulla.
 	 */
-	public void tickPosition(DimKey dim, double x, double z, float yaw) {
+	public void tickPosition(DimKey dim, double x, double z, float yaw, @Nullable PlayerActivity activity) {
 		if (closed || room == null || !connected) {
 			positionSender.reset();
 			return;
 		}
-		PlayerPosition p = positionSender.next(new PlayerPosition(playerName, dim, x, z, yaw), clock.getAsLong());
+		PlayerPosition p = positionSender.next(new PlayerPosition(playerName, dim, x, z, yaw, activity),
+				clock.getAsLong());
 		if (p != null) {
 			peer.sendPosition(p.encode());
 		}

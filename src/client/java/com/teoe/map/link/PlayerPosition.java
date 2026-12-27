@@ -15,13 +15,15 @@ import java.util.Objects;
  * <p>
  * <b>Formato</b> (big-endian): versione {@code u8} = {@value #VERSION}, nome del giocatore ({@code u16} + UTF-8, al più
  * {@value #MAX_NAME_BYTES} byte), id della dimensione ({@code u16} + UTF-8, al più {@value #MAX_DIM_BYTES} byte), X e
- * Z in blocchi ({@code f64}), yaw in gradi ({@code f32}, come Minecraft: 0 = sud, 90 = ovest). Byte in più alla fine
- * si ignorano (campi futuri); un'altra versione, dati troppo corti, stringhe troppo lunghe o coordinate oltre
+ * Z in blocchi ({@code f64}), yaw in gradi ({@code f32}, come Minecraft: 0 = sud, 90 = ovest), poi l'attività
+ * ({@link PlayerActivity}, WP-135; può mancare). Byte in più alla fine si ignorano (campi futuri); un'altra versione, dati troppo corti, stringhe troppo lunghe o coordinate oltre
  * {@value #MAX_COORD} blocchi non si decodificano ({@link #decode} → {@code null}).
  *
- * @param yaw riportato in {@code [-180, 180)}
+ * @param yaw      riportato in {@code [-180, 180)}
+ * @param activity {@code null} = sconosciuta (l'altra istanza ha una versione della mod che non la manda, o non si legge)
  */
-public record PlayerPosition(String playerName, DimKey dim, double x, double z, float yaw) {
+public record PlayerPosition(String playerName, DimKey dim, double x, double z, float yaw,
+		@Nullable PlayerActivity activity) {
 	public static final int VERSION = 1;
 	/** I nomi di Minecraft hanno al più 16 caratteri; un margine per i nomi offline. */
 	static final int MAX_NAME_BYTES = 64;
@@ -38,6 +40,11 @@ public record PlayerPosition(String playerName, DimKey dim, double x, double z, 
 		yaw = wrapDegrees(yaw);
 	}
 
+	/** Una posizione con l'attività sconosciuta. */
+	public PlayerPosition(String playerName, DimKey dim, double x, double z, float yaw) {
+		this(playerName, dim, x, z, yaw, null);
+	}
+
 	/** Il contenuto del {@code POSITION}; un nome troppo lungo si accorcia. */
 	public byte[] encode() {
 		byte[] name = utf8(playerName, MAX_NAME_BYTES);
@@ -45,11 +52,12 @@ public record PlayerPosition(String playerName, DimKey dim, double x, double z, 
 		if (d.length > MAX_DIM_BYTES) {
 			throw new IllegalArgumentException("id della dimensione troppo lungo: " + dim.id());
 		}
-		ByteBuffer b = ByteBuffer.allocate(1 + 2 + name.length + 2 + d.length + 8 + 8 + 4);
+		byte[] act = activity == null ? new byte[0] : activity.encode();
+		ByteBuffer b = ByteBuffer.allocate(1 + 2 + name.length + 2 + d.length + 8 + 8 + 4 + act.length);
 		b.put((byte) VERSION);
 		b.putShort((short) name.length).put(name);
 		b.putShort((short) d.length).put(d);
-		b.putDouble(x).putDouble(z).putFloat(yaw);
+		b.putDouble(x).putDouble(z).putFloat(yaw).put(act);
 		return b.array();
 	}
 
@@ -71,7 +79,7 @@ public record PlayerPosition(String playerName, DimKey dim, double x, double z, 
 			if (!validCoord(x) || !validCoord(z) || !Float.isFinite(yaw)) {
 				return null;
 			}
-			return new PlayerPosition(name, new DimKey(dim), x, z, yaw);
+			return new PlayerPosition(name, new DimKey(dim), x, z, yaw, PlayerActivity.decode(b));
 		} catch (BufferUnderflowException | IllegalArgumentException e) {
 			return null;
 		}
@@ -92,7 +100,7 @@ public record PlayerPosition(String playerName, DimKey dim, double x, double z, 
 		return Double.isFinite(v) && Math.abs(v) <= MAX_COORD;
 	}
 
-	private static @Nullable String str(ByteBuffer b, int max) {
+	static @Nullable String str(ByteBuffer b, int max) {
 		int n = b.getShort() & 0xFFFF;
 		if (n > max) {
 			return null;
@@ -102,14 +110,17 @@ public record PlayerPosition(String playerName, DimKey dim, double x, double z, 
 		return new String(out, StandardCharsets.UTF_8);
 	}
 
-	/** I byte UTF-8 di {@code s}, accorciata a carattere intero finché stanno in {@code max}. */
-	private static byte[] utf8(String s, int max) {
-		byte[] out = s.getBytes(StandardCharsets.UTF_8);
+	/** I byte UTF-8 di {@link #shorten}. */
+	static byte[] utf8(String s, int max) {
+		return shorten(s, max).getBytes(StandardCharsets.UTF_8);
+	}
+
+	/** {@code s} accorciata a carattere intero finché i suoi byte UTF-8 stanno in {@code max}. */
+	static String shorten(String s, int max) {
 		String t = s;
-		while (out.length > max) {
+		while (t.getBytes(StandardCharsets.UTF_8).length > max) {
 			t = t.substring(0, t.offsetByCodePoints(t.length(), -1));
-			out = t.getBytes(StandardCharsets.UTF_8);
 		}
-		return out;
+		return t;
 	}
 }
