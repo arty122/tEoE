@@ -7,16 +7,19 @@ import org.jetbrains.annotations.Nullable;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 /**
  * L'accesso alla console (WP-134): il token della condivisione si prova con un HMAC e non passa mai in rete.
  * <ol>
- *   <li>{@link #challenge()}: un numero casuale, valido una volta sola e per {@value #CHALLENGE_MILLIS} ms;</li>
+ *   <li>{@link #challenge}: un numero casuale, valido una volta sola, per {@value #CHALLENGE_MILLIS} ms e solo per
+ *   l'indirizzo che l'ha chiesto;</li>
  *   <li>la pagina ne aggiunge uno suo e manda {@code HMAC-SHA256(token, }{@link #LABEL}{@code  ‖ numero dell'istanza ‖
  *   numero della pagina)}. L'etichetta separa questa prova da quelle della condivisione;</li>
  *   <li>{@link #login}: con la prova giusta, una sessione (il valore del cookie).</li>
@@ -28,7 +31,9 @@ public final class ConsoleAuth {
 	static final String LABEL = "teoe-console v1 login";
 	static final int NONCE_BYTES = 32;
 	static final long CHALLENGE_MILLIS = 60_000;
-	static final int MAX_CHALLENGES = 64;
+	/** Numeri in attesa per indirizzo e in tutto: chi ne chiede tanti fa scadere solo i propri (WP-137). */
+	static final int MAX_CHALLENGES_PER_ADDRESS = 8;
+	static final int MAX_CHALLENGES = 512;
 	/** Una sessione scade dopo questo tempo senza richieste. */
 	static final long SESSION_MILLIS = 12 * 3_600_000L;
 	static final int MAX_SESSIONS = 16;
@@ -57,10 +62,14 @@ public final class ConsoleAuth {
 		}
 	}
 
+	/** Un numero in attesa: chi l'ha chiesto e quando scade. */
+	private record Challenge(String address, long until) {
+	}
+
 	private final byte[] token;
 	private final LongSupplier clock;
-	/** Numero in attesa → scadenza, dal più vecchio. */
-	private final Map<String, Long> challenges = new LinkedHashMap<>();
+	/** I numeri in attesa, dal più vecchio. */
+	private final Map<String, Challenge> challenges = new LinkedHashMap<>();
 	/** Sessione → ultima richiesta. */
 	private final Map<String, Long> sessions = new HashMap<>();
 	private final Map<String, Failures> failures = new LinkedHashMap<>();
@@ -74,21 +83,30 @@ public final class ConsoleAuth {
 		this.clock = clock;
 	}
 
-	/** Un numero nuovo per un accesso; con {@value #MAX_CHALLENGES} già in attesa il più vecchio non vale più. */
-	public synchronized String challenge() {
+	/**
+	 * Un numero nuovo per un accesso da {@code address}. Con {@value #MAX_CHALLENGES_PER_ADDRESS} già in attesa per lo
+	 * stesso indirizzo il più vecchio dei suoi non vale più; con {@value #MAX_CHALLENGES} in tutto, il più vecchio
+	 * dell'indirizzo che ne ha di più.
+	 */
+	public synchronized String challenge(String address) {
 		long now = clock.getAsLong();
-		challenges.values().removeIf(until -> now >= until);
-		if (challenges.size() >= MAX_CHALLENGES) {
-			dropFirst(challenges);
+		challenges.values().removeIf(c -> now >= c.until());
+		Map<String, Integer> waiting = new HashMap<>();
+		challenges.values().forEach(c -> waiting.merge(c.address(), 1, Integer::sum));
+		if (waiting.getOrDefault(address, 0) >= MAX_CHALLENGES_PER_ADDRESS) {
+			dropOldest(address::equals);
+		} else if (challenges.size() >= MAX_CHALLENGES) {
+			int most = Collections.max(waiting.values());
+			dropOldest(a -> waiting.get(a) == most);
 		}
 		String c = random();
-		challenges.put(c, now + CHALLENGE_MILLIS);
+		challenges.put(c, new Challenge(address, now + CHALLENGE_MILLIS));
 		return c;
 	}
 
 	/**
-	 * Un tentativo di accesso da {@code address}. Il numero dell'istanza si consuma comunque; contano come sbagliate
-	 * solo le prove su un numero valido.
+	 * Un tentativo di accesso da {@code address}. Il numero dell'istanza si consuma comunque, ma quello chiesto da un
+	 * altro indirizzo resta com'è e qui non vale; contano come sbagliate solo le prove su un numero valido.
 	 */
 	public synchronized Login login(String address, String challenge, String nonce, String proof) {
 		long now = clock.getAsLong();
@@ -97,10 +115,14 @@ public final class ConsoleAuth {
 		if (f != null && f.count() >= MAX_FAILURES) {
 			return new Login(Result.BLOCKED, null);
 		}
-		Long until = challenges.remove(challenge);
+		Challenge asked = challenges.get(challenge);
+		if (asked == null || !asked.address().equals(address)) {
+			return new Login(Result.DENIED, null);
+		}
+		challenges.remove(challenge);
 		byte[] page = decode(nonce);
 		byte[] given = decode(proof);
-		if (until == null || now >= until || page == null || page.length != NONCE_BYTES || given == null) {
+		if (now >= asked.until() || page == null || page.length != NONCE_BYTES || given == null) {
 			return new Login(Result.DENIED, null);
 		}
 		if (!LinkCrypto.equal(proof(token, decode(challenge), page), given)) {
@@ -116,6 +138,17 @@ public final class ConsoleAuth {
 		String s = random();
 		sessions.put(s, now);
 		return new Login(Result.OK, s);
+	}
+
+	/** Toglie il numero più vecchio tra quelli degli indirizzi scelti. */
+	private void dropOldest(Predicate<String> address) {
+		Iterator<Challenge> it = challenges.values().iterator();
+		while (it.hasNext()) {
+			if (address.test(it.next().address())) {
+				it.remove();
+				return;
+			}
+		}
 	}
 
 	private void fail(String address, @Nullable Failures f, long now) {

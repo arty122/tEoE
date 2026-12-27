@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.Lod;
@@ -30,6 +31,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 
@@ -46,11 +48,16 @@ import javax.net.ssl.SSLContext;
  * {@link ConsoleSource}. Una connessione che non finisce la richiesta (i browser ne aprono in anticipo) tiene un thread
  * finché non scade: per questo sono molti, mentre i tile preparati insieme sono al più {@value #TILES_AT_ONCE}.
  * {@link #start} e {@link #close} bloccano: mai dal main thread.
+ * <p>
+ * <b>Chi entra</b> (WP-137, {@link ConsoleClients}): solo indirizzi della rete locale, e ognuno al più
+ * {@value ConsoleClients#MAX_PER_ADDRESS} thread insieme per le connessioni nuove; le altre si chiudono prima
+ * dell'handshake. Chi non ha un accesso riceve una risposta per connessione: tenerla aperta darebbe un thread fuori dal
+ * conto.
  */
 public final class ConsoleServer implements AutoCloseable {
 	private static final Logger LOG = LoggerFactory.getLogger("teoe_map/console");
 
-	static final int THREADS = 16;
+	static final int THREADS = 32;
 	/** Tile letti e codificati insieme al massimo: il gioco ha bisogno della CPU. */
 	private static final int TILES_AT_ONCE = 4;
 	/** Corpo di una richiesta al massimo, in byte. */
@@ -84,19 +91,58 @@ public final class ConsoleServer implements AutoCloseable {
 		}
 	}
 
+	/** Chiude la connessione dal configuratore: il server del JDK non ha ancora mandato nulla. */
+	private static final class RefusedException extends RuntimeException {
+		RefusedException() {
+			super(null, null, false, false);
+		}
+	}
+
+	/**
+	 * Decide chi entra: il server del JDK lo chiama sul thread della richiesta, prima dell'handshake di ogni connessione.
+	 */
+	private static final class Gate extends HttpsConfigurator {
+		private final ConsoleClients clients;
+		private final AtomicBoolean warned = new AtomicBoolean();
+
+		Gate(SSLContext ssl, ConsoleClients clients) {
+			super(ssl);
+			this.clients = clients;
+		}
+
+		@Override
+		public void configure(HttpsParameters params) {
+			InetAddress address = params.getClientAddress().getAddress();
+			if (!ConsoleClients.allowed(address)) {
+				if (warned.compareAndSet(false, true)) {
+					LOG.warn("Console: rifiutato {}, che non è un indirizzo IPv4 della rete locale (IPv6, VPN o internet). "
+							+ "I prossimi rifiuti non si scrivono", address.getHostAddress());
+				}
+				throw new RefusedException();
+			}
+			if (!clients.enter(address)) {
+				LOG.debug("Console: troppe connessioni insieme da {}", address.getHostAddress());
+				throw new RefusedException();
+			}
+			super.configure(params);
+		}
+	}
+
 	private final HttpsServer server;
 	private final ExecutorService executor;
 	private final ConsoleSource source;
 	private final ConsoleAuth auth;
+	private final ConsoleClients clients;
 	private final Map<String, StaticFile> files;
 	private final Semaphore tileSlots = new Semaphore(TILES_AT_ONCE);
 
 	private ConsoleServer(HttpsServer server, ExecutorService executor, ConsoleSource source, ConsoleAuth auth,
-			Map<String, StaticFile> files) {
+			ConsoleClients clients, Map<String, StaticFile> files) {
 		this.server = server;
 		this.executor = executor;
 		this.source = source;
 		this.auth = auth;
+		this.clients = clients;
 		this.files = files;
 	}
 
@@ -116,8 +162,9 @@ public final class ConsoleServer implements AutoCloseable {
 			LongSupplier clock) throws IOException {
 		Map<String, StaticFile> files = files();
 		ConsoleAuth auth = new ConsoleAuth(token, clock);
+		ConsoleClients clients = new ConsoleClients();
 		HttpsServer server = HttpsServer.create(new InetSocketAddress(bind, port), 0);
-		server.setHttpsConfigurator(new HttpsConfigurator(ssl));
+		server.setHttpsConfigurator(new Gate(ssl, clients));
 		AtomicInteger n = new AtomicInteger();
 		ThreadPoolExecutor executor = new ThreadPoolExecutor(THREADS, THREADS, 30, TimeUnit.SECONDS,
 				new LinkedBlockingQueue<>(), r -> {
@@ -126,8 +173,8 @@ public final class ConsoleServer implements AutoCloseable {
 			return t;
 		});
 		executor.allowCoreThreadTimeOut(true);
-		server.setExecutor(executor);
-		ConsoleServer out = new ConsoleServer(server, executor, source, auth, files);
+		server.setExecutor(work -> executor.execute(() -> clients.run(work)));
+		ConsoleServer out = new ConsoleServer(server, executor, source, auth, clients, files);
 		server.createContext("/", out::handle);
 		server.start();
 		return out;
@@ -160,6 +207,11 @@ public final class ConsoleServer implements AutoCloseable {
 		return auth.sessions();
 	}
 
+	/** Le connessioni nuove servite adesso (per i test). */
+	int connecting() {
+		return clients.active();
+	}
+
 	/** Chiude tutti gli accessi: alla prossima richiesta ogni pagina torna al token. */
 	public void closeSessions() {
 		auth.closeAll();
@@ -182,6 +234,9 @@ public final class ConsoleServer implements AutoCloseable {
 			h.set("X-Content-Type-Options", "nosniff");
 			h.set("Referrer-Policy", "no-referrer");
 			h.set("Content-Security-Policy", CSP);
+			if (!auth.valid(session(x))) {
+				h.set("Connection", "close");
+			}
 			try {
 				route(x);
 			} catch (StatusException e) {
@@ -212,12 +267,13 @@ public final class ConsoleServer implements AutoCloseable {
 				}
 				auth.logout(session);
 				x.getResponseHeaders().set("Set-Cookie", cookie("", "; Max-Age=0"));
+				x.getResponseHeaders().set("Connection", "close");
 				x.sendResponseHeaders(204, -1);
 			}
 			case "/api/challenge" -> {
 				method(x, "GET");
 				JsonObject o = new JsonObject();
-				o.addProperty("challenge", auth.challenge());
+				o.addProperty("challenge", auth.challenge(address(x)));
 				json(x, o.toString());
 			}
 			case "/api/strings" -> {
@@ -269,10 +325,11 @@ public final class ConsoleServer implements AutoCloseable {
 		} catch (RuntimeException e) {
 			throw new StatusException(400);
 		}
-		ConsoleAuth.Login l = auth.login(x.getRemoteAddress().getAddress().getHostAddress(), challenge, nonce, proof);
+		ConsoleAuth.Login l = auth.login(address(x), challenge, nonce, proof);
 		switch (l.result()) {
 			case OK -> {
 				x.getResponseHeaders().set("Set-Cookie", cookie(l.session(), ""));
+				x.getResponseHeaders().remove("Connection"); // da qui ha un accesso
 				x.sendResponseHeaders(204, -1);
 			}
 			case DENIED -> throw new StatusException(401);
@@ -442,6 +499,11 @@ public final class ConsoleServer implements AutoCloseable {
 			}
 		}
 		return null;
+	}
+
+	/** L'indirizzo di chi chiede, come nei limiti di {@link ConsoleClients}. */
+	private static String address(HttpExchange x) {
+		return ConsoleClients.key(x.getRemoteAddress().getAddress());
 	}
 
 	private static void json(HttpExchange x, String body) throws IOException {
