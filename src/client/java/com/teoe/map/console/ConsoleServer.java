@@ -26,7 +26,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -53,6 +56,10 @@ import javax.net.ssl.SSLContext;
  * {@value ConsoleClients#MAX_PER_ADDRESS} thread insieme per le connessioni nuove; le altre si chiudono prima
  * dell'handshake. Chi non ha un accesso riceve una risposta per connessione: tenerla aperta darebbe un thread fuori dal
  * conto.
+ * <p>
+ * <b>Durata:</b> dopo {@value #REQUEST_MILLIS} ms {@link Deadline} interrompe il thread, e l'interruzione chiude la
+ * connessione su cui è fermo. {@code sun.net.httpserver.maxReqTime} non va impostato: il suo timer chiude aspettando chi
+ * sta scrivendo, e una sola connessione che manda e non legge fermava tutto il server (WP-137).
  */
 public final class ConsoleServer implements AutoCloseable {
 	private static final Logger LOG = LoggerFactory.getLogger("teoe_map/console");
@@ -62,20 +69,24 @@ public final class ConsoleServer implements AutoCloseable {
 	private static final int TILES_AT_ONCE = 4;
 	/** Corpo di una richiesta al massimo, in byte. */
 	static final int MAX_BODY = 4096;
+	/** Durata massima di una richiesta, dall'arrivo dei primi byte alla fine della risposta. */
+	static final int REQUEST_MILLIS = 15_000;
 	static final long TILE_TIMEOUT_MILLIS = 5_000;
 	/** Tile cambiati controllati al massimo per richiesta dello stato (gli altri alla prossima). */
 	private static final int DRAIN = 256;
 	/** Il prefisso {@code __Host-} lega il cookie a questo indirizzo e lo ammette solo su HTTPS. */
 	static final String COOKIE = "__Host-teoe_console";
+	private static final String NODELAY = "sun.net.httpserver.nodelay";
 	private static final String FILES = "/assets/teoe_map/console/";
 	private static final String CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; "
 			+ "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 	static {
-		// Il server del JDK le legge una volta sola per JVM, al primo uso. Senza nodelay con Java 21 ogni risposta aspetta
-		// circa 40 ms; senza maxReqTime (secondi) una connessione che non finisce la richiesta tiene un thread per sempre.
-		setDefault("sun.net.httpserver.nodelay", "true");
-		setDefault("sun.net.httpserver.maxReqTime", "15");
+		// Il server del JDK la legge una volta sola per JVM, al primo uso. Senza, con Java 21 ogni risposta aspetta
+		// circa 40 ms.
+		if (System.getProperty(NODELAY) == null) {
+			System.setProperty(NODELAY, "true");
+		}
 	}
 
 	private record StaticFile(String type, byte[] bytes) {
@@ -128,28 +139,44 @@ public final class ConsoleServer implements AutoCloseable {
 		}
 	}
 
+	/**
+	 * La scadenza di una richiesta: interrompe il suo thread, così la connessione su cui è fermo si chiude. Dopo
+	 * {@link #done} non tocca più il thread, che nel frattempo può servire qualcun altro.
+	 */
+	private static final class Deadline implements Runnable {
+		private @Nullable Thread thread = Thread.currentThread();
+
+		@Override
+		public synchronized void run() {
+			if (thread != null) {
+				thread.interrupt();
+			}
+		}
+
+		synchronized void done() {
+			thread = null;
+			Thread.interrupted();
+		}
+	}
+
 	private final HttpsServer server;
 	private final ExecutorService executor;
+	private final ScheduledExecutorService deadlines;
 	private final ConsoleSource source;
 	private final ConsoleAuth auth;
 	private final ConsoleClients clients;
 	private final Map<String, StaticFile> files;
 	private final Semaphore tileSlots = new Semaphore(TILES_AT_ONCE);
 
-	private ConsoleServer(HttpsServer server, ExecutorService executor, ConsoleSource source, ConsoleAuth auth,
-			ConsoleClients clients, Map<String, StaticFile> files) {
+	private ConsoleServer(HttpsServer server, ExecutorService executor, ScheduledExecutorService deadlines,
+			ConsoleSource source, ConsoleAuth auth, ConsoleClients clients, Map<String, StaticFile> files) {
 		this.server = server;
 		this.executor = executor;
+		this.deadlines = deadlines;
 		this.source = source;
 		this.auth = auth;
 		this.clients = clients;
 		this.files = files;
-	}
-
-	private static void setDefault(String property, String value) {
-		if (System.getProperty(property) == null) {
-			System.setProperty(property, value);
-		}
 	}
 
 	/**
@@ -160,6 +187,12 @@ public final class ConsoleServer implements AutoCloseable {
 	 */
 	public static ConsoleServer start(InetAddress bind, int port, SSLContext ssl, String token, ConsoleSource source,
 			LongSupplier clock) throws IOException {
+		return start(bind, port, ssl, token, source, clock, REQUEST_MILLIS);
+	}
+
+	/** Con un'altra durata massima delle richieste (per i test). */
+	static ConsoleServer start(InetAddress bind, int port, SSLContext ssl, String token, ConsoleSource source,
+			LongSupplier clock, int requestMillis) throws IOException {
 		Map<String, StaticFile> files = files();
 		ConsoleAuth auth = new ConsoleAuth(token, clock);
 		ConsoleClients clients = new ConsoleClients();
@@ -167,17 +200,34 @@ public final class ConsoleServer implements AutoCloseable {
 		server.setHttpsConfigurator(new Gate(ssl, clients));
 		AtomicInteger n = new AtomicInteger();
 		ThreadPoolExecutor executor = new ThreadPoolExecutor(THREADS, THREADS, 30, TimeUnit.SECONDS,
-				new LinkedBlockingQueue<>(), r -> {
-			Thread t = new Thread(r, "teoe-map-console-" + n.incrementAndGet());
-			t.setDaemon(true);
-			return t;
-		});
+				new LinkedBlockingQueue<>(), r -> daemon(r, "teoe-map-console-" + n.incrementAndGet()));
 		executor.allowCoreThreadTimeOut(true);
-		server.setExecutor(work -> executor.execute(() -> clients.run(work)));
-		ConsoleServer out = new ConsoleServer(server, executor, source, auth, clients, files);
+		ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1,
+				r -> daemon(r, "teoe-map-console-timer"));
+		deadlines.setRemoveOnCancelPolicy(true);
+		server.setExecutor(work -> {
+			long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(requestMillis);
+			executor.execute(() -> {
+				Deadline deadline = new Deadline();
+				Future<?> timer = deadlines.schedule(deadline, until - System.nanoTime(), TimeUnit.NANOSECONDS);
+				try {
+					clients.run(work);
+				} finally {
+					timer.cancel(false);
+					deadline.done();
+				}
+			});
+		});
+		ConsoleServer out = new ConsoleServer(server, executor, deadlines, source, auth, clients, files);
 		server.createContext("/", out::handle);
 		server.start();
 		return out;
+	}
+
+	private static Thread daemon(Runnable r, String name) {
+		Thread t = new Thread(r, name);
+		t.setDaemon(true);
+		return t;
 	}
 
 	/** La pagina, dal jar. */
@@ -221,8 +271,9 @@ public final class ConsoleServer implements AutoCloseable {
 	@Override
 	public void close() {
 		auth.closeAll();
+		executor.shutdownNow(); // prima: libera chi è fermo su una connessione, che stop() altrimenti aspetterebbe
 		server.stop(0);
-		executor.shutdownNow();
+		deadlines.shutdownNow();
 	}
 
 	// ------------------------------------------------------------------ richieste
