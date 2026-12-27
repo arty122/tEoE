@@ -81,6 +81,8 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 #players button { width: 100%; text-align: left; padding: 7px 9px; background: transparent; }
 #players button:disabled { opacity: 1; }
 #players .name { display: block; font-weight: 600; overflow-wrap: anywhere; color: var(--text); }
+#players .detail:empty { display: none; }
+#players .doing { overflow-wrap: anywhere; }
 #players .detail { display: block; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
 
 #coords, #banner {

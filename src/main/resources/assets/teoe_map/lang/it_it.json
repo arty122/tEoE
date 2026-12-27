@@ -506,5 +506,11 @@
 	"teoe_map.console.page.follow": "Centra la mappa e segui",
 	"teoe_map.console.page.following": "Smetti di seguire",
 	"teoe_map.console.page.lost": "Collegamento perso, riprovo…",
-	"teoe_map.console.page.loading": "Caricamento…"
+	"teoe_map.console.page.loading": "Caricamento…",
+	"teoe_map.console.page.activity.none": "nessuna azione",
+	"teoe_map.console.page.activity.unknown": "attività sconosciuta",
+	"teoe_map.console.page.goal": "1 goal",
+	"teoe_map.console.page.goals": "%s goal",
+	"teoe_map.console.page.goal.hidden": "goal nascosto",
+	"teoe_map.console.page.kind.other": "Azione"
 }

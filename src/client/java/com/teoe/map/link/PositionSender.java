@@ -10,6 +10,8 @@ import org.jetbrains.annotations.Nullable;
  *   <li>solo se rispetto all'ultima mandata la posizione si è spostata di almeno {@value #MIN_MOVE_BLOCKS} blocchi, lo
  *   yaw di almeno {@value #MIN_TURN_DEGREES}°, o sono cambiati dimensione o nome (gli spostamenti piccoli si
  *   sommano: il confronto è con l'ultima mandata);</li>
+ *   <li>anche da fermi se cambia l'attività: stato, azione, goal o goal rimanenti (WP-135,
+ *   {@link PlayerActivity#changed}), ma non per la sola distanza o il solo tempo;</li>
  *   <li>comunque una volta ogni {@value #HEARTBEAT_MILLIS} ms, così chi sta fermo non scade per gli altri
  *   ({@link OtherPlayers#EXPIRE_MILLIS});</li>
  *   <li>dopo {@link #reset()} (ingresso nella stanza, membri cambiati) subito.</li>
@@ -47,7 +49,8 @@ public final class PositionSender {
 	}
 
 	static boolean changed(PlayerPosition a, PlayerPosition b) {
-		if (!a.dim().equals(b.dim()) || !a.playerName().equals(b.playerName())) {
+		if (!a.dim().equals(b.dim()) || !a.playerName().equals(b.playerName())
+				|| PlayerActivity.changed(a.activity(), b.activity())) {
 			return true;
 		}
 		double dx = b.x() - a.x();

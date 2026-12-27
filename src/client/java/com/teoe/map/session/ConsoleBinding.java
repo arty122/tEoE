@@ -426,10 +426,11 @@ public final class ConsoleBinding {
 			DimKey dim = session.activeDim();
 			if (p != null && dim != null) {
 				out.add(new ConsoleState.Player("self", client.getUser().getName(), true, dim, p.getX(), p.getZ(),
-						Mth.wrapDegrees(p.getYRot())));
+						Mth.wrapDegrees(p.getYRot()), LinkBinding.activity(dim, p)));
 			}
 			for (OtherPlayers.Player o : LinkBinding.otherPlayers()) {
-				out.add(new ConsoleState.Player(Long.toHexString(o.id()), o.name(), false, o.dim(), o.x(), o.z(), o.yaw()));
+				out.add(new ConsoleState.Player(Long.toHexString(o.id()), o.name(), false, o.dim(), o.x(), o.z(), o.yaw(),
+						o.activity()));
 			}
 			return out;
 		}

@@ -2,6 +2,8 @@ package com.teoe.map.link;
 
 import com.teoe.map.core.DimKey;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -34,8 +36,17 @@ public final class OtherPlayers {
 	/** Oltre questa distanza in blocchi la freccia salta invece di scivolare. */
 	static final double SNAP_BLOCKS = 256;
 
-	/** Un giocatore come si disegna in un istante: posizione in blocchi della sua dimensione, yaw in gradi. */
-	public record Player(long id, String name, DimKey dim, double x, double z, float yaw) {
+	/**
+	 * Un giocatore come si disegna in un istante: posizione in blocchi della sua dimensione, yaw in gradi.
+	 *
+	 * @param activity l'ultima attività ricevuta (WP-135, per la console web), {@code null} se sconosciuta
+	 */
+	public record Player(long id, String name, DimKey dim, double x, double z, float yaw,
+			@Nullable PlayerActivity activity) {
+		/** Un giocatore con l'attività sconosciuta. */
+		public Player(long id, String name, DimKey dim, double x, double z, float yaw) {
+			this(id, name, dim, x, z, yaw, null);
+		}
 	}
 
 	/** Una posizione ricevuta: si scivola da {@code from*} a {@code to} a partire da {@code receivedAt}. */
@@ -44,7 +55,7 @@ public final class OtherPlayers {
 			double t = Math.clamp((double) (now - receivedAt) / GLIDE_MILLIS, 0, 1);
 			float turn = PlayerPosition.wrapDegrees(to.yaw() - fromYaw);
 			return new Player(id, to.playerName(), to.dim(), fromX + (to.x() - fromX) * t, fromZ + (to.z() - fromZ) * t,
-					PlayerPosition.wrapDegrees(fromYaw + (float) (turn * t)));
+					PlayerPosition.wrapDegrees(fromYaw + (float) (turn * t)), to.activity());
 		}
 
 		boolean expired(long now) {

@@ -298,8 +298,11 @@ trail follower's memory) or `blocks/` (the blocks of mapped areas): copy them ov
 Several tEoE Map instances connected to the same server can share what they classify: the chunks loaded by one show
 up on the map of the others in less than a second, and an instance that joins the server later receives what the
 others collected in the meantime. Every instance keeps its own full copy of the map, so nothing is lost when one of
-them closes. Only chunks and player positions are shared (old, new, pre-1.12 and the Nether's recently loaded
-chunks): checkpoints, pins, drawings, hidden areas and navigation queues stay on each instance.
+them closes. Only these are shared: chunks (old, new, pre-1.12 and the Nether's recently loaded ones), player
+positions and what each player is doing (the current navigation action with its goal, the goals left, distance and
+estimated time; the [web console](#web-console) shows it). Whoever has the token can therefore see where your players
+are and where they are going. Checkpoints, pins, drawings, hidden areas and the full navigation queues stay on each
+instance.
 
 **Other players.** The players of the other instances on the same server show up on the map and on the minimap as
 orange arrows with their name, a few times per second (your alts while they fly, for example). An arrow appears only
@@ -357,12 +360,16 @@ or when another instance answers. The certificate and its private key are in `co
 that file.
 
 **The page.** Drag to move, scroll or pinch to zoom; the buttons at the top switch between Overworld, Nether and End.
-Click a player in the list to follow them. *Log out* closes the login of that browser; *Close all logins* in the
-settings closes all of them at once (whoever knows the token can log in again: change it to keep someone out). A login
-expires after 12 hours without use.
+Click a player in the list to follow them. The list also tells what every player is doing: running, paused, waiting
+(actions only in another dimension) or no actions, with the current action, the goals left, the distance and the
+estimated time. The current goal is a circle on the map, joined to its player by a dashed line. *Unknown activity*
+means that the other instance has an older version of the mod. *Log out* closes the login of that browser; *Close all
+logins* in the settings closes all of them at once (whoever knows the token can log in again: change it to keep
+someone out). A login expires after 12 hours without use.
 
 **Hidden areas** of the instance that answers are removed before anything is sent: no chunks and, unlike in the game,
-no players either (they stay in the list as *position hidden*). Hidden areas are not shared, so every instance hides
+no players either (they stay in the list as *position hidden*, without goal, distance or time). A goal inside a hidden
+area is shown only as *goal hidden*. Hidden areas are not shared, so every instance hides
 only its own. An empty rectangle among explored chunks, or an arrow that disappears, can still tell that something is
 there.
 

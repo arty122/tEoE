@@ -2,6 +2,7 @@ package com.teoe.map.console;
 
 import com.teoe.map.core.DimKey;
 import com.teoe.map.hide.HiddenMask;
+import com.teoe.map.link.PlayerActivity;
 import com.teoe.map.render.TilePixels;
 
 import org.jetbrains.annotations.Nullable;
@@ -9,6 +10,8 @@ import org.jetbrains.annotations.Nullable;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Che cosa togliere dalla console per le aree nascoste (WP-134), sull'istanza e prima dell'invio: la pagina non riceve
@@ -24,6 +27,9 @@ import java.util.function.Supplier;
 public final class HiddenFilter {
 	/** Impronte al massimo: oltre si dimentica il tile usato da più tempo. */
 	private static final int MAX_KNOWN = 8192;
+
+	/** Un intero di un'etichetta, con o senza il punto delle migliaia. */
+	private static final Pattern COORD = Pattern.compile("-?\\d{1,3}(?:\\.\\d{3})+(?!\\d)|-?\\d+");
 
 	private final HiddenMask mask;
 	/** Tile nascosti in parte già mandati → impronta dei pixel visibili. */
@@ -59,6 +65,26 @@ public final class HiddenFilter {
 	/** {@code true} se il punto (in blocchi di {@code dim}) sta in un'area nascosta, anche collegata. */
 	public boolean hides(DimKey dim, double x, double z) {
 		return mask.hidesBlock(dim, (int) Math.floor(x), (int) Math.floor(z));
+	}
+
+	/**
+	 * {@code true} se l'etichetta dell'azione dice un punto in un'area nascosta (WP-135): una spirale ha nell'etichetta il
+	 * suo centro, che può stare nella base anche quando il goal corrente ne è già fuori. Vale per i tipi con le coordinate
+	 * nell'etichetta ({@code CoordText.label}: i primi due numeri, X e Z) e per quelli sconosciuti.
+	 */
+	boolean hidesLabel(DimKey dim, PlayerActivity.Task t) {
+		return switch (t.kind()) {
+			case AREA_SCAN, TRAIL_SCAN, TRAIL_FOLLOW -> false;
+			case GOTO, FINISH, SPIRAL, OTHER -> {
+				Matcher m = COORD.matcher(t.label());
+				Double x = m.find() ? number(m.group()) : null;
+				yield x != null && m.find() && hides(dim, x, number(m.group()));
+			}
+		};
+	}
+
+	private static double number(String grouped) {
+		return Double.parseDouble(grouped.replace(".", ""));
 	}
 
 	/**

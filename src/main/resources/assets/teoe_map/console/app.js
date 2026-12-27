@@ -281,7 +281,7 @@
 		li.dataset.id = id;
 		const b = document.createElement('button');
 		b.type = 'button';
-		b.append(span('name'), span('detail'));
+		b.append(span('name'), span('detail'), span('detail doing'), span('detail left'));
 		b.addEventListener('click', () => {
 			const p = players.get(id);
 			if (!p || p.hidden) {
@@ -310,6 +310,41 @@
 		set(b.querySelector('.name'), p.self ? page('you', p.name) : p.name);
 		set(b.querySelector('.detail'), p.hidden ? page('hidden')
 			: `${shown ? dimName(p.dim) : p.dim}: ${coords(p.x, p.z)}`);
+		const [doing, left] = activityText(p.activity);
+		set(b.querySelector('.doing'), doing);
+		set(b.querySelector('.left'), left);
+	}
+
+	/** Due righe: che cosa fa, e quanto gli manca. L'etichetta è testo di un'altra istanza. */
+	function activityText(a) {
+		if (!a) {
+			return [page('activity.unknown'), ''];
+		}
+		if (a.state === 'idle') {
+			return [page('activity.none'), ''];
+		}
+		const state = 'nav.state.' + a.state;
+		const doing = strings['teoe_map.' + state] ? [text(state)] : []; // uno stato di una versione futura
+		if (!a.kind) {
+			return [doing.join(''), ''];
+		}
+		const kind = a.kind === 'trail_follow' ? 'action.nav_follow' : 'nav.kind.' + a.kind;
+		doing.push(a.label || (strings['teoe_map.' + kind] ? text(kind) : page('kind.other')));
+		const left = [];
+		if (a.goalHidden) {
+			left.push(page('goal.hidden'));
+		}
+		if (a.kind !== 'trail_follow' || a.tasks > 1) { // quanti goal ha una trail non si sa
+			left.push(a.goals === 1 ? page('goal') : page('goals', group(a.goals)));
+		}
+		const least = value => a.minimum ? text('nav.distance.min', value) : value;
+		if (a.tenths !== undefined) {
+			left.push(least(text('nav.distance.km', Math.floor(a.tenths / 10), a.tenths % 10)));
+		}
+		if (a.eta) {
+			left.push(least(text(a.eta[0].slice('teoe_map.'.length), ...a.eta.slice(1))));
+		}
+		return [doing.join(' · '), left.join(' · ')];
 	}
 
 	function set(element, value) {
@@ -463,12 +498,16 @@
 		const s = view.scale * dpr; // pixel veri per blocco
 		if (ready) {
 			drawTiles(w, h, s, now);
-			for (const p of players.values()) {
-				if (!p.hidden && p.dim === view.dim) {
-					const at = positionOf(p, now);
-					moving ||= at.moving;
-					drawPlayer(p, at, (at.x - view.x) * s + w / 2, (at.z - view.z) * s + h / 2, dpr);
+			const here = [...players.values()].filter(p => !p.hidden && p.dim === view.dim);
+			for (const p of here) { // sotto le frecce
+				if (p.activity?.goalX !== undefined) {
+					drawGoal(p, positionOf(p, now), w, h, s, dpr);
 				}
+			}
+			for (const p of here) {
+				const at = positionOf(p, now);
+				moving ||= at.moving;
+				drawPlayer(p, at, (at.x - view.x) * s + w / 2, (at.z - view.z) * s + h / 2, dpr);
 			}
 		}
 		if (moving) {
@@ -533,6 +572,63 @@
 		}
 	}
 
+	const playerColor = p => p.self ? '#ffffff' : '#ffa23c';
+
+	/** Il goal corrente (centro del blocco) e la linea tratteggiata dal giocatore. */
+	function drawGoal(p, at, w, h, s, dpr) {
+		const x0 = (at.x - view.x) * s + w / 2;
+		const y0 = (at.z - view.z) * s + h / 2;
+		const x1 = (p.activity.goalX + 0.5 - view.x) * s + w / 2;
+		const y1 = (p.activity.goalZ + 0.5 - view.z) * s + h / 2;
+		ctx.save();
+		ctx.lineCap = 'butt';
+		const part = clip(x0, y0, x1, y1, w, h);
+		if (part) {
+			for (const [color, width] of [['rgba(0, 0, 0, 0.6)', 3.5], [playerColor(p), 1.5]]) {
+				ctx.beginPath();
+				ctx.moveTo(part[0], part[1]);
+				ctx.lineTo(part[2], part[3]);
+				ctx.setLineDash([7 * dpr, 6 * dpr]);
+				ctx.strokeStyle = color;
+				ctx.lineWidth = width * dpr;
+				ctx.stroke();
+			}
+		}
+		const m = 20 * dpr;
+		if (x1 > -m && y1 > -m && x1 < w + m && y1 < h + m) {
+			ctx.setLineDash([]);
+			ctx.beginPath();
+			ctx.arc(x1, y1, 6 * dpr, 0, 2 * Math.PI);
+			ctx.strokeStyle = '#000000';
+			ctx.lineWidth = 5 * dpr;
+			ctx.stroke();
+			ctx.strokeStyle = playerColor(p);
+			ctx.lineWidth = 2.5 * dpr;
+			ctx.stroke();
+		}
+		ctx.restore();
+	}
+
+	/** Il pezzo di segmento sullo schermo: un tratteggio lungo milioni di pixel bloccherebbe il browser. */
+	function clip(x0, y0, x1, y1, w, h) {
+		let from = 0;
+		let to = 1;
+		const dx = x1 - x0;
+		const dy = y1 - y0;
+		for (const [d, q] of [[-dx, x0], [dx, w - x0], [-dy, y0], [dy, h - y0]]) {
+			if (d === 0) {
+				if (q < 0) {
+					return null;
+				}
+			} else if (d < 0) {
+				from = Math.max(from, q / d);
+			} else {
+				to = Math.min(to, q / d);
+			}
+		}
+		return from < to ? [x0 + from * dx, y0 + from * dy, x0 + to * dx, y0 + to * dy] : null;
+	}
+
 	function drawPlayer(p, at, x, y, dpr) {
 		if (x < -40 * dpr || y < -40 * dpr || x > canvas.width + 40 * dpr || y > canvas.height + 40 * dpr) {
 			return;
@@ -548,7 +644,7 @@
 		ctx.lineTo(0, 4);
 		ctx.lineTo(-7, 8);
 		ctx.closePath();
-		ctx.fillStyle = p.self ? '#ffffff' : '#ffa23c';
+		ctx.fillStyle = playerColor(p);
 		ctx.strokeStyle = '#000000';
 		ctx.lineWidth = 1.5;
 		ctx.fill();

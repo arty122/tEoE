@@ -9,6 +9,9 @@ import com.teoe.map.core.WorldId;
 import com.teoe.map.link.LinkClient;
 import com.teoe.map.link.LinkStatus;
 import com.teoe.map.link.OtherPlayers;
+import com.teoe.map.link.PlayerActivity;
+import com.teoe.map.nav.NavActivity;
+import com.teoe.map.nav.Navigation;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -63,6 +66,7 @@ public final class LinkBinding {
 	};
 
 	// Solo main thread.
+	private static final NavActivity ACTIVITY = new NavActivity();
 	private static LinkClient.Settings settings = new LinkClient.Settings(false, "", false, LinkClient.DEFAULT_PORT);
 	private static @Nullable LinkClient client;
 	/** La sessione con una stanza (multiplayer), {@code null} fuori da un server. */
@@ -184,7 +188,12 @@ public final class LinkBinding {
 		if (player == null || dim == null) {
 			return;
 		}
-		lc.tickPosition(dim, player.getX(), player.getZ(), player.getYRot());
+		lc.tickPosition(dim, player.getX(), player.getZ(), player.getYRot(), activity(dim, player));
+	}
+
+	/** Main thread: che cosa sta facendo il giocatore in {@code dim} (WP-135), dalle code del mondo corrente. */
+	static PlayerActivity activity(DimKey dim, LocalPlayer player) {
+		return ACTIVITY.of(Navigation.queues(), dim, player.getX(), player.getZ(), Navigation.eta().speed());
 	}
 
 	/**
