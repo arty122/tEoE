@@ -16,6 +16,13 @@ public interface LinkStore {
 	/** Byte delle celle di un tile L0: 256 × 256 celle da 4 bit, stesso layout di {@code StateTile}. */
 	int TILE_CELL_BYTES = 256 * 256 / 2;
 
+	/**
+	 * {@code true} se {@code dim} è una dimensione che esiste sul server (WP-136). L'id arriva dalla rete: per una non
+	 * ammessa gli altri metodi non leggono né scrivono nulla ({@link #digests} vuoti, {@link #tileCells} {@code null},
+	 * merge scartati).
+	 */
+	boolean accepts(DimKey dim);
+
 	/** Digest dei tile L0 della dimensione con almeno una cella piena. */
 	CompletableFuture<TileDigests> digests(DimKey dim);
 

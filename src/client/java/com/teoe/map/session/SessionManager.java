@@ -5,6 +5,7 @@ import com.teoe.map.action.MapMessages;
 import com.teoe.map.compat.Chunks;
 import com.teoe.map.compat.LevelEvents;
 import com.teoe.map.config.TeoeMapConfig;
+import com.teoe.map.core.DimKey;
 import com.teoe.map.core.WorldId;
 import com.teoe.map.nav.follow.TrailLogs;
 import com.teoe.map.storage.IoExecutor;
@@ -20,10 +21,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.ChunkPos;
 
 import java.nio.file.Path;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Collectors;
 
 /**
  * Ciclo di vita delle {@link MapSession} (SPEC §5.4, §6): registra gli eventi di Fabric API e possiede gli executor
@@ -37,7 +40,8 @@ import java.util.concurrent.TimeoutException;
  * <p>
  * <b>Condivisione tra istanze</b> (WP-117, {@link LinkBinding}): al JOIN di un server, dopo l'apertura della sessione,
  * si entra nella stanza del mondo (in singleplayer no); al DISCONNECT (e al cambio di mondo) si esce prima di chiudere
- * lo storage; a {@code CLIENT_STOPPING} si chiudono peer e hub prima del flush finale.
+ * lo storage; dagli altri si accettano solo le dimensioni che il server dichiara al login (WP-136); a
+ * {@code CLIENT_STOPPING} si chiudono peer e hub prima del flush finale.
  */
 public final class SessionManager {
 	public static final String WORKER_THREAD_NAME = "teoe-map-classify";
@@ -103,6 +107,7 @@ public final class SessionManager {
 		if (old != null) {
 			if (old.worldId().equals(worldId)) {
 				// Secondo pacchetto di login sulla stessa connessione (es. proxy): la sessione continua.
+				old.setServerDimensions(serverDimensions(handler)); // WP-136: possono essere altre
 				old.syncLevel(handler.getLevel());
 				return;
 			}
@@ -115,11 +120,17 @@ public final class SessionManager {
 		Path root = client.gameDirectory.toPath().resolve(TeoeMapClient.MOD_ID).resolve(worldId.folderName());
 		TrailLogs trailLogs = new TrailLogs(root, io, TeoeMapConfig.get().navFollowLogSize, client::execute);
 		MapSession session = new MapSession(worldId, new MapStorage(root, io), worker, trailLogs);
+		session.setServerDimensions(serverDimensions(handler)); // WP-136: prima della stanza
 		session.syncLevel(handler.getLevel());
 		MapSession.setCurrent(session);
 		session.startTrailLogs();
 		TeoeMapClient.LOGGER.info("Sessione aperta: {} ({})", worldId.id(), root);
 		LinkBinding.enterWorld(session, client.hasSingleplayerServer()); // WP-117: stanza solo in multiplayer
+	}
+
+	/** Le dimensioni dichiarate dal server nel pacchetto di login (WP-136). */
+	private static Set<DimKey> serverDimensions(ClientPacketListener handler) {
+		return handler.levels().stream().map(MapSession::dimOf).collect(Collectors.toUnmodifiableSet());
 	}
 
 	/**
