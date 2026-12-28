@@ -302,6 +302,11 @@ public final class ConsoleServer implements AutoCloseable {
 			try {
 				route(x);
 			} catch (StatusException e) {
+				if (!x.getRequestMethod().equals("GET")) {
+					// Il corpo può non essere stato letto: se la richiesta dopo arriva insieme a lui, il server del JDK non
+					// si accorge di averla già e non risponde più su quella connessione.
+					h.set("Connection", "close");
+				}
 				x.sendResponseHeaders(e.status, -1);
 			}
 		} catch (IOException e) {
