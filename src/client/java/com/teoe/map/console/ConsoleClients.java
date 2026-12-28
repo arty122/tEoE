@@ -10,7 +10,7 @@ import java.util.Map;
 /**
  * Chi può collegarsi alla console e con quanti thread insieme (WP-137, guida §7.2).
  * <p>
- * <b>Indirizzi:</b> solo gli IPv4 di questo PC e delle reti locali ({@link #allowed}); la porta aperta in LAN accetta anche
+ * <b>Indirizzi:</b> solo questo PC e gli IPv4 delle reti locali ({@link #allowed}); la porta aperta in LAN accetta anche
  * IPv6, quindi il filtro sta qui e non nel socket.
  * <p>
  * <b>Conto:</b> il server del JDK dà a ogni connessione nuova un thread dall'handshake alla fine della prima richiesta. Il
@@ -27,7 +27,8 @@ final class ConsoleClients {
 
 	/**
 	 * {@code true} per {@code 127.0.0.0/8}, {@code 10.0.0.0/8}, {@code 172.16.0.0/12}, {@code 192.168.0.0/16} e
-	 * {@code 169.254.0.0/16}, anche scritti come IPv6 ({@code ::ffff:…}). Ogni altro IPv6 no.
+	 * {@code 169.254.0.0/16}, anche scritti come IPv6 ({@code ::ffff:…}), e per {@code ::1}: è questo PC, e {@code localhost}
+	 * di solito diventa quello. Ogni altro IPv6 no.
 	 */
 	static boolean allowed(InetAddress address) {
 		byte[] b = ipv4(address);
@@ -45,18 +46,21 @@ final class ConsoleClients {
 		};
 	}
 
-	/** L'indirizzo come chiave dei limiti: un IPv4 scritto come IPv6 è lo stesso indirizzo. */
+	/** L'indirizzo come chiave dei limiti: un IPv4 scritto come IPv6 è lo stesso indirizzo, e {@code ::1} è {@code 127.0.0.1}. */
 	static String key(InetAddress address) {
 		byte[] b = ipv4(address);
 		return b == null ? address.getHostAddress()
 				: (b[0] & 0xFF) + "." + (b[1] & 0xFF) + "." + (b[2] & 0xFF) + "." + (b[3] & 0xFF);
 	}
 
-	/** I 4 byte di un IPv4, anche dentro un IPv6; {@code null} per un IPv6 vero. */
+	/** I 4 byte di un IPv4, anche dentro un IPv6; {@code 127.0.0.1} per {@code ::1}; {@code null} per un altro IPv6. */
 	private static byte @Nullable [] ipv4(InetAddress address) {
 		byte[] b = address.getAddress();
 		if (address instanceof Inet4Address) {
 			return b;
+		}
+		if (address.isLoopbackAddress()) {
+			return new byte[]{127, 0, 0, 1};
 		}
 		for (int i = 0; i < 12; i++) {
 			if (b[i] != (i < 10 ? 0 : (byte) 0xFF)) {

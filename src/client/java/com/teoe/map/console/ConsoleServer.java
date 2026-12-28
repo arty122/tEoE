@@ -126,7 +126,7 @@ public final class ConsoleServer implements AutoCloseable {
 			InetAddress address = params.getClientAddress().getAddress();
 			if (!ConsoleClients.allowed(address)) {
 				if (warned.compareAndSet(false, true)) {
-					LOG.warn("Console: rifiutato {}, che non è un indirizzo IPv4 della rete locale (IPv6, VPN o internet). "
+					LOG.warn("Console: rifiutato {}, che non è questo PC né un indirizzo IPv4 della rete locale (IPv6, VPN o internet). "
 							+ "I prossimi rifiuti non si scrivono", address.getHostAddress());
 				}
 				throw new RefusedException();
