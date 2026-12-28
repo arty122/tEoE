@@ -414,7 +414,9 @@ public final class ConsoleBinding {
 			} catch (IllegalStateException e) {
 				return; // storage appena chiuso: al prossimo tick la console si chiude
 			}
-			state = new ConsoleState(session.worldId().id(), areasReady, filter, palette, dims, players(client));
+			TeoeMapConfig c = TeoeMapConfig.get();
+			state = new ConsoleState(session.worldId().id(), areasReady, filter, palette,
+					new ConsoleState.Overlay(c.overlayNetherAlpha, c.overlayInset), dims, players(client));
 			if (changed) {
 				changes.reset(); // dopo la pubblicazione (contratto di ConsoleSource)
 			}
