@@ -185,8 +185,8 @@ their name above.
   [Import from XaeroPlus](#import-from-xaeroplus)).
 - **Sharing between instances**: several instances of the mod on the same server, on one PC or on the LAN, see each
   other's chunks and players in real time (see [Sharing between instances](#sharing-between-instances)).
-- **Web console**: the map and the linked players in a browser, also from a phone on the LAN (see
-  [Web console](#web-console)).
+- **Web console**: the map and the linked players in a browser, also from a phone on the LAN, with new navigation goals
+  for your players (see [Web console](#web-console)).
 - **API** for other client mods (see [For developers](#api)).
 
 ## Configuration
@@ -309,8 +309,14 @@ orange arrows with their name, a few times per second (your alts while they fly,
 in the views that show that player's dimension: a player in the Nether is in the Nether view and in the overlay (×8),
 not in the Overworld view. Hover over an arrow to see the name and coordinates (`???` with *Hide coordinates*). The
 arrow of an instance that closes or leaves the server disappears within a few seconds. Like your own arrow, these
-arrows are not hidden by hidden areas and are not in the screenshots of the mod. *Show linked players* (at the bottom
-of the *Sharing* tab, on by default) hides them; your instance keeps sending its own position to the others.
+arrows are not hidden by hidden areas and are not in the screenshots of the mod. *Show linked players* (in the
+*Sharing* tab, on by default) hides them; your instance keeps sending its own position to the others.
+
+**Goals from the web console.** *Accept goals from the web console* (*Sharing* tab, off by default) lets the
+[web console](#web-console) of this instance, or of a linked one, add navigation goals to the queue of this instance.
+With it on, **whoever has the token can make your player move**: they can add goals and start the navigation, nothing
+else (no chat, no commands). It applies as soon as you save. At most 10 goals every 10 seconds are accepted from each
+instance.
 
 To turn it on, use the *Sharing* tab of the settings:
 
@@ -340,8 +346,9 @@ address (`2b2t.org` and `connect.2b2t.org` are two different rooms). The token i
 ### Web console
 
 The map of the server you are on and the players of the linked instances, live in a browser on the same computer or on
-another device of the LAN (a phone, for example). It is read-only: nothing can be changed from the page. It needs
-*Share between instances* turned on, and it is open only while the instance is on a server.
+another device of the LAN (a phone, for example). From the page you can also send a navigation goal to the players that
+accept it; nothing else can be changed. It needs *Share between instances* turned on, and it is open only while the
+instance is on a server.
 
 In the *Sharing* tab of the settings, open the *Web console* group:
 
@@ -372,11 +379,28 @@ its player by a dashed line. *Unknown activity* means that the other instance ha
 closes the login of that browser; *Close all logins* in the settings closes all of them at once (whoever knows the token
 can log in again: change it to keep someone out). A login expires after 12 hours without use.
 
+**New goals.** Right-click the map, or touch and hold for half a second, to send a goal to one of the players in the
+list, the one of this instance included. In the form you choose the player and can correct X and Z (from far away a
+pixel is hundreds of blocks). From the keyboard, press Enter with the map focused. The goal goes to the end of the
+queue of the dimension you are looking at, as with *Go here* in the game; from the overlay it goes to the queue of the
+dimension the player is in, and the coordinates are divided by 8 in the Nether. *Start navigation* also starts a paused
+navigation: it is already checked for a player with no actions. A new goal stops *Follow the trail* in the same queue;
+the page warns you before sending.
+
+- The player's instance must have *Accept goals from the web console* turned on (*Sharing* tab, off by default), even
+  when it is the one that shows the page. The game shows a chat message for every goal received.
+- The page tells whether the goal was queued and when it starts, or why it was refused. After *No answer* the goal may
+  be queued anyway: check the number of goals of that player in the list before trying again.
+- Update **all the instances**: if the player's instance or the hub runs an older version of the mod, goals get no
+  answer. Everything else keeps working.
+
 **Hidden areas** of the instance that answers are removed before anything is sent: no chunks and, unlike in the game,
 no players either (they stay in the list as *position hidden*, without goal, distance or time). A goal inside a hidden
 area is shown only as *goal hidden*. Hidden areas are not shared, so every instance hides
 only its own. An empty rectangle among explored chunks, or an arrow that disappears, can still tell that something is
-there.
+there. A goal sent to a hidden player only tells whether it was queued, not where the player is. A goal inside a hidden
+area is accepted without saying so, but once it is the current one the page shows *goal hidden*: whoever sends goals by
+trial and error can find the borders of the area.
 
 **Several instances on one computer** use the same port: the first one on the server opens the console, and when it
 leaves another one takes over within a few seconds (with its own certificate, so with a new warning).

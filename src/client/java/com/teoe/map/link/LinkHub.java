@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * come un peer qualunque (WP-117).
  * <ul>
  *   <li>{@code CELLS} e {@code POSITION} vanno a tutti i membri della stanza tranne il mittente (niente eco);</li>
+ *   <li>{@code DIRECT} (WP-139) va a un solo membro della stessa stanza, con l'id vero del mittente;</li>
  *   <li>all'ingresso in una stanza non vuota il nuovo si sincronizza con il <b>partner</b>, il membro entrato da più
  *   tempo: l'hub manda {@code SYNC_START} a tutti e due e instrada per id i messaggi della sincronizzazione; i
  *   {@code TILE_DATA} del nuovo vanno anche al resto della stanza (con id 0). Se il partner esce prima che la
@@ -298,6 +299,20 @@ public final class LinkHub implements AutoCloseable {
 		}
 	}
 
+	/** Consegna {@code d} al suo destinatario, se è nella stanza di {@code from}. */
+	private synchronized void toMember(Conn from, LinkProtocol.Direct d) {
+		if (from.room == null || d.payload().length > LinkProtocol.MAX_DIRECT) {
+			LOG.debug("Hub: scartato un messaggio diretto di {} byte da {}", d.payload().length, Long.toHexString(from.id));
+			return;
+		}
+		for (Conn m : from.room.members) {
+			if (m != from && m.id == d.otherId()) {
+				m.enqueue(LinkProtocol.encode(new LinkProtocol.Direct(from.id, d.payload())));
+				return;
+			}
+		}
+	}
+
 	private synchronized void routeSync(Conn from, int type, byte[] message) {
 		Sync s = syncs.get(LinkProtocol.syncIdOf(message));
 		if (s == null || (s.newcomer != from && s.partner != from)) {
@@ -408,6 +423,7 @@ public final class LinkHub implements AutoCloseable {
 				}
 				case LinkProtocol.Cells c -> toRoom(this, message);
 				case LinkProtocol.Position p -> toRoom(this, LinkProtocol.encode(new LinkProtocol.Position(id, p.payload())));
+				case LinkProtocol.Direct d -> toMember(this, d);
 				case LinkProtocol.Digests d -> routeSync(this, type, message);
 				case LinkProtocol.DigestsEnd d -> routeSync(this, type, message);
 				case LinkProtocol.TileRequest r -> routeSync(this, type, message);

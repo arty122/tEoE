@@ -14,6 +14,7 @@ import com.teoe.map.console.TileRef;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.hide.HiddenAreas;
 import com.teoe.map.hide.HiddenMask;
+import com.teoe.map.link.GoalMessage;
 import com.teoe.map.link.LinkCrypto;
 import com.teoe.map.link.LinkStatus;
 import com.teoe.map.link.OtherPlayers;
@@ -61,7 +62,8 @@ import java.util.concurrent.TimeoutException;
  * <p>
  * <b>Thread:</b> stato e istantanee solo dal main thread; avvio, certificato e chiusura sul thread daemon
  * {@value #THREAD_NAME} (uno, in ordine: la porta si chiude prima di riaprirla), il file del certificato su
- * {@code teoe-map-io}. I thread del server leggono solo i campi {@code volatile} di {@link Source}.
+ * {@code teoe-map-io}. I thread del server leggono solo i campi {@code volatile} di {@link Source}; un
+ * goal (WP-139) passa al main thread con {@link Source#goal}.
  */
 public final class ConsoleBinding {
 	static final String THREAD_NAME = "teoe-map-console";
@@ -344,6 +346,7 @@ public final class ConsoleBinding {
 
 	/** I dati di una sessione: il main thread li pubblica, i thread del server li leggono. */
 	private static final class Source implements ConsoleSource {
+		private static final String SELF = "self";
 		private final MapSession session;
 		// Numeri da un punto casuale: quelli di un'altra console non valgono mai qui.
 		final TileChanges changes = new TileChanges(LinkCrypto.randomLong() >>> 14);
@@ -381,6 +384,27 @@ public final class ConsoleBinding {
 		@Override
 		public Strings strings() {
 			return strings;
+		}
+
+		/** Passa al main thread (WP-139). Se il task si perde o arriva tardi, chi aspetta smette da solo. */
+		@Override
+		public CompletableFuture<GoalMessage.Outcome> goal(String player, GoalMessage.Goal goal) {
+			CompletableFuture<GoalMessage.Outcome> outcome = new CompletableFuture<>();
+			Minecraft.getInstance().execute(() -> {
+				if (outcome.isDone()) {
+					return; // la pagina ha già avuto TIMEOUT: non si accoda in ritardo
+				}
+				try {
+					if (LinkBinding.serverSession() == session) {
+						LinkBinding.sendGoal(player.equals(SELF) ? null : Long.parseUnsignedLong(player, 16), goal, outcome);
+					} else {
+						outcome.complete(GoalMessage.Outcome.of(GoalMessage.Result.NOT_READY));
+					}
+				} catch (RuntimeException e) {
+					outcome.completeExceptionally(e);
+				}
+			});
+			return outcome;
 		}
 
 		/** Main thread, a ogni tick: una nuova istantanea ogni {@value #PUBLISH_MILLIS} ms. */
@@ -427,7 +451,7 @@ public final class ConsoleBinding {
 			LocalPlayer p = client.player;
 			DimKey dim = session.activeDim();
 			if (p != null && dim != null) {
-				out.add(new ConsoleState.Player("self", client.getUser().getName(), true, dim, p.getX(), p.getZ(),
+				out.add(new ConsoleState.Player(SELF, client.getUser().getName(), true, dim, p.getX(), p.getZ(),
 						Mth.wrapDegrees(p.getYRot()), LinkBinding.activity(dim, p)));
 			}
 			for (OtherPlayers.Player o : LinkBinding.otherPlayers()) {

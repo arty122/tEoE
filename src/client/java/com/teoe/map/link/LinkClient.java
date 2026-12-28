@@ -10,11 +10,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.InetAddress;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.SplittableRandom;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.LongSupplier;
 import java.util.random.RandomGenerator;
 
@@ -35,6 +38,8 @@ import java.util.random.RandomGenerator;
  *   <li><b>Posizioni</b> (WP-118): {@link #tickPosition} a ogni tick manda la posizione del giocatore quando serve
  *   ({@link PositionSender}); quelle degli altri membri vanno, dal thread di rete, in {@link OtherPlayers}
  *   ({@link #otherPlayers()}).</li>
+ *   <li><b>Goal dalla console</b> (WP-139): {@link #sendGoal} chiede a un'altra istanza di accodarne uno e dà l'esito; le
+ *   richieste delle altre passano da {@link GoalLimit} sul thread di rete e poi da {@link Host#goal}.</li>
  *   <li><b>Messaggi</b> ({@link Notice}): solo ai cambi di stato e solo dentro un server (fuori finiscono nel log);
  *   all'ingresso in un server un problema in corso (token, versione, rete) si ripete una volta. Le entrate e le uscite
  *   dalla stanza si annunciano quando i membri restano fermi per {@value #MEMBERS_SETTLE_MILLIS} ms: un'istanza che
@@ -60,6 +65,8 @@ public final class LinkClient implements AutoCloseable {
 	public static final int MAX_PORT = 65534;
 	/** Quanto devono restare fermi i membri della stanza prima di annunciare entrate e uscite. */
 	static final long MEMBERS_SETTLE_MILLIS = 1_500;
+	/** Quanto si aspetta l'esito di un goal mandato a un'altra istanza (WP-139). */
+	public static final long GOAL_TIMEOUT_MILLIS = 5_000;
 	/** Prefisso delle chiavi dei messaggi in chat. */
 	static final String CHAT = "teoe_map.link.chat.";
 	/** Alfabeto del token generato: lettere e cifre senza quelle che si confondono (0/O, 1/l/I). */
@@ -91,6 +98,17 @@ public final class LinkClient implements AutoCloseable {
 
 		/** Un messaggio per la chat; chiamato sul main thread. */
 		void notice(Notice notice);
+
+		/**
+		 * Un goal mandato dalla console di un'altra istanza della stanza (WP-139); chiamato sul main thread.
+		 *
+		 * @param from il nome del suo giocatore nella stanza
+		 */
+		GoalMessage.Outcome goal(String from, GoalMessage.Goal goal);
+	}
+
+	/** Un goal mandato all'istanza {@code target}, in attesa dell'esito. */
+	private record PendingGoal(long target, long sentAt, CompletableFuture<GoalMessage.Outcome> outcome) {
 	}
 
 	/** Il tono di un messaggio in chat: {@code ERROR} va anche nel log. */
@@ -135,9 +153,11 @@ public final class LinkClient implements AutoCloseable {
 	 * non toccano {@link #others}.
 	 */
 	private volatile @Nullable String netRoom;
+	private final GoalLimit goalLimit = new GoalLimit();
 
 	// Solo main thread.
 	private final PositionSender positionSender = new PositionSender();
+	private final Map<Long, PendingGoal> pendingGoals = new HashMap<>();
 	private HubElection.Status electionStatus = new HubElection.Status(HubElection.State.SEARCHING, null, null, null);
 	private boolean started;
 	private boolean closed;
@@ -275,6 +295,7 @@ public final class LinkClient implements AutoCloseable {
 		closed = true;
 		netRoom = null;
 		others.clear();
+		dropGoals();
 		peer.close();
 		election.close();
 		LOG.info("Condivisione fermata");
@@ -335,6 +356,7 @@ public final class LinkClient implements AutoCloseable {
 		netRoom = worldId;
 		others.clear();
 		positionSender.reset();
+		dropGoals();
 	}
 
 	/**
@@ -386,8 +408,46 @@ public final class LinkClient implements AutoCloseable {
 		return others.players(clock.getAsLong());
 	}
 
-	/** Ogni tick: annuncia entrate e uscite dalla stanza quando i membri restano fermi. */
+	/**
+	 * Chiede all'istanza {@code target} della stanza di accodare {@code goal} (WP-139). {@code outcome} si completa sul main
+	 * thread, al più dopo {@value #GOAL_TIMEOUT_MILLIS} ms: {@code TIMEOUT} se non arriva risposta, se si esce dalla stanza
+	 * o se cade la connessione. Nessun nuovo tentativo.
+	 */
+	public void sendGoal(long target, GoalMessage.Goal goal, CompletableFuture<GoalMessage.Outcome> outcome) {
+		List<Member> list = members;
+		if (closed || !connected || list == null || target == instanceId
+				|| list.stream().noneMatch(m -> m.id() == target)) {
+			outcome.complete(GoalMessage.Outcome.of(GoalMessage.Result.GONE));
+			return;
+		}
+		long id = LinkCrypto.randomLong();
+		if (!peer.sendDirect(target, GoalMessage.encode(new GoalMessage.Request(id, goal)))) {
+			outcome.complete(GoalMessage.Outcome.of(
+					peer.isConnected() ? GoalMessage.Result.TOO_MANY : GoalMessage.Result.GONE));
+			return;
+		}
+		pendingGoals.put(id, new PendingGoal(target, clock.getAsLong(), outcome));
+	}
+
+	/** Gli esiti che non si possono più ricevere. */
+	private void dropGoals() {
+		pendingGoals.values().forEach(LinkClient::expire);
+		pendingGoals.clear();
+	}
+
+	private static void expire(PendingGoal p) {
+		p.outcome().complete(GoalMessage.Outcome.of(GoalMessage.Result.TIMEOUT));
+	}
+
+	/** Ogni tick: annuncia entrate e uscite dalla stanza quando i membri restano fermi e fa scadere i goal senza esito. */
 	public void tick() {
+		pendingGoals.values().removeIf(p -> {
+			if (clock.getAsLong() - p.sentAt() < GOAL_TIMEOUT_MILLIS) {
+				return false;
+			}
+			expire(p);
+			return true;
+		});
 		List<Member> now = members;
 		List<Member> before = reported;
 		if (closed || now == null || before == null || now == before
@@ -476,6 +536,7 @@ public final class LinkClient implements AutoCloseable {
 		hub = null;
 		members = null;
 		reported = null;
+		dropGoals();
 		switch (reason) {
 			case TOKEN, VERSION -> {
 				rejected = reason;
@@ -510,6 +571,31 @@ public final class LinkClient implements AutoCloseable {
 		} else {
 			membersChangedAt = clock.getAsLong();
 		}
+	}
+
+	void onGoalRequest(String worldId, long sender, GoalMessage.Request r) {
+		List<Member> list = members;
+		if (closed || !worldId.equals(room) || list == null) {
+			return; // usciti dalla stanza: la risposta non arriverebbe
+		}
+		list.stream().filter(m -> m.id() == sender).findFirst().ifPresent(from ->
+				reply(sender, r.id(), host.goal(LinkPeer.printable(from.playerName()), r.goal())));
+	}
+
+	/** Vale solo la risposta dell'istanza a cui si è chiesto. */
+	void onGoalReply(long sender, GoalMessage.Reply r) {
+		PendingGoal p = pendingGoals.get(r.id());
+		if (p == null || p.target() != sender) {
+			LOG.debug("Condivisione: esito di un goal non atteso da {}", Long.toHexString(sender));
+			return;
+		}
+		pendingGoals.remove(r.id());
+		p.outcome().complete(r.outcome());
+	}
+
+	/** Da qualunque thread. */
+	private void reply(long to, long id, GoalMessage.Outcome outcome) {
+		peer.sendDirect(to, GoalMessage.encode(new GoalMessage.Reply(id, outcome)));
 	}
 
 	void onSyncFinished(long otherId, boolean asNew, int received, int sent) {
@@ -590,6 +676,21 @@ public final class LinkClient implements AutoCloseable {
 				LOG.debug("Condivisione: posizione illeggibile da {}", Long.toHexString(senderId));
 			} else if (netRoom != null) {
 				others.update(senderId, p, clock.getAsLong());
+			}
+		}
+
+		@Override
+		public void direct(String worldId, long senderId, byte[] payload) {
+			switch (GoalMessage.decode(payload)) {
+				case null -> LOG.debug("Condivisione: messaggio diretto illeggibile da {}", Long.toHexString(senderId));
+				case GoalMessage.Request r -> {
+					if (goalLimit.admit(senderId, clock.getAsLong())) {
+						host.execute(() -> onGoalRequest(worldId, senderId, r));
+					} else {
+						reply(senderId, r.id(), GoalMessage.Outcome.of(GoalMessage.Result.TOO_MANY));
+					}
+				}
+				case GoalMessage.Reply r -> host.execute(() -> onGoalReply(senderId, r));
 			}
 		}
 
