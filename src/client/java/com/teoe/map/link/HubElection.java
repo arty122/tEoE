@@ -1,5 +1,7 @@
 package com.teoe.map.link;
 
+import com.teoe.map.core.LanAddresses;
+
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,6 +12,8 @@ import java.net.BindException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.StandardProtocolFamily;
+import java.nio.channels.ServerSocketChannel;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -30,7 +34,7 @@ import java.util.random.RandomGenerator;
  *   {@link Timing#jitterMillis}) dopo la perdita dell'hub. Niente UDP.</li>
  *   <li><b>Modo LAN:</b> ascolto degli annunci ({@link HubAnnouncement}) per {@link Timing#listenMillis} più il
  *   ritardo casuale; il primo annuncio valido e verificato → peer dell'indirizzo da cui arriva; nessuno → si apre
- *   {@code 0.0.0.0:<porta>} (riuscito → hub che si annuncia ogni {@link Timing#announceMillis}; occupata → peer di
+ *   {@code 0.0.0.0:<porta>}, solo IPv4 (riuscito → hub che si annuncia ogni {@link Timing#announceMillis}; occupata → peer di
  *   {@code 127.0.0.1}). Un hub che sente l'annuncio di un hub con la precedenza ({@link HubAnnouncement#outranks})
  *   lo verifica, chiude il proprio e ne diventa peer: i suoi peer perdono la connessione e rifanno la ricerca.</li>
  *   <li><b>Verifica</b> (WP-141, {@link Network#probe}): la firma di un annuncio non dice quando è stato mandato né da
@@ -38,6 +42,8 @@ import java.util.random.RandomGenerator;
  *   {@link Timing#probeMillis}; intanto lo stato non cambia e gli altri annunci si ignorano. Un hub che non la supera, o
  *   che poi rifiuta il peer ({@link #hubRejected}), si ignora per {@value #IGNORE_FIRST_MILLIS} ms la prima volta e per
  *   {@value #IGNORE_NEXT_MILLIS} dalla seconda di fila.</li>
+ *   <li><b>Indirizzi</b> (WP-142): un annuncio che non viene dalla rete locale o da {@code 100.64.0.0/10}
+ *   ({@link LanAddresses#isLocalOrShared}) si ignora prima della verifica.</li>
  *   <li><b>Hub di questa istanza:</b> si avvia con {@link HubStarter} dal {@link ServerSocket} già aperto e ci si
  *   collega a sé come peer ({@link #currentHub()} = {@code 127.0.0.1:<porta>}).</li>
  *   <li><b>Errori</b> (multicast non disponibile, nessuna interfaccia, errore del socket, hub che non parte, porta
@@ -245,6 +251,8 @@ public final class HubElection implements HubLocator, AutoCloseable {
 	// Solo thread dell'elezione.
 	private State state = State.SEARCHING;
 	private boolean begun;
+	/** Già scritto il warning di un annuncio da un indirizzo non ammesso (WP-142). */
+	private boolean warnedAddress;
 	private long deadline;
 	private @Nullable ServerSocket hubSocket;
 	private @Nullable AutoCloseable hub;
@@ -288,7 +296,9 @@ public final class HubElection implements HubLocator, AutoCloseable {
 		return new Network() {
 			@Override
 			public ServerSocket openHubPort(Mode mode, int port) throws IOException {
-				ServerSocket s = new ServerSocket();
+				// In LAN solo IPv4 (WP-142): un ServerSocket normale accetta anche IPv6, che può essere pubblico.
+				ServerSocket s = mode == Mode.LOCAL ? new ServerSocket()
+						: ServerSocketChannel.open(StandardProtocolFamily.INET).socket();
 				try {
 					s.bind(mode == Mode.LOCAL ? new InetSocketAddress(LOOPBACK, port) : new InetSocketAddress(port));
 					return s;
@@ -578,6 +588,16 @@ public final class HubElection implements HubLocator, AutoCloseable {
 		HubAnnouncement a = r.announcement();
 		if (a.hubId() == instanceId) {
 			return; // il proprio annuncio (loopback del multicast)
+		}
+		if (!LanAddresses.isLocalOrShared(r.from())) {
+			if (warnedAddress) {
+				LOG.debug("Condivisione: ignorato un annuncio da {}", r.from());
+			} else {
+				warnedAddress = true;
+				LOG.warn("Condivisione: ignorato un annuncio da {}: si seguono solo hub della rete locale (i prossimi si "
+						+ "ignorano senza avviso)", r.from());
+			}
+			return;
 		}
 		boolean follow = switch (state) {
 			// Finito l'ascolto non si comincia un'altra verifica: annunci falsi di continuo terrebbero ferma la ricerca.

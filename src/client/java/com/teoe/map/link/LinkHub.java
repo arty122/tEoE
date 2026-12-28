@@ -1,5 +1,6 @@
 package com.teoe.map.link;
 
+import com.teoe.map.core.LanAddresses;
 import com.teoe.map.link.LinkProtocol.HubInfo;
 import com.teoe.map.link.LinkProtocol.LinkException;
 import com.teoe.map.link.LinkProtocol.Member;
@@ -32,7 +33,9 @@ import java.util.concurrent.atomic.AtomicLong;
  *   tempo: l'hub manda {@code SYNC_START} a tutti e due e instrada per id i messaggi della sincronizzazione; i
  *   {@code TILE_DATA} del nuovo vanno anche al resto della stanza (con id 0). Se il partner esce prima che la
  *   sincronizzazione finisca (i due {@code SYNC_DONE}) se ne sceglie un altro e si ricomincia;</li>
- *   <li>ogni peer ha una coda di uscita limitata in byte: se si riempie (peer lento) l'hub lo disconnette.</li>
+ *   <li>ogni peer ha una coda di uscita limitata in byte: se si riempie (peer lento) l'hub lo disconnette;</li>
+ *   <li>una connessione che non viene dalla rete locale ({@link LanAddresses#isLocalOrShared}, WP-142) si chiude
+ *   subito.</li>
  * </ul>
  * <b>Thread:</b> uno per l'accettazione ({@code teoe-map-hub-accept}) e due per connessione
  * ({@code teoe-map-hub-<n>} legge, {@code teoe-map-hub-<n>-w} scrive), tutti daemon; lo stato delle stanze è
@@ -62,6 +65,8 @@ public final class LinkHub implements AutoCloseable {
 	private final Options options;
 	private final AtomicInteger connCounter = new AtomicInteger();
 	private volatile boolean closed;
+	/** Solo thread di accettazione: già scritto il warning di una connessione da un indirizzo non ammesso (WP-142). */
+	private boolean warnedAddress;
 
 	// Stato condiviso, protetto da "this".
 	private final Map<Long, Conn> conns = new HashMap<>();
@@ -154,10 +159,30 @@ public final class LinkHub implements AutoCloseable {
 				}
 				return;
 			}
+			if (!LanAddresses.isLocalOrShared(s.getInetAddress())) {
+				refuse(s);
+				continue;
+			}
 			Conn c = new Conn(s, connCounter.incrementAndGet());
 			Thread t = new Thread(c::readLoop, "teoe-map-hub-" + c.n);
 			t.setDaemon(true);
 			t.start();
+		}
+	}
+
+	/** Da fuori della rete locale (WP-142): si chiude senza leggere né mandare un byte e senza un thread. */
+	private void refuse(Socket s) {
+		if (warnedAddress) {
+			LOG.debug("Hub: rifiutata una connessione da {}", s.getInetAddress());
+		} else {
+			warnedAddress = true;
+			LOG.warn("Hub: rifiutata una connessione da {}: si accettano solo indirizzi della rete locale (le prossime si "
+					+ "rifiutano senza avviso)", s.getInetAddress());
+		}
+		try {
+			s.close();
+		} catch (IOException ignored) {
+			// chiusura
 		}
 	}
 
