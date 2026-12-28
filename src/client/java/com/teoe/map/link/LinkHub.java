@@ -385,6 +385,10 @@ public final class LinkHub implements AutoCloseable {
 				while (!closed) {
 					handle(ch.receive());
 				}
+			} catch (FrameChannel.PeerLeftException e) {
+				if (!closed) {
+					LOG.info("Hub: connessione {} chiusa: {}", socket.getRemoteSocketAddress(), e.getMessage());
+				}
 			} catch (LinkException e) {
 				if (!closed) {
 					LOG.warn("Hub: connessione {} chiusa: {} ({})", socket.getRemoteSocketAddress(), e.getMessage(),

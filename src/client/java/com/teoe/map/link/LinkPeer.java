@@ -293,6 +293,9 @@ public final class LinkPeer implements AutoCloseable {
 			safely(() -> listener.disconnected(r, d));
 			if (reason == LinkListener.Reason.IO || reason == LinkListener.Reason.TIMEOUT) {
 				locator.hubLost(hub);
+			} else if (!established && (reason == LinkListener.Reason.TOKEN || reason == LinkListener.Reason.VERSION
+					|| reason == LinkListener.Reason.PROTOCOL)) {
+				locator.hubRejected(hub);
 			}
 			if (reason == LinkListener.Reason.REKEY) {
 				continue;

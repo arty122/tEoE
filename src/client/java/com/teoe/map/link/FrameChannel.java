@@ -36,6 +36,17 @@ import java.nio.charset.StandardCharsets;
  * ognuno dei due è sincronizzato per conto suo.
  */
 public final class FrameChannel implements AutoCloseable {
+	/**
+	 * Il peer ha chiuso dopo il {@code CHALLENGE} senza mandare la sua prova: è la verifica di un hub annunciato
+	 * ({@link HubProbe}, WP-141), che è normale, o un token diverso.
+	 */
+	static final class PeerLeftException extends LinkException {
+		private PeerLeftException(IOException cause) {
+			super(LinkListener.Reason.TOKEN, "il peer ha chiuso durante l'handshake (verifica dell'hub o token diverso)",
+					cause);
+		}
+	}
+
 	private final Socket socket;
 	private final DataInputStream in;
 	private final OutputStream out;
@@ -71,8 +82,23 @@ public final class FrameChannel implements AutoCloseable {
 		}
 	}
 
-	private static FrameChannel peerHandshake(Socket socket, String token, long instanceId, int version,
-			int timeoutMillis) throws IOException {
+	/**
+	 * Solo la prima metà di {@link #connect}, per sapere se dall'altra parte c'è un hub con questo token (WP-141): si
+	 * ferma al {@code CHALLENGE} controllato, senza mandare la prova del peer. Il socket lo chiude chi chiama.
+	 *
+	 * @return l'id dell'hub
+	 * @throws LinkException come {@link #connect}
+	 */
+	static long probe(Socket socket, String token, long instanceId, int version, int timeoutMillis) throws IOException {
+		return greetHub(socket, token, instanceId, version, timeoutMillis).challenge().hubId();
+	}
+
+	/** La prima metà dell'handshake del peer: {@code challenge} ha la prova dell'hub già controllata. */
+	private record Greeting(DataInputStream in, OutputStream out, byte[] peerNonce, Challenge challenge) {
+	}
+
+	private static Greeting greetHub(Socket socket, String token, long instanceId, int version, int timeoutMillis)
+			throws IOException {
 		socket.setSoTimeout(timeoutMillis);
 		socket.setTcpNoDelay(true);
 		DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
@@ -98,6 +124,16 @@ public final class FrameChannel implements AutoCloseable {
 		if (!LinkCrypto.equal(expected, c.proof())) {
 			throw new LinkException(LinkListener.Reason.TOKEN, "l'hub ha un altro token");
 		}
+		return new Greeting(in, out, peerNonce, c);
+	}
+
+	private static FrameChannel peerHandshake(Socket socket, String token, long instanceId, int version,
+			int timeoutMillis) throws IOException {
+		Greeting g = greetHub(socket, token, instanceId, version, timeoutMillis);
+		DataInputStream in = g.in();
+		OutputStream out = g.out();
+		byte[] peerNonce = g.peerNonce();
+		Challenge c = g.challenge();
 		writePlain(out, new Proof(proof(token, "peer", version, instanceId, c.hubId(), peerNonce, c.nonce())));
 
 		Handshake result = readPlain(in);
@@ -156,8 +192,8 @@ public final class FrameChannel implements AutoCloseable {
 		try {
 			second = readPlain(in);
 		} catch (EOFException | SocketException e) {
-			// Il peer chiude senza prova quando la nostra non torna: quasi sempre un token diverso.
-			throw new LinkException(LinkListener.Reason.TOKEN, "il peer ha chiuso durante l'handshake (token diverso?)", e);
+			// Il peer chiude senza prova quando voleva solo verificare l'hub (WP-141) o quando la nostra non torna.
+			throw new PeerLeftException(e);
 		}
 		if (!(second instanceof Proof p)) {
 			throw new LinkException(LinkListener.Reason.PROTOCOL, "messaggio inatteso: " + second);

@@ -482,6 +482,7 @@
 	"teoe_map.link.chat.lost": "tEoE Map: collegamento con l'hub della condivisione perso, nuovo tentativo in corso",
 	"teoe_map.link.chat.token": "tEoE Map: condivisione rifiutata, il token è diverso da quello dell'hub",
 	"teoe_map.link.chat.version": "tEoE Map: condivisione rifiutata, l'hub ha un'altra versione di tEoE Map",
+	"teoe_map.link.chat.hub_unreachable": "tEoE Map: trovato un altro hub in LAN (%s), ma non riesco a collegarmi: controlla il firewall di quel PC (porta TCP %s) e che la mod sia aggiornata su tutti i PC",
 	"teoe_map.link.chat.port_busy": "tEoE Map: condivisione non disponibile, la porta %s è occupata da un altro programma",
 	"teoe_map.link.chat.multicast": "tEoE Map: condivisione non disponibile, la rete LAN non ha il multicast",
 	"teoe_map.link.chat.network": "tEoE Map: condivisione non disponibile per un errore di rete (dettagli nel log)",
