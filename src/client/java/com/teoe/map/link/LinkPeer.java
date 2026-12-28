@@ -41,6 +41,8 @@ import java.util.concurrent.TimeUnit;
  *   {@link Options#reconnectMaxMillis()}; al rientro si rientra nella stanza e si risincronizza.</li>
  *   <li><b>Dimensioni sconosciute</b> (WP-136): celle, digest e tile di una dimensione che lo store non ammette
  *   ({@link LinkStore#accepts}) si scartano con un warning per stanza; la connessione resta aperta.</li>
+ *   <li><b>Coordinate oltre il bordo del mondo</b> (WP-140, {@link RemoteMerge#tileInWorld}): stessa cosa per la singola
+ *   cella e il singolo tile, con un warning suo.</li>
  * </ul>
  * <b>Thread:</b> {@code teoe-map-net} fa la logica e le scritture, {@code teoe-map-net-read} legge i frame; i metodi
  * pubblici si chiamano da qualunque thread e non bloccano. Le callback di {@link LinkListener} arrivano su
@@ -100,6 +102,8 @@ public final class LinkPeer implements AutoCloseable {
 
 	/** Solo thread di rete: {@code joinToken} della stanza che ha già il warning della dimensione non ammessa (WP-136). */
 	private int warnedJoin;
+	/** Come {@link #warnedJoin}, per le coordinate oltre il bordo del mondo (WP-140). */
+	private int warnedCoordsJoin;
 
 	public LinkPeer(String token, long instanceId, HubLocator locator, LinkListener listener, Options options) {
 		if (token == null || token.isEmpty()) {
@@ -332,6 +336,51 @@ public final class LinkPeer implements AutoCloseable {
 		return false;
 	}
 
+	/** Thread di rete: {@code true} se il tile L0 sta nel mondo (WP-140), altrimenti come {@link #accepts}. */
+	private boolean tileInWorld(Room r, DimKey dim, int tileX, int tileZ) {
+		if (RemoteMerge.tileInWorld(tileX, tileZ)) {
+			return true;
+		}
+		warnCoords(r, dim, "tile", tileX, tileZ);
+		return false;
+	}
+
+	/** Thread di rete: {@code cells} senza le celle oltre il bordo del mondo (WP-140); lo stesso oggetto se non ce ne sono. */
+	private CellBatch cellsInWorld(Room r, DimKey dim, CellBatch cells) {
+		long[] pos = cells.positions();
+		int kept = 0;
+		for (long p : pos) {
+			int cx = CellBatch.unpackX(p);
+			int cz = CellBatch.unpackZ(p);
+			if (RemoteMerge.cellInWorld(cx, cz)) {
+				kept++;
+			} else {
+				warnCoords(r, dim, "chunk", cx, cz);
+			}
+		}
+		if (kept == pos.length) {
+			return cells;
+		}
+		long[] keptPos = new long[kept];
+		byte[] keptStates = new byte[kept];
+		int n = 0;
+		for (int i = 0; i < pos.length; i++) {
+			if (RemoteMerge.cellInWorld(CellBatch.unpackX(pos[i]), CellBatch.unpackZ(pos[i]))) {
+				keptPos[n] = pos[i];
+				keptStates[n++] = cells.states()[i];
+			}
+		}
+		return new CellBatch(keptPos, keptStates);
+	}
+
+	private void warnCoords(Room r, DimKey dim, String what, int x, int z) {
+		if (warnedCoordsJoin != r.joinToken()) {
+			warnedCoordsJoin = r.joinToken();
+			LOG.warn("Condivisione: dati scartati oltre il bordo del mondo in {}: {} {}, {} (i prossimi si scartano senza "
+					+ "avviso)", printable(dim.id()), what, x, z);
+		}
+	}
+
 	/** Testo di un'altra istanza per il log: accorciato, con i soli caratteri ASCII stampabili. */
 	static String printable(String s) {
 		String cut = s.length() > MAX_LOGGED_ID ? s.substring(0, MAX_LOGGED_ID) + "..." : s;
@@ -555,7 +604,10 @@ public final class LinkPeer implements AutoCloseable {
 			switch (m) {
 				case LinkProtocol.Cells c -> {
 					if (accepts(r, c.dim())) {
-						r.store().applyCells(c.dim(), c.cells());
+						CellBatch cells = cellsInWorld(r, c.dim(), c.cells());
+						if (cells.size() > 0) {
+							r.store().applyCells(c.dim(), cells);
+						}
 					}
 				}
 				case LinkProtocol.Position p -> safely(() -> listener.position(p.senderId(), p.payload()));
@@ -568,7 +620,7 @@ public final class LinkPeer implements AutoCloseable {
 					if (s != null && accepts(r, d.dim())) {
 						s.pendingCompares++;
 						TileDigests theirs = d.digests();
-						s.mine(d.dim()).whenComplete((mine, err) -> post(() -> compare(s, d.dim(), theirs, mine, err)));
+						s.mine(d.dim()).whenComplete((mine, err) -> post(() -> compare(r, s, d.dim(), theirs, mine, err)));
 					}
 				}
 				case LinkProtocol.DigestsEnd d -> {
@@ -580,11 +632,16 @@ public final class LinkPeer implements AutoCloseable {
 				}
 				case LinkProtocol.TileRequest t -> {
 					// Non ammessa (WP-136): solo il warning. Lo store dà null e si risponde col tile vuoto, così chi ha
-					// chiesto finisce la sua sincronizzazione.
-					accepts(r, t.dim());
+					// chiesto finisce la sua sincronizzazione. Lo stesso, senza leggere lo store, per un tile oltre il bordo
+					// del mondo (WP-140).
+					boolean known = accepts(r, t.dim());
 					for (int i = 0; i < t.tileX().length; i++) {
 						int x = t.tileX()[i];
 						int z = t.tileZ()[i];
+						if (known && !tileInWorld(r, t.dim(), x, z)) {
+							sendTile(r, t.syncId(), t.dim(), x, z, null, null);
+							continue;
+						}
 						r.store().tileCells(t.dim(), x, z)
 								.whenComplete((cells, err) -> post(() -> sendTile(r, t.syncId(), t.dim(), x, z, cells, err)));
 					}
@@ -646,7 +703,7 @@ public final class LinkPeer implements AutoCloseable {
 			}
 		}
 
-		private void compare(SyncSession s, DimKey dim, TileDigests theirs, @Nullable TileDigests mine,
+		private void compare(Room r, SyncSession s, DimKey dim, TileDigests theirs, @Nullable TileDigests mine,
 				@Nullable Throwable err) throws IOException {
 			if (syncs.get(s.id) != s) {
 				return;
@@ -656,6 +713,9 @@ public final class LinkPeer implements AutoCloseable {
 			}
 			Map<Long, Long> index = s.index(dim, mine);
 			for (int i = 0; i < theirs.size(); i++) {
+				if (!tileInWorld(r, dim, theirs.tileX()[i], theirs.tileZ()[i])) {
+					continue; // WP-140: non si chiede mai
+				}
 				long key = CellBatch.pack(theirs.tileX()[i], theirs.tileZ()[i]);
 				Long d = index.get(key);
 				if (d == null || d != theirs.digest()[i]) {
@@ -708,7 +768,8 @@ public final class LinkPeer implements AutoCloseable {
 		}
 
 		private void receiveTile(Room r, LinkProtocol.TileData t) throws IOException {
-			boolean hasData = t.compressed().length > 0 && accepts(r, t.dim());
+			boolean hasData = t.compressed().length > 0 && accepts(r, t.dim())
+					&& tileInWorld(r, t.dim(), t.tileX(), t.tileZ());
 			if (hasData) {
 				try {
 					r.store().applyTile(t.dim(), t.tileX(), t.tileZ(), LinkProtocol.decompressTile(t.compressed()));

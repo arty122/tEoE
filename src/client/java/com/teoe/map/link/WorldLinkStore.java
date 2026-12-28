@@ -162,6 +162,9 @@ public final class WorldLinkStore implements LinkStore {
 	 * <p>
 	 * Con {@value #MAX_QUEUED_TILES} tile già in coda aspetta che il thread di IO ne unisca uno (contropressione verso
 	 * il peer, al più {@value #MAX_TILE_WAIT_MILLIS} ms): non va chiamato dal main thread.
+	 *
+	 * @throws IllegalArgumentException se {@code cells} non ha la lunghezza giusta o il tile è oltre il bordo del mondo
+	 *         (WP-140): {@link LinkPeer} lo controlla prima, perché un'eccezione qui chiude la connessione
 	 */
 	@Override
 	public void applyTile(DimKey dim, int tileX, int tileZ, byte[] cells) {
