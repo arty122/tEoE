@@ -1,8 +1,7 @@
 package com.teoe.map.console;
 
-import org.jetbrains.annotations.Nullable;
+import com.teoe.map.core.LanAddresses;
 
-import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.util.HashMap;
 import java.util.Map;
@@ -26,48 +25,20 @@ final class ConsoleClients {
 	private final ThreadLocal<String> counted = new ThreadLocal<>();
 
 	/**
-	 * {@code true} per {@code 127.0.0.0/8}, {@code 10.0.0.0/8}, {@code 172.16.0.0/12}, {@code 192.168.0.0/16} e
-	 * {@code 169.254.0.0/16}, anche scritti come IPv6 ({@code ::ffff:…}), e per {@code ::1}: è questo PC, e {@code localhost}
-	 * di solito diventa quello. Ogni altro IPv6 no.
+	 * {@code true} per gli IPv4 di {@link LanAddresses#isLocal} e per {@code ::1}: è questo PC, e {@code localhost} di
+	 * solito diventa quello. Ogni altro IPv6 no.
 	 */
 	static boolean allowed(InetAddress address) {
-		byte[] b = ipv4(address);
-		if (b == null) {
-			return false;
-		}
-		int first = b[0] & 0xFF;
-		int second = b[1] & 0xFF;
-		return switch (first) {
-			case 10, 127 -> true;
-			case 172 -> second >= 16 && second <= 31;
-			case 192 -> second == 168;
-			case 169 -> second == 254;
-			default -> false;
-		};
+		return address.isLoopbackAddress() || LanAddresses.isLocal(address);
 	}
 
 	/** L'indirizzo come chiave dei limiti: un IPv4 scritto come IPv6 è lo stesso indirizzo, e {@code ::1} è {@code 127.0.0.1}. */
 	static String key(InetAddress address) {
-		byte[] b = ipv4(address);
-		return b == null ? address.getHostAddress()
-				: (b[0] & 0xFF) + "." + (b[1] & 0xFF) + "." + (b[2] & 0xFF) + "." + (b[3] & 0xFF);
-	}
-
-	/** I 4 byte di un IPv4, anche dentro un IPv6; {@code 127.0.0.1} per {@code ::1}; {@code null} per un altro IPv6. */
-	private static byte @Nullable [] ipv4(InetAddress address) {
-		byte[] b = address.getAddress();
-		if (address instanceof Inet4Address) {
-			return b;
+		byte[] b = LanAddresses.ipv4(address);
+		if (b == null) {
+			return address.isLoopbackAddress() ? "127.0.0.1" : address.getHostAddress();
 		}
-		if (address.isLoopbackAddress()) {
-			return new byte[]{127, 0, 0, 1};
-		}
-		for (int i = 0; i < 12; i++) {
-			if (b[i] != (i < 10 ? 0 : (byte) 0xFF)) {
-				return null;
-			}
-		}
-		return new byte[]{b[12], b[13], b[14], b[15]};
+		return (b[0] & 0xFF) + "." + (b[1] & 0xFF) + "." + (b[2] & 0xFF) + "." + (b[3] & 0xFF);
 	}
 
 	/** Esegue un lavoro del server e alla fine libera il posto preso con {@link #enter}, se c'è. */
