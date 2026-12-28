@@ -15,7 +15,8 @@ import com.teoe.map.storage.DimensionStore;
  *   <li>ogni altro caso → nulla: ogni istanza tiene la propria cella (vince la prima classificazione).</li>
  * </ul>
  * Si scartano: {@code EMPTY}, gli id riservati (5..15, non si scrivono id sconosciuti arrivati da remoto) e un
- * {@code SOFT_OLD} fuori dal Nether (lì non esiste, GUIDE §4.2). Le celle remote non passano da
+ * {@code SOFT_OLD} fuori dal Nether (lì non esiste, GUIDE §4.2) e le celle oltre il bordo del mondo (WP-140,
+ * {@link #cellInWorld}). Le celle remote non passano da
  * {@code MapSession.Sink}: niente registro cronologico, niente {@code SoftOldWindow}, niente {@code ChunkEvents}.
  * <p>
  * <b>Thread:</b> si chiama dal thread di IO (come l'import): lì {@code reportInitial} completa la lettura del tile
@@ -24,14 +25,28 @@ import com.teoe.map.storage.DimensionStore;
  * {@code reportInitial} a dire se la cella era vuota.
  */
 public final class RemoteMerge {
-	/** Coordinate dei tile L0 ammesse, {@code [−2^23, 2^23 − 1]}: oltre, {@code tileX << 8} non sta in un {@code int}. */
-	static final int MIN_TILE_COORD = -(1 << 23);
-	static final int MAX_TILE_COORD = (1 << 23) - 1;
+	/**
+	 * Coordinate dei tile L0 ammesse da un'altra istanza (WP-140), uguali in tutte le dimensioni: i chunk
+	 * −1.875.200..1.875.199, cioè il bordo vanilla (±30.000.000 blocchi = ±1.875.000 chunk) arrotondato a tile interi.
+	 * Così celle e tile hanno lo stesso limite.
+	 */
+	static final int MIN_TILE_COORD = -7325;
+	static final int MAX_TILE_COORD = 7324;
 
 	private static final int SOFT_OLD_ID = CellState.SOFT_OLD.id();
 	private static final CellState[] STATES = {null, CellState.NEW, CellState.OLD, CellState.OLD_GEN, CellState.SOFT_OLD};
 
 	private RemoteMerge() {
+	}
+
+	/** {@code true} se il tile L0 sta nel mondo (WP-140). */
+	static boolean tileInWorld(int tileX, int tileZ) {
+		return tileX >= MIN_TILE_COORD && tileX <= MAX_TILE_COORD && tileZ >= MIN_TILE_COORD && tileZ <= MAX_TILE_COORD;
+	}
+
+	/** {@code true} se il chunk sta in un tile ammesso da {@link #tileInWorld} (WP-140). */
+	static boolean cellInWorld(int cx, int cz) {
+		return tileInWorld(cx >> Lod.TILE_SHIFT, cz >> Lod.TILE_SHIFT);
 	}
 
 	/**
@@ -41,7 +56,7 @@ public final class RemoteMerge {
 	 *         fuori dal thread di IO, true anche se poi non scrive, come {@link DimensionStore#reportRemoteSoftOld})
 	 */
 	public static boolean applyCell(DimensionStore store, int cx, int cz, int stateId) {
-		return applyCell(store, store.dim().isNether(), cx, cz, stateId);
+		return cellInWorld(cx, cz) && applyCell(store, store.dim().isNether(), cx, cz, stateId);
 	}
 
 	private static boolean applyCell(DimensionStore store, boolean nether, int cx, int cz, int stateId) {
@@ -60,7 +75,8 @@ public final class RemoteMerge {
 	}
 
 	/**
-	 * Merge di un blocco di celle remote (classificate in tempo reale da un'altra istanza).
+	 * Merge di un blocco di celle remote (classificate in tempo reale da un'altra istanza). Quelle oltre il bordo del
+	 * mondo si saltano ({@link LinkPeer} le ha già tolte: qui è la seconda difesa).
 	 *
 	 * @return le celle locali cambiate
 	 */
@@ -70,7 +86,9 @@ public final class RemoteMerge {
 		byte[] states = cells.states();
 		int changed = 0;
 		for (int i = 0; i < pos.length; i++) {
-			if (applyCell(store, nether, CellBatch.unpackX(pos[i]), CellBatch.unpackZ(pos[i]), states[i] & 0xFF)) {
+			int cx = CellBatch.unpackX(pos[i]);
+			int cz = CellBatch.unpackZ(pos[i]);
+			if (cellInWorld(cx, cz) && applyCell(store, nether, cx, cz, states[i] & 0xFF)) {
 				changed++;
 			}
 		}
@@ -83,8 +101,8 @@ public final class RemoteMerge {
 	 * cella per cella con le regole di {@link #applyCell}. I byte a zero si saltano.
 	 *
 	 * @return le celle locali cambiate
-	 * @throws IllegalArgumentException se {@code cells} non ha la lunghezza giusta o il tile è fuori dal mondo
-	 *         rappresentabile (coordinate fuori da {@code [−2^23, 2^23 − 1]})
+	 * @throws IllegalArgumentException se {@code cells} non ha la lunghezza giusta o il tile è oltre il bordo del
+	 *         mondo ({@link #tileInWorld})
 	 */
 	public static int applyTile(DimensionStore store, int tileX, int tileZ, byte[] cells) {
 		checkTile(tileX, tileZ, cells);
@@ -115,7 +133,7 @@ public final class RemoteMerge {
 		if (cells.length != LinkStore.TILE_CELL_BYTES) {
 			throw new IllegalArgumentException("tile di " + cells.length + " byte invece di " + LinkStore.TILE_CELL_BYTES);
 		}
-		if (tileX < MIN_TILE_COORD || tileX > MAX_TILE_COORD || tileZ < MIN_TILE_COORD || tileZ > MAX_TILE_COORD) {
+		if (!tileInWorld(tileX, tileZ)) {
 			throw new IllegalArgumentException("tile fuori dal mondo: " + tileX + ", " + tileZ);
 		}
 	}
