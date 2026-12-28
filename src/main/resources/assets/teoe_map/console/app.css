@@ -57,6 +57,7 @@ header {
 	right: 10px;
 	display: flex;
 	justify-content: space-between;
+	align-items: flex-start;
 	gap: 8px;
 	pointer-events: none;
 }
@@ -98,11 +99,11 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 }
 #coords { left: 10px; }
 #coords:empty { display: none; }
-#banner { left: 50%; transform: translateX(-50%); color: var(--accent); }
+#banner { bottom: 46px; /* sopra le coordinate */ left: 50%; transform: translateX(-50%); color: var(--accent); }
 
 @media (max-width: 640px) {
 	button { padding: 8px 10px; }
 	aside { top: auto; bottom: 10px; left: 10px; width: auto; max-height: 34%; }
 	#coords { display: none; }
-	#banner { bottom: auto; top: 60px; }
+	#banner { bottom: auto; top: 104px; } /* sotto le due righe di bottoni */
 }

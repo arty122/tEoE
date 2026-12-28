@@ -19,7 +19,8 @@ public final class ConsoleStrings {
 			"teoe_map.nav.state.running", "teoe_map.nav.state.paused", "teoe_map.nav.state.waiting",
 			"teoe_map.nav.distance.km", "teoe_map.nav.distance.min", "teoe_map.nav.eta.under_minute",
 			"teoe_map.nav.eta.minutes", "teoe_map.nav.eta.hours_minutes", "teoe_map.nav.eta.hours",
-			"teoe_map.view.overworld", "teoe_map.view.the_nether", "teoe_map.view.the_end");
+			"teoe_map.view.overworld", "teoe_map.view.the_nether", "teoe_map.view.overlay",
+			"teoe_map.view.the_end");
 
 	private ConsoleStrings() {
 	}

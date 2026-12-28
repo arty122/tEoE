@@ -19,13 +19,23 @@ import java.util.Locale;
  *
  * @param server  il server in cui è l'istanza
  * @param ready   le aree nascoste sono caricate; prima non si manda nulla
+ * @param overlay l'aspetto della vista overlay, dalla config (WP-138)
  * @param dims    le dimensioni con dati, tra quelle mostrate ({@link #SHOWN})
  * @param players tutti i giocatori, <b>anche nascosti</b>: li filtra {@link #json}
  */
-public record ConsoleState(String server, boolean ready, HiddenFilter filter, ColorPalette palette, List<DimKey> dims,
-		List<Player> players) {
-	/** Le viste della pagina. */
+public record ConsoleState(String server, boolean ready, HiddenFilter filter, ColorPalette palette, Overlay overlay,
+		List<DimKey> dims, List<Player> players) {
+	/** Le dimensioni che la pagina mostra. */
 	public static final List<DimKey> SHOWN = List.of(DimKey.OVERWORLD, DimKey.NETHER, DimKey.END);
+
+	/**
+	 * Come {@code render.ChunkLayerStyle} nell'overlay del gioco: la pagina compone le due dimensioni da sola.
+	 *
+	 * @param alpha opacità del Nether, 0..1
+	 * @param inset lato delle celle dell'Overworld rispetto al lato pieno, 0 < inset ≤ 1
+	 */
+	public record Overlay(float alpha, float inset) {
+	}
 
 	/**
 	 * @param id   l'id dell'istanza (stabile finché è collegata)
@@ -49,6 +59,10 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 		o.addProperty("ready", ready);
 		o.addProperty("cursor", changes.cursor());
 		o.addProperty("reload", changes.reload());
+		JsonObject look = new JsonObject();
+		look.addProperty("alpha", overlay.alpha());
+		look.addProperty("inset", overlay.inset());
+		o.add("overlay", look);
 		JsonArray d = new JsonArray();
 		dims.forEach(dim -> d.add(dim.id()));
 		o.add("dims", d);

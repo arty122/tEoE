@@ -13,7 +13,24 @@
 	const MIN_SCALE = 1 / 8192;
 	const MAX_SCALE = 4;
 	const LABEL = 'teoe-console v1 login'; // la stessa di ConsoleAuth
-	const DIMS = ['minecraft:overworld', 'minecraft:the_nether', 'minecraft:the_end'];
+	const OVERWORLD = 'minecraft:overworld';
+	const NETHER = 'minecraft:the_nether';
+	const END = 'minecraft:the_end';
+	const DIMS = [OVERWORLD, NETHER, END];
+	const NETHER_SCALE = 8; // blocchi dell'Overworld per blocco del Nether
+	const MIN_CELL = 3; // pixel veri: sotto, le tracce dell'overlay sono opache (tile_inset.fsh)
+	const PREPARE_BUDGET = 8; // ms per disegno per preparare le immagini dell'overlay
+
+	/**
+	 * Le viste, nell'ordine del gioco (ViewManager.cycle). `space`: la dimensione delle coordinate; `shows`: le
+	 * dimensioni mostrate, dall'alto in basso, con i blocchi della vista per ogni loro blocco.
+	 */
+	const VIEWS = [
+		{id: 'overworld', space: OVERWORLD, shows: [{dim: OVERWORLD, scale: 1}]},
+		{id: 'the_nether', space: NETHER, shows: [{dim: NETHER, scale: 1}]},
+		{id: 'overlay', space: OVERWORLD, shows: [{dim: OVERWORLD, scale: 1}, {dim: NETHER, scale: NETHER_SCALE}]},
+		{id: 'the_end', space: END, shows: [{dim: END, scale: 1}]},
+	];
 
 	const $ = id => document.getElementById(id);
 	const canvas = $('map');
@@ -32,9 +49,11 @@
 	let players = new Map(); // id → giocatore, con la posizione da cui scivola
 	let follow = null;
 	let centered = false;
-	const view = {dim: DIMS[0], x: 0, z: 0, scale: 0.25}; // centro in blocchi, pixel CSS per blocco
+	let overlay = {alpha: 1, inset: 1}; // aspetto della vista overlay, dalla config del gioco
+	const view = {kind: VIEWS[0], x: 0, z: 0, scale: 0.25}; // centro in blocchi di kind.space, pixel CSS per blocco
 
-	let tiles = new Map(); // chiave → {bitmap, loaded, loading, stale, retryAt}, dal meno usato
+	let tiles = new Map(); // chiave → {bitmap, overlay, loaded, loading, stale, retryAt, drawn}, dal meno usato
+	let draws = 0; // il numero del disegno in corso: un tile con questo in `drawn` è sullo schermo
 	let generation = 0; // cambia quando si ricarica tutto
 	let requests = 0;
 	let frame = 0;
@@ -117,6 +136,7 @@
 		$('app').hidden = false;
 		centered = false;
 		view.scale = 0.25;
+		openView(view.kind, 0, 0);
 		resize();
 		buildViews();
 		poll();
@@ -189,6 +209,7 @@
 	function apply(s) {
 		server = s.server;
 		ready = s.ready;
+		overlay = s.overlay;
 		if (ready) {
 			// Prima di essere pronta l'istanza non dice i tile cambiati: il numero si tiene solo da qui in poi.
 			if (s.reload) {
@@ -205,9 +226,7 @@
 			if (!centered) {
 				centered = true;
 				const self = s.players.find(p => p.self && !p.hidden);
-				view.x = self ? self.x : 0;
-				view.z = self ? self.z : 0;
-				setDim(self && DIMS.includes(self.dim) ? self.dim : DIMS[0]);
+				openView(viewOf(self?.dim) ?? VIEWS[0], self ? self.x : 0, self ? self.z : 0);
 			}
 		}
 		showBanner();
@@ -356,27 +375,87 @@
 	// ---------------------------------------------------------------- viste
 
 	function buildViews() {
-		$('views').replaceChildren(...DIMS.map(dim => {
+		$('views').replaceChildren(...VIEWS.map(kind => {
 			const b = document.createElement('button');
 			b.type = 'button';
-			b.dataset.dim = dim;
-			b.textContent = dimName(dim);
-			b.setAttribute('aria-pressed', String(dim === view.dim));
+			b.dataset.view = kind.id;
+			b.textContent = text('view.' + kind.id);
 			b.addEventListener('click', () => {
 				stopFollowing();
-				setDim(dim);
+				setView(kind);
 			});
 			return b;
 		}));
+		markView();
 	}
 
-	function setDim(dim) {
-		view.dim = dim;
+	function markView() {
 		for (const b of $('views').children) {
-			b.setAttribute('aria-pressed', String(b.dataset.dim === dim));
+			b.setAttribute('aria-pressed', String(b.dataset.view === view.kind.id));
+		}
+	}
+
+	/** La vista di una sola dimensione, undefined se la pagina non la mostra. */
+	const viewOf = dim => VIEWS.find(v => v.shows.length === 1 && v.space === dim);
+
+	/** I blocchi della vista attuale per un blocco di `dim`, undefined se la vista non la mostra. */
+	const scaleOf = dim => view.kind.shows.find(l => l.dim === dim)?.scale;
+
+	/**
+	 * La posizione unica di tutte le viste (SharedCamera del gioco): scala e centro in blocchi dell'Overworld per
+	 * Overworld, overlay e Nether; l'End ha un centro suo e la scala in comune. `applied` sono i valori dati alla vista
+	 * attuale, dopo i limiti dello zoom: si riprendono solo quelli cambiati da allora.
+	 */
+	const camera = {scale: 0, x: 0, z: 0, endX: 0, endZ: 0, applied: null};
+
+	/** Apre una vista in un punto e dimentica le posizioni delle altre. Lo zoom resta il numero che è. */
+	function openView(kind, x, z) {
+		Object.assign(view, {kind, x, z});
+		Object.assign(camera, {endX: 0, endZ: 0, applied: null});
+		markView();
+		redraw();
+	}
+
+	/** Passa a un'altra vista restando nello stesso punto del mondo, alla stessa scala. */
+	function setView(kind) {
+		if (kind !== view.kind) {
+			captureCamera();
+			view.kind = kind;
+			applyCamera();
+			markView();
 		}
 		redraw();
 	}
+
+	const unitOf = kind => kind.space === NETHER ? NETHER_SCALE : 1; // blocchi dell'Overworld per blocco della vista
+
+	function captureCamera() {
+		const unit = unitOf(view.kind);
+		const old = camera.applied;
+		if (view.scale !== old?.scale) {
+			camera.scale = view.scale / unit;
+		}
+		if (view.x !== old?.x || view.z !== old?.z) {
+			if (view.kind.space === END) {
+				camera.endX = view.x;
+				camera.endZ = view.z;
+			} else {
+				camera.x = view.x * unit;
+				camera.z = view.z * unit;
+			}
+		}
+	}
+
+	function applyCamera() {
+		const unit = unitOf(view.kind);
+		const end = view.kind.space === END;
+		view.scale = clampScale(camera.scale * unit);
+		view.x = end ? camera.endX : camera.x / unit;
+		view.z = end ? camera.endZ : camera.z / unit;
+		camera.applied = {scale: view.scale, x: view.x, z: view.z};
+	}
+
+	const clampScale = scale => Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
 
 	function stopFollowing() {
 		if (follow !== null) {
@@ -391,14 +470,23 @@
 
 	function clearTiles() {
 		generation++;
-		tiles.forEach(t => t.bitmap?.close());
+		tiles.forEach(free);
 		tiles = new Map();
 	}
 
-	/** Il tile, segnato come usato adesso. */
+	/** Libera le immagini di un tile. */
+	function free(t) {
+		t.bitmap?.close();
+		t.overlay?.bitmap.close();
+		t.bitmap = null;
+		t.overlay = null;
+	}
+
+	/** Il tile, segnato come usato dal disegno in corso. */
 	function touch(key) {
 		const t = tiles.get(key);
 		if (t) {
+			t.drawn = draws;
 			tiles.delete(key);
 			tiles.set(key, t);
 		}
@@ -408,7 +496,7 @@
 	async function load(key) {
 		let t = tiles.get(key);
 		if (!t) {
-			t = {bitmap: null, loaded: false, loading: false, stale: false, retryAt: 0};
+			t = {bitmap: null, overlay: null, loaded: false, loading: false, stale: false, retryAt: 0, drawn: 0};
 			tiles.set(key, t);
 		}
 		t.loading = true;
@@ -428,7 +516,7 @@
 				throw new Error('tile ' + r.status);
 			}
 			if (mine === generation && tiles.get(key) === t) {
-				t.bitmap?.close();
+				free(t);
 				t.bitmap = bitmap;
 				t.loaded = true;
 			} else {
@@ -444,14 +532,20 @@
 		redraw();
 	}
 
+	/**
+	 * Toglie i tile meno usati oltre MAX_TILES, mai quelli dell'ultimo disegno: su uno schermo grande possono essere di
+	 * più, e quelli tolti si richiederebbero al disegno dopo, senza fine.
+	 */
 	function evict() {
+		let extra = tiles.size - MAX_TILES;
 		for (const [key, t] of tiles) {
-			if (tiles.size <= MAX_TILES) {
+			if (extra <= 0) {
 				return;
 			}
-			if (!t.loading) {
-				t.bitmap?.close();
+			if (!t.loading && t.drawn !== draws) {
+				free(t);
 				tiles.delete(key);
+				extra--;
 			}
 		}
 	}
@@ -485,12 +579,13 @@
 		let moving = false;
 		const followed = players.get(follow);
 		if (followed) {
-			const p = positionOf(followed, now);
-			view.x = p.x;
-			view.z = p.z;
-			if (followed.dim !== view.dim && DIMS.includes(followed.dim)) {
-				setDim(followed.dim);
+			if (!scaleOf(followed.dim) && viewOf(followed.dim)) {
+				setView(viewOf(followed.dim));
 			}
+			const p = positionOf(followed, now);
+			const scale = scaleOf(followed.dim) ?? 1;
+			view.x = p.x * scale;
+			view.z = p.z * scale;
 		}
 		ctx.setTransform(1, 0, 0, 1, 0, 0);
 		ctx.clearRect(0, 0, w, h);
@@ -498,7 +593,7 @@
 		const s = view.scale * dpr; // pixel veri per blocco
 		if (ready) {
 			drawTiles(w, h, s, now);
-			const here = [...players.values()].filter(p => !p.hidden && p.dim === view.dim);
+			const here = [...players.values()].filter(p => !p.hidden && scaleOf(p.dim));
 			for (const p of here) { // sotto le frecce
 				if (p.activity?.goalX !== undefined) {
 					drawGoal(p, positionOf(p, now), w, h, s, dpr);
@@ -506,8 +601,9 @@
 			}
 			for (const p of here) {
 				const at = positionOf(p, now);
+				const scale = scaleOf(p.dim);
 				moving ||= at.moving;
-				drawPlayer(p, at, (at.x - view.x) * s + w / 2, (at.z - view.z) * s + h / 2, dpr);
+				drawPlayer(p, at, (at.x * scale - view.x) * s + w / 2, (at.z * scale - view.z) * s + h / 2, dpr);
 			}
 		}
 		if (moving) {
@@ -515,38 +611,37 @@
 		}
 	}
 
+	/**
+	 * I tile della vista, dalla dimensione di sopra a quella di sotto: con `destination-over` il Nether finisce sotto
+	 * quello che c'è già, quindi le tracce dell'overlay si ritagliano sul canvas stesso, prima di disegnarlo.
+	 */
 	function drawTiles(w, h, s, now) {
-		const chunksPerPixel = 1 / (16 * s);
-		const level = Math.min(MAX_LEVEL, Math.max(0, Math.floor(Math.log2(chunksPerPixel))));
-		const span = TILE * 16 * 2 ** level; // blocchi per tile
-		const left = view.x - w / 2 / s;
-		const top = view.z - h / 2 / s;
-		const x0 = Math.floor(left / span);
-		const z0 = Math.floor(top / span);
-		const x1 = Math.floor((left + w / s) / span);
-		const z1 = Math.floor((top + h / s) / span);
+		draws++;
+		prepareLeft = PREPARE_BUDGET;
+		const level = Math.min(MAX_LEVEL, Math.max(0, Math.floor(Math.log2(1 / (16 * s)))));
+		const both = view.kind.shows.length > 1;
+		const inset = Math.round(overlay.inset * 100) / 100; // come TilePipelines
+		const thin = both && inset < 1; // a grandezza piena il gioco non usa lo shader delle tracce
+		const cell = 16 * 2 ** level * s; // pixel veri per cella dell'Overworld
 		const missing = [];
-		for (let tz = z0; tz <= z1; tz++) {
-			for (let tx = x0; tx <= x1; tx++) {
-				const key = tileKey(view.dim, level, tx, tz);
-				const t = touch(key);
-				if (!t || (!t.loading && (t.stale || !t.loaded) && now >= t.retryAt)) {
-					missing.push({key, d: Math.hypot((tx + 0.5) * span - view.x, (tz + 0.5) * span - view.z)});
-				}
-				// bordi arrotondati uguali per i tile vicini: niente fessure
-				const px = Math.round((tx * span - left) * s);
-				const pz = Math.round((tz * span - top) * s);
-				const pw = Math.round(((tx + 1) * span - left) * s) - px;
-				const ph = Math.round(((tz + 1) * span - top) * s) - pz;
-				if (t?.loaded) {
-					if (t.bitmap) {
-						ctx.drawImage(t.bitmap, px, pz, pw, ph);
-					}
-				} else {
-					drawCoarser(level, tx, tz, px, pz, pw, ph);
+		const joined = new Set(); // i tile del Nether già disegnati insieme a quelli dell'Overworld
+		for (const {dim, scale} of view.kind.shows) {
+			// La stessa zona con i tile di questa dimensione: `scale` blocchi della vista per blocco (ChunkLayerStyle).
+			const grid = tileGrid(Math.max(0, level - Math.log2(scale)), scale, w, h, s);
+			if (both && dim === NETHER) {
+				ctx.globalCompositeOperation = 'destination-over';
+				ctx.globalAlpha = overlay.alpha;
+				drawDim(dim, grid, {solid: false, join: false, joined, missing, now});
+			} else {
+				// Dal livello 3 i tile delle due dimensioni hanno le stesse celle: una sola immagine per tutti e due.
+				drawDim(dim, grid, {solid: thin && cell < MIN_CELL, join: both && level >= 3, joined, missing, now});
+				if (thin) {
+					trim(grid, cell, inset, w, h);
 				}
 			}
 		}
+		ctx.globalCompositeOperation = 'source-over';
+		ctx.globalAlpha = 1;
 		missing.sort((a, b) => a.d - b.d);
 		for (const m of missing) {
 			if (requests >= MAX_REQUESTS) {
@@ -557,18 +652,140 @@
 		evict();
 	}
 
+	/**
+	 * I tile di un livello che toccano lo schermo: il primo e i bordi in pixel veri di tutti, arrotondati uguali per i
+	 * tile vicini, così non ci sono fessure.
+	 */
+	function tileGrid(level, scale, w, h, s) {
+		const span = TILE * 16 * 2 ** level * scale; // blocchi della vista per tile
+		const axis = (center, size) => {
+			const from = center - size / 2 / s;
+			const first = Math.floor(from / span);
+			const last = Math.floor((from + size / s) / span);
+			const edges = [];
+			for (let t = first; t <= last + 1; t++) {
+				edges.push(Math.round((t * span - from) * s));
+			}
+			return {first, edges};
+		};
+		return {level, span, x: axis(view.x, w), z: axis(view.z, h)};
+	}
+
+	/**
+	 * Disegna i tile di una dimensione e aggiunge a `missing` quelli da chiedere, con la distanza dal centro.
+	 * `solid`: celle opache; `join`: ogni tile insieme a quello del Nether che ha sotto, segnato in `joined`.
+	 */
+	function drawDim(dim, {level, span, x, z}, {solid, join, joined, missing, now}) {
+		for (let j = 0; j < z.edges.length - 1; j++) {
+			for (let i = 0; i < x.edges.length - 1; i++) {
+				const tx = x.first + i;
+				const tz = z.first + j;
+				const key = tileKey(dim, level, tx, tz);
+				const t = touch(key);
+				if (!t || (!t.loading && (t.stale || !t.loaded) && now >= t.retryAt)) {
+					missing.push({key, d: Math.hypot((tx + 0.5) * span - view.x, (tz + 0.5) * span - view.z)});
+				}
+				const px = x.edges[i];
+				const pz = z.edges[j];
+				const pw = x.edges[i + 1] - px;
+				const ph = z.edges[j + 1] - pz;
+				if (!t?.loaded) {
+					drawCoarser(dim, level, tx, tz, solid, px, pz, pw, ph);
+				} else if (t.bitmap && !joined.has(key)) {
+					const nether = join ? tileKey(NETHER, level - 3, tx, tz) : null;
+					const below = tiles.get(nether)?.bitmap ?? null;
+					const image = solid || below ? prepare(t, solid, below) : t.bitmap;
+					if (image && below) {
+						joined.add(nether);
+					}
+					ctx.drawImage(image ?? t.bitmap, px, pz, pw, ph);
+				}
+			}
+		}
+	}
+
 	/** Finché un tile non arriva si vede la sua parte di uno meno dettagliato già in memoria. */
-	function drawCoarser(level, tx, tz, px, pz, pw, ph) {
+	function drawCoarser(dim, level, tx, tz, solid, px, pz, pw, ph) {
 		for (let up = 1; level + up <= MAX_LEVEL; up++) {
-			const t = tiles.get(tileKey(view.dim, level + up, tx >> up, tz >> up));
-			if (t?.loaded) {
+			const key = tileKey(dim, level + up, tx >> up, tz >> up);
+			if (tiles.get(key)?.loaded) {
+				const t = touch(key);
 				const part = TILE >> up;
 				if (t.bitmap && part >= 1) {
-					ctx.drawImage(t.bitmap, (tx & (1 << up) - 1) * part, (tz & (1 << up) - 1) * part, part, part,
-						px, pz, pw, ph);
+					ctx.drawImage((solid ? prepare(t, true, null) : null) ?? t.bitmap, (tx & (1 << up) - 1) * part,
+						(tz & (1 << up) - 1) * part, part, part, px, pz, pw, ph);
 				}
 				return;
 			}
+		}
+	}
+
+	let prepareLeft = 0; // conta solo il tempo passato a preparare: così ogni disegno ne prepara almeno una
+
+	/**
+	 * L'immagine di un tile dell'Overworld per l'overlay: celle opache se `solid`, sopra l'immagine `below` del Nether se
+	 * c'è. Si prepara al primo uso e si tiene con il tile. null se il tempo di questo disegno è finito (al passaggio
+	 * all'overlay servono tutte insieme): si continua al prossimo.
+	 */
+	function prepare(t, solid, below) {
+		const alpha = below ? overlay.alpha : 1;
+		const old = t.overlay;
+		if (old && old.solid === solid && old.below === below && old.alpha === alpha) {
+			return old.bitmap;
+		}
+		if (prepareLeft <= 0) {
+			redraw();
+			return null;
+		}
+		const from = performance.now();
+		const c = new OffscreenCanvas(TILE, TILE).getContext('2d', {willReadFrequently: true});
+		c.drawImage(t.bitmap, 0, 0);
+		if (solid) {
+			const image = c.getImageData(0, 0, TILE, TILE);
+			for (let i = 3; i < image.data.length; i += 4) {
+				if (image.data[i]) {
+					image.data[i] = 255;
+				}
+			}
+			c.putImageData(image, 0, 0);
+		}
+		if (below) {
+			c.globalCompositeOperation = 'destination-over';
+			c.globalAlpha = alpha;
+			c.drawImage(below, 0, 0);
+		}
+		old?.bitmap.close();
+		t.overlay = {bitmap: c.canvas.transferToImageBitmap(), solid, below, alpha};
+		prepareLeft -= performance.now() - from;
+		return t.overlay.bitmap;
+	}
+
+	const strip = document.createElement('canvas').getContext('2d');
+
+	/**
+	 * Riduce le celle già disegnate al quadrato centrale di lato `inset`, con la regola di tile_inset.fsh: un pixel resta
+	 * se tocca quel quadrato, quindi ogni cella ne ha almeno uno. Righe e colonne sono indipendenti: due strisce di un
+	 * pixel con quello che va tolto, stirate su tutto lo schermo e contate dai bordi dei tile, come le celle.
+	 */
+	function trim(grid, cell, inset, w, h) {
+		const reach = (inset + 1 / cell) / 2;
+		if (reach > 0.5) {
+			return; // restano tutti
+		}
+		ctx.globalCompositeOperation = 'destination-out'; // 'destination-in' è più lento: passa da un livello intero
+		for (const [{edges}, size, sw, sh] of [[grid.x, w, w, 1], [grid.z, h, 1, h]]) {
+			const image = new ImageData(sw, sh);
+			for (let i = 0; i < edges.length - 1; i++) {
+				const cells = TILE / (edges[i + 1] - edges[i]);
+				for (let p = Math.max(0, edges[i]); p < Math.min(size, edges[i + 1]); p++) {
+					const u = (p + 0.5 - edges[i]) * cells;
+					image.data[p * 4 + 3] = Math.abs(u - Math.floor(u) - 0.5) < reach ? 0 : 255;
+				}
+			}
+			strip.canvas.width = sw;
+			strip.canvas.height = sh;
+			strip.putImageData(image, 0, 0);
+			ctx.drawImage(strip.canvas, 0, 0, w, h);
 		}
 	}
 
@@ -576,10 +793,11 @@
 
 	/** Il goal corrente (centro del blocco) e la linea tratteggiata dal giocatore. */
 	function drawGoal(p, at, w, h, s, dpr) {
-		const x0 = (at.x - view.x) * s + w / 2;
-		const y0 = (at.z - view.z) * s + h / 2;
-		const x1 = (p.activity.goalX + 0.5 - view.x) * s + w / 2;
-		const y1 = (p.activity.goalZ + 0.5 - view.z) * s + h / 2;
+		const scale = scaleOf(p.dim);
+		const x0 = (at.x * scale - view.x) * s + w / 2;
+		const y0 = (at.z * scale - view.z) * s + h / 2;
+		const x1 = ((p.activity.goalX + 0.5) * scale - view.x) * s + w / 2;
+		const y1 = ((p.activity.goalZ + 0.5) * scale - view.z) * s + h / 2;
 		ctx.save();
 		ctx.lineCap = 'butt';
 		const part = clip(x0, y0, x1, y1, w, h);
@@ -664,7 +882,7 @@
 
 	const pointers = new Map();
 
-	/** Il blocco sotto un punto della pagina. */
+	/** Il punto sotto un pixel della pagina, in blocchi della dimensione delle coordinate della vista (`kind.space`). */
 	function blockAt(cx, cy) {
 		const r = canvas.getBoundingClientRect();
 		return {
@@ -676,13 +894,20 @@
 	/** Zoom che tiene fermo il blocco sotto (cx, cy); mentre si segue un giocatore, il centro. */
 	function zoom(factor, cx, cy) {
 		const before = blockAt(cx, cy);
-		view.scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, view.scale * factor));
+		view.scale = clampScale(view.scale * factor);
 		if (follow === null) {
 			const after = blockAt(cx, cy);
 			view.x += before.x - after.x;
 			view.z += before.z - after.z;
 		}
 		redraw();
+	}
+
+	/** Le coordinate di un punto della vista; nell'overlay per tutte e due le dimensioni, come la barra del gioco. */
+	function coordsText({x, z}) {
+		const shows = view.kind.shows;
+		return shows.length === 1 ? coords(x, z)
+			: shows.map(({dim, scale}) => `${dimName(dim)}: ${coords(x / scale, z / scale)}`).join(' · ');
 	}
 
 	canvas.addEventListener('wheel', e => {
@@ -699,8 +924,7 @@
 
 	canvas.addEventListener('pointermove', e => {
 		if (e.pointerType === 'mouse') {
-			const b = blockAt(e.clientX, e.clientY);
-			$('coords').textContent = coords(b.x, b.z);
+			$('coords').textContent = coordsText(blockAt(e.clientX, e.clientY));
 		}
 		const p = pointers.get(e.pointerId);
 		if (!p) {

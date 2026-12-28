@@ -359,13 +359,16 @@ browser with the one in the tooltip of the status line. The warning comes back w
 or when another instance answers. The certificate and its private key are in `config/teoe_map_console.p12`: don't share
 that file.
 
-**The page.** Drag to move, scroll or pinch to zoom; the buttons at the top switch between Overworld, Nether and End.
-Click a player in the list to follow them. The list also tells what every player is doing: running, paused, waiting
-(actions only in another dimension) or no actions, with the current action, the goals left, the distance and the
-estimated time. The current goal is a circle on the map, joined to its player by a dashed line. *Unknown activity*
-means that the other instance has an older version of the mod. *Log out* closes the login of that browser; *Close all
-logins* in the settings closes all of them at once (whoever knows the token can log in again: change it to keep
-someone out). A login expires after 12 hours without use.
+**The page.** Drag to move, scroll or pinch to zoom; the buttons at the top switch between Overworld, Nether, Overlay
+OW+Nether and End. The overlay is the one of the game, with the opacity and the cell size of the *Overlay* group
+(*Colors* tab): players and goals of the Nether are drawn at ×8, and the coordinates under the pointer are given for
+both dimensions. Switching between Overworld, overlay and Nether keeps the same place of the world. Click a player in
+the list to follow them: in the overlay the view stays the same when they go through a Nether portal. The list also
+tells what every player is doing: running, paused, waiting (actions only in another dimension) or no actions, with the
+current action, the goals left, the distance and the estimated time. The current goal is a circle on the map, joined to
+its player by a dashed line. *Unknown activity* means that the other instance has an older version of the mod. *Log out*
+closes the login of that browser; *Close all logins* in the settings closes all of them at once (whoever knows the token
+can log in again: change it to keep someone out). A login expires after 12 hours without use.
 
 **Hidden areas** of the instance that answers are removed before anything is sent: no chunks and, unlike in the game,
 no players either (they stay in the list as *position hidden*, without goal, distance or time). A goal inside a hidden
