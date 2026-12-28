@@ -2,6 +2,7 @@ package com.teoe.map.console;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpsConfigurator;
@@ -10,6 +11,7 @@ import com.sun.net.httpserver.HttpsServer;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.Lod;
 import com.teoe.map.core.TileKey;
+import com.teoe.map.link.GoalMessage;
 import com.teoe.map.storage.TileSnapshot;
 
 import org.jetbrains.annotations.Nullable;
@@ -24,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
@@ -41,11 +44,15 @@ import java.util.function.LongSupplier;
 import javax.net.ssl.SSLContext;
 
 /**
- * Il server HTTPS della console (WP-134, guida §7.2), sul server del JDK ({@code jdk.httpserver}). Sola lettura.
+ * Il server HTTPS della console (WP-134, guida §7.2), sul server del JDK ({@code jdk.httpserver}).
  * <p>
  * <b>Percorsi:</b> senza accesso la pagina con i suoi file, {@code /api/strings}, {@code /api/challenge} e
- * {@code POST /api/login}; con una sessione ({@link ConsoleAuth}) {@code /api/state}, {@code /api/tile/…} e
- * {@code POST /api/logout}. Tutto il resto dei dati è 401.
+ * {@code POST /api/login}; con una sessione ({@link ConsoleAuth}) {@code /api/state}, {@code /api/tile/…},
+ * {@code POST /api/goal} e {@code POST /api/logout}. Tutto il resto dei dati è 401.
+ * <p>
+ * <b>Goal</b> (WP-139, {@link #goal}): l'unica richiesta che cambia qualcosa nel gioco. Il cookie {@code SameSite=Strict}
+ * non basta: per il browser un altro servizio sullo stesso indirizzo, con un'altra porta, è lo stesso sito; per questo
+ * si controlla anche {@code Origin}.
  * <p>
  * <b>Thread:</b> fino a {@value #THREADS} thread daemon {@code teoe-map-console-<n>}; leggono solo le istantanee di
  * {@link ConsoleSource}. Una connessione che non finisce la richiesta (i browser ne aprono in anticipo) tiene un thread
@@ -72,6 +79,9 @@ public final class ConsoleServer implements AutoCloseable {
 	/** Durata massima di una richiesta, dall'arrivo dei primi byte alla fine della risposta. */
 	static final int REQUEST_MILLIS = 15_000;
 	static final long TILE_TIMEOUT_MILLIS = 5_000;
+	static final long GOAL_TIMEOUT_MILLIS = 5_000;
+	/** Goal in attesa dell'esito al massimo: gli altri thread servono alla mappa. */
+	static final int GOALS_AT_ONCE = 4;
 	/** Tile cambiati controllati al massimo per richiesta dello stato (gli altri alla prossima). */
 	private static final int DRAIN = 256;
 	/** Il prefisso {@code __Host-} lega il cookie a questo indirizzo e lo ammette solo su HTTPS. */
@@ -167,6 +177,7 @@ public final class ConsoleServer implements AutoCloseable {
 	private final ConsoleClients clients;
 	private final Map<String, StaticFile> files;
 	private final Semaphore tileSlots = new Semaphore(TILES_AT_ONCE);
+	private final Semaphore goalSlots = new Semaphore(GOALS_AT_ONCE);
 
 	private ConsoleServer(HttpsServer server, ExecutorService executor, ScheduledExecutorService deadlines,
 			ConsoleSource source, ConsoleAuth auth, ConsoleClients clients, Map<String, StaticFile> files) {
@@ -291,6 +302,11 @@ public final class ConsoleServer implements AutoCloseable {
 			try {
 				route(x);
 			} catch (StatusException e) {
+				if (!x.getRequestMethod().equals("GET")) {
+					// Il corpo può non essere stato letto: se la richiesta dopo arriva insieme a lui, il server del JDK non
+					// si accorge di averla già e non risponde più su quella connessione.
+					h.set("Connection", "close");
+				}
 				x.sendResponseHeaders(e.status, -1);
 			}
 		} catch (IOException e) {
@@ -330,6 +346,13 @@ public final class ConsoleServer implements AutoCloseable {
 			case "/api/strings" -> {
 				method(x, "GET");
 				strings(x);
+			}
+			case "/api/goal" -> {
+				if (!auth.valid(session(x))) {
+					throw new StatusException(401);
+				}
+				method(x, "POST");
+				goal(x);
 			}
 			case "/favicon.ico" -> {
 				method(x, "GET");
@@ -386,6 +409,101 @@ public final class ConsoleServer implements AutoCloseable {
 			case DENIED -> throw new StatusException(401);
 			case BLOCKED -> throw new StatusException(429);
 		}
+	}
+
+	/** Un goal per un giocatore: aspetta l'esito al più {@value #GOAL_TIMEOUT_MILLIS} ms. */
+	private void goal(HttpExchange x) throws IOException, StatusException {
+		Headers h = x.getRequestHeaders();
+		String host = h.getFirst("Host");
+		List<String> origin = h.get("Origin");
+		if (host == null || origin == null || origin.size() != 1
+				|| !origin.getFirst().equalsIgnoreCase("https://" + host)) {
+			throw new StatusException(403);
+		}
+		String type = h.getFirst("Content-Type");
+		if (type == null || !type.split(";", 2)[0].strip().equalsIgnoreCase("application/json")) {
+			throw new StatusException(415);
+		}
+		byte[] body = x.getRequestBody().readNBytes(MAX_BODY + 1);
+		if (body.length > MAX_BODY) {
+			throw new StatusException(400);
+		}
+		String player;
+		GoalMessage.Goal goal;
+		try {
+			JsonObject o = JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
+			player = string(o, "player");
+			JsonPrimitive start = o.getAsJsonPrimitive("start");
+			if (!start.isBoolean()) {
+				throw new IllegalArgumentException("start");
+			}
+			goal = new GoalMessage.Goal(space(string(o, "space")), integer(o, "x"), integer(o, "z"), start.getAsBoolean());
+		} catch (RuntimeException e) {
+			throw new StatusException(400);
+		}
+		ConsoleState before = source.state();
+		if (before == null || !before.ready()) {
+			throw new StatusException(503);
+		}
+		if (before.player(player) == null) {
+			json(x, ConsoleState.json(GoalMessage.Outcome.of(GoalMessage.Result.GONE), true));
+			return;
+		}
+		if (!goalSlots.tryAcquire()) {
+			throw new StatusException(429);
+		}
+		GoalMessage.Outcome outcome;
+		try {
+			outcome = outcome(source.goal(player, goal));
+		} finally {
+			goalSlots.release();
+		}
+		// Prima e dopo: intanto il giocatore può essere entrato in un'area nascosta, o uscito.
+		ConsoleState now = source.state();
+		boolean overlay = goal.space() == GoalMessage.Space.OVERLAY;
+		json(x, ConsoleState.json(outcome, before.hides(player, overlay, outcome) || now == null
+				|| !now.ready() || now.hides(player, overlay, outcome)));
+	}
+
+	private static GoalMessage.Outcome outcome(CompletableFuture<GoalMessage.Outcome> pending) throws StatusException {
+		GoalMessage.Outcome none = GoalMessage.Outcome.of(GoalMessage.Result.TIMEOUT);
+		try {
+			return pending.get(GOAL_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+		} catch (TimeoutException e) {
+			return pending.complete(none) ? none : pending.join(); // arrivato proprio adesso
+		} catch (InterruptedException e) {
+			pending.complete(none);
+			Thread.currentThread().interrupt();
+			throw new StatusException(503); // la console si chiude
+		} catch (ExecutionException e) {
+			LOG.warn("Console: goal non riuscito", e);
+			throw new StatusException(500);
+		}
+	}
+
+	private static String string(JsonObject o, String key) {
+		JsonPrimitive p = o.getAsJsonPrimitive(key);
+		if (!p.isString()) {
+			throw new IllegalArgumentException(key);
+		}
+		return p.getAsString();
+	}
+
+	private static int integer(JsonObject o, String key) {
+		JsonPrimitive p = o.getAsJsonPrimitive(key);
+		if (!p.isNumber()) {
+			throw new IllegalArgumentException(key);
+		}
+		return p.getAsBigDecimal().intValueExact();
+	}
+
+	/** {@code overlay} o l'id di una dimensione mostrata. */
+	private static GoalMessage.Space space(String id) {
+		GoalMessage.Space s = id.equals("overlay") ? GoalMessage.Space.OVERLAY : GoalMessage.Space.of(new DimKey(id));
+		if (s == null) {
+			throw new IllegalArgumentException("vista sconosciuta");
+		}
+		return s;
 	}
 
 	/** I testi della pagina; dice anche se chi chiede ha già un accesso, così la pagina non deve provare e fallire. */

@@ -50,6 +50,8 @@ public final class LinkPeer implements AutoCloseable {
 	private static final Logger LOG = LoggerFactory.getLogger("teoe_map/link");
 	/** Messaggi ricevuti al massimo in attesa del thread di rete: oltre la lettura aspetta (contropressione TCP). */
 	private static final int MAX_PENDING_FRAMES = 256;
+	/** Messaggi diretti al massimo in attesa di partire (WP-139). */
+	static final int MAX_PENDING_DIRECT = 16;
 	/** Caratteri al massimo dell'id di una dimensione non ammessa nel log. */
 	private static final int MAX_LOGGED_ID = 64;
 
@@ -94,6 +96,7 @@ public final class LinkPeer implements AutoCloseable {
 	private int pendingCellCount;
 	private boolean droppedCells;
 	private byte @Nullable [] pendingPosition;
+	private final List<LinkProtocol.Direct> pendingDirect = new ArrayList<>();
 
 	/** Solo thread di rete: {@code joinToken} della stanza che ha già il warning della dimensione non ammessa (WP-136). */
 	private int warnedJoin;
@@ -178,6 +181,24 @@ public final class LinkPeer implements AutoCloseable {
 		}
 	}
 
+	/**
+	 * Manda un messaggio a un solo membro della stanza (WP-139). Senza connessione, senza stanza o con già
+	 * {@value #MAX_PENDING_DIRECT} in attesa non parte; quelli in attesa si perdono se la connessione cade o cambia la
+	 * stanza, e nessuno li rimanda: un comando non deve arrivare minuti dopo.
+	 *
+	 * @return {@code false} se non partirà
+	 */
+	public boolean sendDirect(long to, byte[] payload) {
+		synchronized (lock) {
+			if (active == null || room == null || pendingDirect.size() >= MAX_PENDING_DIRECT) {
+				return false;
+			}
+			pendingDirect.add(new LinkProtocol.Direct(to, payload.clone()));
+			wakeLocked();
+			return true;
+		}
+	}
+
 	@Override
 	public void close() {
 		Connection c;
@@ -200,6 +221,7 @@ public final class LinkPeer implements AutoCloseable {
 		pendingCells.clear();
 		pendingCellCount = 0;
 		pendingPosition = null;
+		pendingDirect.clear();
 	}
 
 	private void wakeLocked() {
@@ -450,6 +472,7 @@ public final class LinkPeer implements AutoCloseable {
 			Room r;
 			Map<DimKey, CellBuffer> cells;
 			byte[] position;
+			List<LinkProtocol.Direct> direct;
 			synchronized (lock) {
 				r = room;
 				if (pendingCells.isEmpty()) {
@@ -461,6 +484,8 @@ public final class LinkPeer implements AutoCloseable {
 				}
 				position = pendingPosition;
 				pendingPosition = null;
+				direct = List.copyOf(pendingDirect);
+				pendingDirect.clear();
 			}
 			if (r != sentRoom) {
 				changeRoom(r);
@@ -481,6 +506,9 @@ public final class LinkPeer implements AutoCloseable {
 			}
 			if (position != null) {
 				send(new LinkProtocol.Position(0, position));
+			}
+			for (LinkProtocol.Direct d : direct) {
+				send(d);
 			}
 		}
 
@@ -531,6 +559,7 @@ public final class LinkPeer implements AutoCloseable {
 					}
 				}
 				case LinkProtocol.Position p -> safely(() -> listener.position(p.senderId(), p.payload()));
+				case LinkProtocol.Direct d -> safely(() -> listener.direct(r.worldId(), d.otherId(), d.payload()));
 				case LinkProtocol.SyncStart s -> startSync(r, s);
 				case LinkProtocol.Digests d -> {
 					SyncSession s = syncs.get(d.syncId());

@@ -41,6 +41,8 @@ public final class LinkProtocol {
 	public static final int MAX_CELLS_PER_MESSAGE = 32_768;
 	/** Digest al massimo in un {@code DIGESTS} (16 byte l'uno). */
 	public static final int MAX_DIGESTS_PER_MESSAGE = 16_384;
+	/** Contenuto massimo di un {@code DIRECT} (WP-139): l'hub scarta i più grandi. */
+	public static final int MAX_DIRECT = 1024;
 	/** Byte al massimo di una stringa. */
 	public static final int MAX_STRING = 4096;
 
@@ -60,6 +62,7 @@ public final class LinkProtocol {
 	public static final byte T_PONG = 13;
 	public static final byte T_SYNC_DONE = 14;
 	public static final byte T_SYNC_STOP = 15;
+	public static final byte T_DIRECT = 16;
 
 	// Tipi dei messaggi in chiaro dell'handshake.
 	static final byte H_HELLO = 1;
@@ -206,7 +209,7 @@ public final class LinkProtocol {
 
 	/** Un messaggio dopo l'handshake. */
 	public sealed interface Message permits HubInfo, Join, Leave, Members, Cells, SyncStart, Digests, DigestsEnd,
-			TileRequest, TileData, Position, Ping, Pong, SyncDone, SyncStop, Unknown {
+			TileRequest, TileData, Position, Ping, Pong, SyncDone, SyncStop, Direct, Unknown {
 	}
 
 	/** Hub → peer, subito dopo l'handshake: id dell'hub, giocatore e PC dell'istanza che lo ospita. */
@@ -281,6 +284,15 @@ public final class LinkProtocol {
 
 	/** Hub → peer: la sincronizzazione è annullata (l'altro è uscito senza sostituti). */
 	public record SyncStop(long syncId) implements Message {
+	}
+
+	/**
+	 * Un messaggio per una sola istanza della stanza (WP-139); l'hub non legge il contenuto (al più {@link #MAX_DIRECT}
+	 * byte).
+	 *
+	 * @param otherId dal peer all'hub il destinatario, dall'hub al peer il mittente vero
+	 */
+	public record Direct(long otherId, byte[] payload) implements Message {
 	}
 
 	/** Un tipo che questa versione non conosce: si ignora. */
@@ -378,6 +390,11 @@ public final class LinkProtocol {
 				w.u8(T_SYNC_STOP);
 				w.i64(s.syncId());
 			}
+			case Direct d -> {
+				w.u8(T_DIRECT);
+				w.i64(d.otherId());
+				w.bytes32(d.payload());
+			}
 			case Unknown u -> w.u8(u.type());
 		}
 		byte[] out = w.toByteArray();
@@ -451,6 +468,7 @@ public final class LinkProtocol {
 				case T_PONG -> new Pong();
 				case T_SYNC_DONE -> new SyncDone(b.getLong());
 				case T_SYNC_STOP -> new SyncStop(b.getLong());
+				case T_DIRECT -> new Direct(b.getLong(), bytes32(b));
 				default -> new Unknown(type & 0xFF);
 			};
 			if (!(m instanceof Unknown)) {

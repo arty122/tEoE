@@ -20,7 +20,7 @@
 	</form>
 </main>
 <div id="app" hidden>
-	<canvas id="map"></canvas>
+	<canvas id="map" tabindex="0" role="application" data-label="page.send.map"></canvas>
 	<header>
 		<div id="views" role="group"></div>
 		<button id="exit" type="button" data-text="page.exit"></button>
@@ -30,6 +30,26 @@
 		<h2 data-text="page.players"></h2>
 		<ul id="players"></ul>
 	</aside>
+	<div id="goal">
+		<form id="goal-form" role="dialog" aria-labelledby="goal-title" autocomplete="off" hidden>
+			<h2 id="goal-title" data-text="page.send.title"></h2>
+			<label for="goal-player" data-text="page.send.player"></label>
+			<select id="goal-player" required></select>
+			<p id="goal-space" class="hint"></p>
+			<div class="pair">
+				<label>X <input id="goal-x" type="number" step="1" min="-30000000" max="30000000" required></label>
+				<label>Z <input id="goal-z" type="number" step="1" min="-30000000" max="30000000" required></label>
+			</div>
+			<label id="goal-start-row" class="check"><input id="goal-start" type="checkbox"><span
+				data-text="page.send.start"></span></label>
+			<p id="goal-follower" class="warning" data-text="page.send.follower" hidden></p>
+			<div class="pair">
+				<button id="goal-add" type="submit" data-text="page.send.add"></button>
+				<button id="goal-cancel" type="button" data-text="page.send.cancel"></button>
+			</div>
+		</form>
+		<p id="goal-result" role="status"></p>
+	</div>
 	<p id="coords" aria-hidden="true"></p>
 	<p id="banner" role="status" hidden></p>
 </div>

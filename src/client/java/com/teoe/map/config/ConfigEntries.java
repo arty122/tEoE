@@ -1138,6 +1138,8 @@ public final class ConfigEntries {
 						TeoeMapConfig.MIN_LINK_PORT, TeoeMapConfig.MAX_LINK_PORT),
 				toggle("link.show_linked_players", "showLinkedPlayers", true, c -> c.showLinkedPlayers,
 						(c, v) -> c.showLinkedPlayers = v, d.showLinkedPlayers),
+				toggle("link.accept_goals", "linkAcceptGoals", true, c -> c.linkAcceptGoals,
+						(c, v) -> c.linkAcceptGoals = v, d.linkAcceptGoals),
 				new Group("link.console", key("link.console"), tip("link.console"), false, List.of(
 						new StatusLine(CONSOLE_STATUS),
 						new Action(CONSOLE_CLOSE_SESSIONS, key(CONSOLE_CLOSE_SESSIONS), tip(CONSOLE_CLOSE_SESSIONS),

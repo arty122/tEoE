@@ -1,4 +1,4 @@
-// Console web di tEoE Map (WP-134): sola lettura, nessuna libreria. I dati vengono solo dall'istanza che serve la pagina.
+// Console web di tEoE Map (WP-134), nessuna libreria. Un solo comando: un goal per un giocatore (WP-139). I dati vengono solo dall'istanza che serve la pagina.
 // Nomi ed etichette arrivano da altre istanze: si scrivono solo con textContent o fillText, mai come HTML.
 'use strict';
 
@@ -19,6 +19,9 @@
 	const DIMS = [OVERWORLD, NETHER, END];
 	const NETHER_SCALE = 8; // blocchi dell'Overworld per blocco del Nether
 	const MIN_CELL = 3; // pixel veri: sotto, le tracce dell'overlay sono opache (tile_inset.fsh)
+	const LONG_PRESS = 500; // ms di tocco fermo che aprono il modulo del goal
+	const PRESS_SLOP = 8; // pixel oltre cui il dito trascina
+	const RESULT_TIME = 15000; // ms per cui un esito resta sullo schermo a modulo chiuso
 	const PREPARE_BUDGET = 8; // ms per disegno per preparare le immagini dell'overlay
 
 	/**
@@ -154,6 +157,10 @@
 		ready = false;
 		server = '';
 		failures = 0;
+		closeGoal();
+		say('');
+		sending = false;
+		lastPlayer = null;
 		renderPlayers();
 		$('coords').textContent = '';
 		$('banner').hidden = true;
@@ -223,6 +230,7 @@
 				}
 			}
 			updatePlayers(s.players);
+			renderGoal();
 			if (!centered) {
 				centered = true;
 				const self = s.players.find(p => p.self && !p.hidden);
@@ -606,6 +614,7 @@
 				drawPlayer(p, at, (at.x * scale - view.x) * s + w / 2, (at.z * scale - view.z) * s + h / 2, dpr);
 			}
 		}
+		drawMark(w, h, s, dpr);
 		if (moving) {
 			redraw();
 		}
@@ -878,6 +887,233 @@
 		ctx.restore();
 	}
 
+	/** Il punto scritto nel modulo del goal (centro del blocco), finché è aperto. */
+	function drawMark(w, h, s, dpr) {
+		const scale = goalKind && scaleOf(goalKind.space);
+		const x = $('goal-x').valueAsNumber;
+		const z = $('goal-z').valueAsNumber;
+		if (!scale || Number.isNaN(x) || Number.isNaN(z)) {
+			return;
+		}
+		const cx = ((x + 0.5) * scale - view.x) * s + w / 2;
+		const cy = ((z + 0.5) * scale - view.z) * s + h / 2;
+		ctx.save();
+		ctx.beginPath();
+		for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { // un mirino, col blocco libero in mezzo
+			ctx.moveTo(cx + dx * 4 * dpr, cy + dy * 4 * dpr);
+			ctx.lineTo(cx + dx * 13 * dpr, cy + dy * 13 * dpr);
+		}
+		for (const [color, width] of [['#000000', 5], ['#5ad1ff', 2.5]]) {
+			ctx.strokeStyle = color;
+			ctx.lineWidth = width * dpr;
+			ctx.stroke();
+		}
+		ctx.restore();
+	}
+
+	// ---------------------------------------------------------------- nuovo goal (WP-139)
+
+	let goalKind = null; // la vista in cui si è aperto il modulo: le coordinate restano sue; null = chiuso
+	let goalForm = 0; // cambia a ogni apertura: un esito in ritardo non chiude il modulo di un altro goal
+	let startTouched = false; // la casella l'ha cambiata chi guarda: non segue più lo stato del giocatore
+	let sending = false;
+	let lastPlayer = null; // l'ultimo a cui si è mandato un goal
+	let resultTimer = 0;
+
+	/** Apre il modulo per il punto `at` (blocchi della vista), al posto di quello eventualmente aperto. */
+	function openGoal(at) {
+		if (!ready) {
+			return;
+		}
+		goalKind = view.kind;
+		goalForm++;
+		startTouched = false;
+		$('goal-x').value = Math.floor(at.x);
+		$('goal-z').value = Math.floor(at.z);
+		$('goal-space').textContent = goalKind.shows.length > 1 ? page('send.overlay') : dimName(goalKind.space);
+		const select = $('goal-player');
+		select.replaceChildren();
+		renderGoal();
+		select.value = [follow, lastPlayer].find(id => players.has(id)) ?? (players.size === 1 ? [...players.keys()][0] : '');
+		if (!sending) {
+			say('');
+		}
+		$('goal-form').hidden = false;
+		renderGoal();
+		select.focus();
+		redraw();
+	}
+
+	function closeGoal() {
+		if (goalKind) {
+			goalKind = null;
+			$('goal-form').hidden = true;
+			$('goal-player').replaceChildren();
+			canvas.focus();
+			redraw();
+		}
+	}
+
+	/** Riallinea il modulo aperto ai giocatori di adesso, senza toccare quello che è già stato scelto o scritto. */
+	function renderGoal() {
+		if (!goalKind) {
+			return;
+		}
+		const select = $('goal-player');
+		const options = new Map([...select.options].map(o => [o.value, o]));
+		if (!options.has('')) {
+			select.append(new Option(page('send.choose'), ''));
+		}
+		for (const p of players.values()) {
+			let o = options.get(p.id);
+			if (!o) {
+				o = new Option('', p.id);
+				select.append(o);
+			}
+			set(o, p.self ? page('you', p.name) : p.name);
+			options.delete(p.id);
+		}
+		options.forEach((o, id) => { // quello scelto resta anche se è uscito: non si passa da soli a un altro
+			if (id !== '' && id !== select.value) {
+				o.remove();
+			}
+		});
+		const p = players.get(select.value);
+		const state = p?.activity?.state;
+		// running e waiting: la navigazione è già attiva
+		$('goal-start-row').hidden = !p || state === 'running' || state === 'waiting';
+		if (!startTouched) {
+			$('goal-start').checked = state === 'idle';
+		}
+		const sameQueue = p && (p.hidden || goalKind.shows.length > 1 || p.dim === goalKind.space);
+		$('goal-follower').hidden = !(sameQueue && p.activity?.kind === 'trail_follow');
+		$('goal-add').disabled = sending;
+	}
+
+	/** L'esito, annunciato anche dagli screen reader; a modulo chiuso sparisce da solo. */
+	function say(message, error = false) {
+		clearTimeout(resultTimer);
+		const r = $('goal-result');
+		r.textContent = message;
+		r.classList.toggle('error', error);
+		if (message && !goalKind && !sending) {
+			resultTimer = setTimeout(() => say(''), RESULT_TIME);
+		}
+	}
+
+	$('goal-form').addEventListener('submit', async e => {
+		e.preventDefault();
+		if (sending) {
+			return;
+		}
+		const id = $('goal-player').value;
+		const name = players.get(id)?.name ?? $('goal-player').selectedOptions[0].textContent;
+		const body = {
+			player: id,
+			space: goalKind.shows.length > 1 ? 'overlay' : goalKind.space,
+			x: $('goal-x').valueAsNumber,
+			z: $('goal-z').valueAsNumber,
+			start: !$('goal-start-row').hidden && $('goal-start').checked,
+		};
+		const mine = epoch;
+		const form = goalForm;
+		const pressed = document.activeElement === $('goal-add'); // spegnendolo perde il fuoco
+		lastPlayer = id;
+		sending = true;
+		renderGoal();
+		say(page('send.wait'));
+		let message;
+		let added = false;
+		try {
+			const r = await fetch('/api/goal', {
+				method: 'POST',
+				headers: {'Content-Type': 'application/json'},
+				body: JSON.stringify(body),
+			});
+			if (mine !== epoch) {
+				return;
+			}
+			if (r.status === 401) {
+				leave();
+				return;
+			}
+			const answer = r.ok ? await r.json() : null;
+			if (mine !== epoch) {
+				return;
+			}
+			added = answer?.result === 'added';
+			message = answer ? resultText(name, answer) : r.status === 429 ? page('result.toomany')
+				: r.status === 503 ? page('error.network') : page('result.refused', name);
+		} catch {
+			if (mine !== epoch) {
+				return;
+			}
+			message = page('result.timeout', name); // caduta la connessione: non si sa se il goal è arrivato
+		}
+		sending = false;
+		if (added && form === goalForm) {
+			closeGoal();
+		}
+		renderGoal();
+		if (pressed && goalKind && document.activeElement === document.body) {
+			$('goal-add').focus();
+		}
+		say(message, !added);
+	});
+
+	function resultText(name, a) {
+		switch (a.result) {
+			case 'added': {
+				const parts = [page('result.added', name)];
+				if (a.queue) { // di un giocatore nascosto si sa solo che è in coda
+					parts.push(page('result.queue', a.position, dimName(a.queue)));
+					parts.push(a.when === 'now' ? (a.position > 1 ? page('result.after') : page('result.now'))
+						: a.when === 'on_enter' ? page('result.enter') : page('result.paused'));
+					if (a.followerStopped) {
+						parts.push(page('result.follower'));
+					}
+				}
+				return parts.join(' · ');
+			}
+			case 'disabled': return page('result.disabled', name);
+			case 'not_ready': return page('result.notready', name);
+			case 'wrong_dim': return page('result.wrongdim', name);
+			case 'too_many': return page('result.toomany');
+			case 'gone': return page('result.gone', name);
+			case 'timeout': return page('result.timeout', name);
+			default: return page('result.refused', name);
+		}
+	}
+
+	$('goal-cancel').addEventListener('click', () => {
+		closeGoal();
+		if (!sending) {
+			say('');
+		}
+	});
+	document.addEventListener('keydown', e => {
+		if (e.key === 'Escape' && goalKind) {
+			e.preventDefault();
+			$('goal-cancel').click();
+		}
+	});
+	$('goal-player').addEventListener('change', () => {
+		startTouched = false;
+		renderGoal();
+	});
+	$('goal-start').addEventListener('change', () => {
+		startTouched = true;
+	});
+	for (const id of ['goal-x', 'goal-z']) {
+		$(id).addEventListener('input', redraw);
+	}
+	canvas.addEventListener('keydown', e => {
+		if (e.key === 'Enter') { // da tastiera: il centro della mappa, poi si scrivono le coordinate
+			e.preventDefault();
+			openGoal({x: view.x, z: view.z});
+		}
+	});
+
 	// ---------------------------------------------------------------- mouse e dita
 
 	const pointers = new Map();
@@ -916,7 +1152,37 @@
 		zoom(2 ** (-Math.max(-300, Math.min(300, pixels)) / 200), e.clientX, e.clientY);
 	}, {passive: false});
 
+	let press = null; // il dito fermo che sta per aprire il modulo: {id, x, y, timer}
+
+	function cancelPress() {
+		clearTimeout(press?.timer);
+		press = null;
+	}
+
+	function finishPress() {
+		const {x, y} = press;
+		cancelPress();
+		openGoal(blockAt(x, y));
+	}
+
+	// Il tocco lungo di Android arriva anche come contextmenu, quello di iOS no: per le dita conta il timer.
+	canvas.addEventListener('contextmenu', e => {
+		e.preventDefault();
+		if (press) {
+			finishPress();
+		} else if (pointers.size === 0) {
+			openGoal(blockAt(e.clientX, e.clientY));
+		}
+	});
+
 	canvas.addEventListener('pointerdown', e => {
+		if (e.pointerType === 'mouse' && e.button === 2) {
+			return; // apre il modulo, non trascina
+		}
+		cancelPress();
+		if (e.pointerType !== 'mouse' && pointers.size === 0) {
+			press = {id: e.pointerId, x: e.clientX, y: e.clientY, timer: setTimeout(finishPress, LONG_PRESS)};
+		}
 		canvas.setPointerCapture(e.pointerId);
 		pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
 		canvas.classList.add('dragging');
@@ -929,6 +1195,9 @@
 		const p = pointers.get(e.pointerId);
 		if (!p) {
 			return;
+		}
+		if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= PRESS_SLOP) {
+			cancelPress();
 		}
 		const old = [...pointers.values()].map(q => ({...q}));
 		p.x = e.clientX;
@@ -958,6 +1227,7 @@
 	});
 
 	const release = e => {
+		cancelPress();
 		pointers.delete(e.pointerId);
 		canvas.classList.toggle('dragging', pointers.size > 0);
 	};
@@ -977,6 +1247,9 @@
 			document.title = page('title');
 			for (const e of document.querySelectorAll('[data-text]')) {
 				e.textContent = text('console.' + e.dataset.text);
+			}
+			for (const e of document.querySelectorAll('[data-label]')) {
+				e.setAttribute('aria-label', text('console.' + e.dataset.label));
 			}
 			if (r.session) {
 				enter();

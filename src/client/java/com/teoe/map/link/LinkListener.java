@@ -30,6 +30,10 @@ public interface LinkListener {
 	default void position(long senderId, byte[] payload) {
 	}
 
+	/** Un {@code DIRECT} di un altro membro della stanza {@code worldId} (WP-139). */
+	default void direct(String worldId, long senderId, byte[] payload) {
+	}
+
 	/**
 	 * La parte di questo peer di una sincronizzazione è finita: digest confrontati e tile chiesti tutti ricevuti.
 	 *

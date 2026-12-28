@@ -3,6 +3,7 @@ package com.teoe.map.console;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.teoe.map.core.DimKey;
+import com.teoe.map.link.GoalMessage;
 import com.teoe.map.link.PlayerActivity;
 import com.teoe.map.nav.NavDistance;
 import com.teoe.map.nav.NavEta;
@@ -50,6 +51,49 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 	public ConsoleState {
 		dims = List.copyOf(dims);
 		players = List.copyOf(players);
+	}
+
+	/** Il giocatore con questo id, {@code null} se non c'è. */
+	@Nullable Player player(String id) {
+		return players.stream().filter(p -> p.id().equals(id)).findFirst().orElse(null);
+	}
+
+	/**
+	 * {@code true} se l'esito di un goal mandato al giocatore {@code id} direbbe qualcosa che questo stato nasconde
+	 * (WP-139): il giocatore è in un'area nascosta, non c'è più, o dall'esito risulta in una dimensione diversa da quella
+	 * pubblicata, che può essere nascosta.
+	 *
+	 * @param overlay il punto è stato scelto nell'overlay: la coda è quella della dimensione del giocatore
+	 */
+	boolean hides(String id, boolean overlay, GoalMessage.Outcome o) {
+		Player p = player(id);
+		if (p == null || filter.hides(p.dim(), p.x(), p.z())) {
+			return true;
+		}
+		if (o.result() == GoalMessage.Result.WRONG_DIM) {
+			return p.dim().equals(DimKey.OVERWORLD) || p.dim().equals(DimKey.NETHER);
+		}
+		boolean inQueueDim = p.dim().equals(o.queue());
+		return o.queue() != null && (overlay || o.when() == GoalMessage.When.NOW ? !inQueueDim
+				: o.when() == GoalMessage.When.ON_ENTER && inQueueDim);
+	}
+
+	/**
+	 * La risposta di {@code /api/goal}. Con {@code hidden} solo l'esito, e {@code WRONG_DIM} diventa un rifiuto generico:
+	 * coda e quando parte direbbero in che dimensione è il giocatore.
+	 */
+	static String json(GoalMessage.Outcome o, boolean hidden) {
+		GoalMessage.Result result = hidden && o.result() == GoalMessage.Result.WRONG_DIM ? GoalMessage.Result.REFUSED
+				: o.result();
+		JsonObject out = new JsonObject();
+		out.addProperty("result", result.name().toLowerCase(Locale.ROOT));
+		if (!hidden && o.queue() != null && o.when() != null) {
+			out.addProperty("queue", o.queue().id());
+			out.addProperty("position", o.position());
+			out.addProperty("when", o.when().name().toLowerCase(Locale.ROOT));
+			out.addProperty("followerStopped", o.followerStopped());
+		}
+		return out.toString();
 	}
 
 	/** La risposta di {@code /api/state}. */
