@@ -10,10 +10,13 @@ import java.net.BindException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.SplittableRandom;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 import java.util.random.RandomGenerator;
 
 /**
@@ -26,10 +29,15 @@ import java.util.random.RandomGenerator;
  *   porta occupata → peer di {@code 127.0.0.1:<porta>}. Subito all'avvio, dopo un ritardo casuale (fino a
  *   {@link Timing#jitterMillis}) dopo la perdita dell'hub. Niente UDP.</li>
  *   <li><b>Modo LAN:</b> ascolto degli annunci ({@link HubAnnouncement}) per {@link Timing#listenMillis} più il
- *   ritardo casuale; il primo annuncio valido → peer dell'indirizzo da cui arriva; nessuno → si apre
+ *   ritardo casuale; il primo annuncio valido e verificato → peer dell'indirizzo da cui arriva; nessuno → si apre
  *   {@code 0.0.0.0:<porta>} (riuscito → hub che si annuncia ogni {@link Timing#announceMillis}; occupata → peer di
  *   {@code 127.0.0.1}). Un hub che sente l'annuncio di un hub con la precedenza ({@link HubAnnouncement#outranks})
- *   chiude il proprio e ne diventa peer: i suoi peer perdono la connessione e rifanno la ricerca.</li>
+ *   lo verifica, chiude il proprio e ne diventa peer: i suoi peer perdono la connessione e rifanno la ricerca.</li>
+ *   <li><b>Verifica</b> (WP-141, {@link Network#probe}): la firma di un annuncio non dice quando è stato mandato né da
+ *   chi, quindi prima di seguirlo si controlla che a quell'indirizzo risponda adesso quell'hub. Una alla volta, al più
+ *   {@link Timing#probeMillis}; intanto lo stato non cambia e gli altri annunci si ignorano. Un hub che non la supera, o
+ *   che poi rifiuta il peer ({@link #hubRejected}), si ignora per {@value #IGNORE_FIRST_MILLIS} ms la prima volta e per
+ *   {@value #IGNORE_NEXT_MILLIS} dalla seconda di fila.</li>
  *   <li><b>Hub di questa istanza:</b> si avvia con {@link HubStarter} dal {@link ServerSocket} già aperto e ci si
  *   collega a sé come peer ({@link #currentHub()} = {@code 127.0.0.1:<porta>}).</li>
  *   <li><b>Errori</b> (multicast non disponibile, nessuna interfaccia, errore del socket, hub che non parte, porta
@@ -39,8 +47,9 @@ import java.util.random.RandomGenerator;
  *   {@link Timing#quickLossMillis} dal collegamento, senza riuscire ad aprire la porta in mezzo.</li>
  * </ul>
  * <b>Thread:</b> la macchina a stati gira solo sul thread {@value #THREAD_NAME} ({@link #start()}), che ascolta anche
- * gli annunci. {@link #currentHub()}, {@link #hubLost}, {@link #status()} e {@link #close()} si chiamano da qualunque
- * thread e non bloccano: {@code hubLost} accoda, lo stato pubblicato è un'istantanea {@code volatile}. Il listener
+ * gli annunci; la verifica sta su {@value HubProbe#THREAD_NAME} e accoda l'esito. {@link #currentHub()},
+ * {@link #hubLost}, {@link #hubRejected}, {@link #status()} e {@link #close()} si chiamano da qualunque thread e non
+ * bloccano: {@code hubLost} e {@code hubRejected} accodano, lo stato pubblicato è un'istantanea {@code volatile}. Il listener
  * dello stato è chiamato sul thread dell'elezione. Nei test la si fa avanzare con {@link #runOnce(int)} e un orologio
  * e una rete finti.
  */
@@ -48,6 +57,11 @@ public final class HubElection implements HubLocator, AutoCloseable {
 	public static final String THREAD_NAME = "teoe-map-discovery";
 	/** Perdite rapide di fila dell'hub di {@code 127.0.0.1} dopo le quali la porta si considera di un altro programma. */
 	public static final int MAX_QUICK_LOSSES = 3;
+	/** Quanto si ignora un hub annunciato dopo la prima verifica fallita, e dopo le altre di fila (WP-141). */
+	static final long IGNORE_FIRST_MILLIS = 5_000;
+	static final long IGNORE_NEXT_MILLIS = 60_000;
+	/** Hub ignorati ricordati al massimo: oltre si dimentica quello fallito da più tempo. */
+	static final int MAX_IGNORED = 32;
 
 	private static final Logger LOG = LoggerFactory.getLogger("teoe_map/link");
 	private static final InetAddress LOOPBACK = HubDiscovery.ipv4(127, 0, 0, 1);
@@ -82,8 +96,29 @@ public final class HubElection implements HubLocator, AutoCloseable {
 		NETWORK
 	}
 
-	/** Istantanea dello stato: {@code hub} non è {@code null} solo in {@link State#PEER} e {@link State#HUB}. */
-	public record Status(State state, @Nullable InetSocketAddress hub, @Nullable Problem problem, @Nullable String detail) {
+	/**
+	 * Istantanea dello stato: {@code hub} non è {@code null} solo in {@link State#PEER} e {@link State#HUB}.
+	 *
+	 * @param announced {@code hub} è di un'altra istanza trovata con un annuncio in LAN (WP-141), non il
+	 *                  {@code 127.0.0.1} della porta occupata né l'hub di questa istanza
+	 */
+	public record Status(State state, @Nullable InetSocketAddress hub, @Nullable Problem problem, @Nullable String detail,
+			boolean announced) {
+		public Status(State state, @Nullable InetSocketAddress hub, @Nullable Problem problem, @Nullable String detail) {
+			this(state, hub, problem, detail, false);
+		}
+	}
+
+	/** Esito della verifica di un hub annunciato (WP-141); {@code failure} {@code null} = è lui. */
+	public record ProbeResult(LinkListener.@Nullable Reason failure, String detail) {
+		public static final ProbeResult OK = new ProbeResult(null, "");
+	}
+
+	/** Una verifica in corso. */
+	public interface Probe extends Closeable {
+		/** La interrompe senza aspettare; un esito che arriva dopo si scarta. */
+		@Override
+		void close();
 	}
 
 	/** Avvia l'hub (WP-115: {@code LinkHub}) da una porta già aperta; chiudere il risultato chiude porta e peer. */
@@ -121,6 +156,14 @@ public final class HubElection implements HubLocator, AutoCloseable {
 
 		/** Apre l'invio degli annunci (solo LAN). */
 		AnnouncementSender openSender(int udpPort) throws IOException;
+
+		/**
+		 * Comincia a verificare che in {@code hub} risponda adesso l'hub {@code hubId} (WP-141) e torna subito.
+		 *
+		 * @param timeoutMillis tempo massimo di ogni attesa; quello in tutto lo conta l'elezione
+		 * @param done          riceve l'esito una volta, da qualunque thread
+		 */
+		Probe probe(InetSocketAddress hub, long hubId, int timeoutMillis, Consumer<ProbeResult> done);
 	}
 
 	/** Annunci in arrivo: in gioco {@link HubDiscovery}. */
@@ -146,15 +189,35 @@ public final class HubElection implements HubLocator, AutoCloseable {
 
 	/** I tempi dell'elezione (ms); {@link #DEFAULT} in gioco, più brevi nei test. */
 	public record Timing(long listenMillis, long jitterMillis, long announceMillis, long retryMillis,
-			long quickLossMillis, int tickMillis) {
-		public static final Timing DEFAULT = new Timing(2_000, 1_000, 1_000, 30_000, 10_000, 100);
+			long quickLossMillis, int probeMillis, int tickMillis) {
+		public static final Timing DEFAULT = new Timing(2_000, 1_000, 1_000, 30_000, 10_000, 2_000, 100);
 
 		public Timing {
 			if (listenMillis < 0 || jitterMillis < 0 || announceMillis <= 0 || retryMillis <= 0 || quickLossMillis < 0
-					|| tickMillis <= 0) {
+					|| probeMillis <= 0 || tickMillis <= 0) {
 				throw new IllegalArgumentException("tempi non validi");
 			}
 		}
+	}
+
+	/** Un hub annunciato: indirizzo e id insieme, perché chi ripete un annuncio può fingersi un indirizzo vero. */
+	private record Candidate(InetSocketAddress addr, long hubId) {
+	}
+
+	/** La verifica in corso. */
+	private static final class Probing {
+		final Candidate candidate;
+		final long deadline;
+		@Nullable Probe probe;
+
+		Probing(Candidate candidate, long deadline) {
+			this.candidate = candidate;
+			this.deadline = deadline;
+		}
+	}
+
+	/** Verifiche fallite di fila di un {@link Candidate} e fino a quando si ignora. */
+	private record Ignored(int failures, long until) {
 	}
 
 	private final Mode mode;
@@ -167,10 +230,13 @@ public final class HubElection implements HubLocator, AutoCloseable {
 	private final Timing timing;
 	private final InetSocketAddress localHub;
 
-	private final ConcurrentLinkedQueue<InetSocketAddress> lost = new ConcurrentLinkedQueue<>();
+	/** Quello che arriva dagli altri thread, da elaborare sul thread dell'elezione (riceve l'istante di adesso). */
+	private final ConcurrentLinkedQueue<LongConsumer> events = new ConcurrentLinkedQueue<>();
 	private final Object lifecycle = new Object();
 	private volatile Status status = new Status(State.SEARCHING, null, null, null);
 	private volatile Consumer<Status> listener = s -> {
+	};
+	private volatile Consumer<InetSocketAddress> unreachableListener = a -> {
 	};
 	private volatile boolean closed;
 	private @Nullable Thread thread; // sotto lifecycle
@@ -188,7 +254,11 @@ public final class HubElection implements HubLocator, AutoCloseable {
 	private @Nullable AnnouncementSender sender;
 	private @Nullable InetSocketAddress peerHub;
 	private long peerSince;
-	private boolean peerOnLocalPort;
+	/** L'hub annunciato di cui si è peer; {@code null} per {@code 127.0.0.1} da porta occupata. */
+	private @Nullable Candidate peerCandidate;
+	private @Nullable Probing probing;
+	/** Dal fallito da più tempo al più recente. */
+	private final Map<Candidate, Ignored> ignored = new LinkedHashMap<>();
 	private int quickLosses;
 
 	/** Elezione in gioco: rete vera, orologio di sistema, tempi {@link Timing#DEFAULT}. {@code token} non vuoto. */
@@ -237,6 +307,11 @@ public final class HubElection implements HubLocator, AutoCloseable {
 			public AnnouncementSender openSender(int udpPort) throws IOException {
 				return new HubAnnouncer(udpPort, token);
 			}
+
+			@Override
+			public Probe probe(InetSocketAddress hub, long hubId, int timeoutMillis, Consumer<ProbeResult> done) {
+				return HubProbe.start(hub, hubId, token, timeoutMillis, done);
+			}
 		};
 	}
 
@@ -269,6 +344,14 @@ public final class HubElection implements HubLocator, AutoCloseable {
 		this.listener = Objects.requireNonNull(listener, "listener");
 	}
 
+	/**
+	 * Listener degli hub annunciati che non superano la verifica (WP-141), chiamato sul thread dell'elezione dalla
+	 * seconda volta di fila: con la prima, un hub chiuso subito dopo il suo ultimo annuncio darebbe un avviso falso.
+	 */
+	public void setUnreachableListener(Consumer<InetSocketAddress> listener) {
+		this.unreachableListener = Objects.requireNonNull(listener, "listener");
+	}
+
 	@Override
 	public @Nullable InetSocketAddress currentHub() {
 		return status.hub();
@@ -277,7 +360,14 @@ public final class HubElection implements HubLocator, AutoCloseable {
 	@Override
 	public void hubLost(InetSocketAddress hub) {
 		if (hub != null && !closed) {
-			lost.add(hub);
+			events.add(now -> onLost(hub, now));
+		}
+	}
+
+	@Override
+	public void hubRejected(InetSocketAddress hub) {
+		if (hub != null && !closed) {
+			events.add(now -> onRejected(hub, now));
 		}
 	}
 
@@ -381,13 +471,19 @@ public final class HubElection implements HubLocator, AutoCloseable {
 	}
 
 	private void tick(long now) {
-		InetSocketAddress addr;
-		while ((addr = lost.poll()) != null) {
-			onLost(addr, now);
+		LongConsumer event;
+		while ((event = events.poll()) != null) {
+			event.accept(now);
+		}
+		Probing p = probing;
+		if (p != null && now >= p.deadline) {
+			onProbed(p, new ProbeResult(LinkListener.Reason.TIMEOUT, "nessuna risposta valida in " + timing.probeMillis()
+					+ " ms"), now);
 		}
 		switch (state) {
 			case SEARCHING -> {
-				if (now >= deadline) {
+				// Con una verifica ancora in corso si aspetta quella (WP-141).
+				if (now >= deadline && probing == null) {
 					tryBecomeHub(now);
 				}
 			}
@@ -408,8 +504,10 @@ public final class HubElection implements HubLocator, AutoCloseable {
 
 	/** Comincia una ricerca: all'avvio, dopo la perdita dell'hub ({@code afterLoss}) o dopo un errore. */
 	private void begin(long now, boolean afterLoss) {
+		cancelProbe();
 		closeHub();
 		peerHub = null;
+		peerCandidate = null;
 		long jitter = timing.jitterMillis() == 0 ? 0 : Math.floorMod(random.nextLong(), timing.jitterMillis() + 1);
 		if (mode == Mode.LAN) {
 			// Si riaprono a ogni ricerca: così si vedono le interfacce di rete di adesso.
@@ -437,7 +535,7 @@ public final class HubElection implements HubLocator, AutoCloseable {
 			s = net.openHubPort(mode, port);
 		} catch (BindException e) {
 			// Porta già aperta: di un'istanza dello stesso PC (o di un altro programma: lo dicono le perdite rapide).
-			becomePeer(localHub, true, now);
+			becomePeer(localHub, null, now);
 			return;
 		} catch (IOException | RuntimeException e) {
 			unavailable(Problem.NETWORK, e.toString(), now);
@@ -456,7 +554,6 @@ public final class HubElection implements HubLocator, AutoCloseable {
 		birthMillis = clock.wallMillis();
 		counter = 0;
 		quickLosses = 0;
-		peerHub = null;
 		LOG.info("Condivisione: questa istanza è l'hub (porta {}, {})", port, mode);
 		setState(State.HUB, localHub, null, null);
 		if (mode == Mode.LAN) {
@@ -482,36 +579,107 @@ public final class HubElection implements HubLocator, AutoCloseable {
 		if (a.hubId() == instanceId) {
 			return; // il proprio annuncio (loopback del multicast)
 		}
-		InetSocketAddress addr = new InetSocketAddress(r.from(), a.port());
-		switch (state) {
-			case SEARCHING -> becomePeer(addr, false, now);
-			case HUB -> {
-				if (a.outranks(new HubAnnouncement(instanceId, birthMillis, port, counter))) {
-					LOG.info("Condivisione: c'è un hub con la precedenza ({}): chiudo il mio", addr);
-					closeHub();
-					becomePeer(addr, false, now);
-				}
-			}
-			default -> {
-			}
+		boolean follow = switch (state) {
+			// Finito l'ascolto non si comincia un'altra verifica: annunci falsi di continuo terrebbero ferma la ricerca.
+			case SEARCHING -> now < deadline;
+			case HUB -> a.outranks(new HubAnnouncement(instanceId, birthMillis, port, counter));
+			default -> false;
+		};
+		if (follow && probing == null) {
+			verify(new Candidate(new InetSocketAddress(r.from(), a.port()), a.hubId()), now);
 		}
 	}
 
-	private void becomePeer(InetSocketAddress addr, boolean onLocalPort, long now) {
+	/** Comincia la verifica di {@code c}, se non è tra quelli ignorati (WP-141). */
+	private void verify(Candidate c, long now) {
+		Ignored i = ignored.get(c);
+		if (i != null && now < i.until()) {
+			return;
+		}
+		Probing p = new Probing(c, now + timing.probeMillis());
+		probing = p;
+		p.probe = net.probe(c.addr(), c.hubId(), timing.probeMillis(), result -> {
+			if (!closed) {
+				events.add(at -> onProbed(p, result, at));
+			}
+		});
+	}
+
+	private void onProbed(Probing p, ProbeResult result, long now) {
+		if (probing != p) {
+			return; // esito in ritardo: tempo scaduto o stato già cambiato
+		}
+		cancelProbe();
+		if (result.failure() != null) {
+			ignore(p.candidate, result.failure(), result.detail(), now);
+			return;
+		}
+		ignored.remove(p.candidate);
+		if (state == State.HUB) {
+			LOG.info("Condivisione: c'è un hub con la precedenza ({}): chiudo il mio", p.candidate.addr());
+			closeHub();
+		}
+		becomePeer(p.candidate.addr(), p.candidate, now);
+	}
+
+	private void cancelProbe() {
+		Probing p = probing;
+		probing = null;
+		if (p != null && p.probe != null) {
+			p.probe.close();
+		}
+	}
+
+	/** {@code c} non ha superato la verifica, o ha rifiutato il peer: per un po' i suoi annunci si ignorano. */
+	private void ignore(Candidate c, LinkListener.Reason reason, String detail, long now) {
+		Ignored before = ignored.remove(c); // rimesso in fondo: l'ordine è quello dell'ultimo fallimento
+		int failures = before == null ? 1 : before.failures() + 1;
+		ignored.put(c, new Ignored(failures, now + (failures == 1 ? IGNORE_FIRST_MILLIS : IGNORE_NEXT_MILLIS)));
+		if (ignored.size() > MAX_IGNORED) {
+			ignored.remove(ignored.keySet().iterator().next());
+		}
+		if (failures > 1) {
+			LOG.debug("Condivisione: hub annunciato {} ancora non verificato: {} ({})", c.addr(), detail, reason);
+			try {
+				unreachableListener.accept(c.addr());
+			} catch (RuntimeException e) {
+				LOG.warn("Listener degli hub non raggiungibili fallito", e);
+			}
+		} else if (reason == LinkListener.Reason.IO || reason == LinkListener.Reason.TIMEOUT) {
+			LOG.warn("Condivisione: hub annunciato in {} ma non raggiungibile: {}. Se quel PC è acceso, il suo firewall deve "
+					+ "lasciar passare la porta TCP {}", c.addr(), detail, c.addr().getPort());
+		} else {
+			LOG.warn("Condivisione: hub annunciato in {} non verificato, si ignora: {} ({})", c.addr(), detail, reason);
+		}
+	}
+
+	/** @param candidate l'hub annunciato, {@code null} per {@code 127.0.0.1} da porta occupata */
+	private void becomePeer(InetSocketAddress addr, @Nullable Candidate candidate, long now) {
+		cancelProbe();
 		peerHub = addr;
 		peerSince = now;
-		peerOnLocalPort = onLocalPort;
-		if (!onLocalPort) {
+		peerCandidate = candidate;
+		if (candidate != null) {
 			quickLosses = 0;
 		}
 		LOG.info("Condivisione: hub in {}", addr);
-		setState(State.PEER, addr, null, null);
+		setState(new Status(State.PEER, addr, null, null, candidate != null));
+	}
+
+	/** Un rifiuto da {@code 127.0.0.1} con la porta occupata non cambia nulla: lo stato dice proprio quello. */
+	private void onRejected(InetSocketAddress addr, long now) {
+		Candidate c = peerCandidate;
+		if (state == State.PEER && c != null && addr.equals(peerHub)) {
+			LOG.info("Condivisione: rifiutati dall'hub annunciato {}, nuova ricerca", addr);
+			ignore(c, LinkListener.Reason.PROTOCOL, "ha rifiutato la connessione dopo la verifica", now);
+			begin(now, true);
+		}
 	}
 
 	private void onLost(InetSocketAddress addr, long now) {
 		if (state == State.PEER && addr.equals(peerHub)) {
 			boolean quick = now - peerSince < timing.quickLossMillis();
-			quickLosses = peerOnLocalPort && quick ? quickLosses + 1 : 0;
+			quickLosses = peerCandidate == null && quick ? quickLosses + 1 : 0;
 			if (quickLosses >= MAX_QUICK_LOSSES) {
 				quickLosses = 0;
 				unavailable(Problem.PORT_BUSY, "porta " + port + " occupata da un altro programma o da un'istanza con un altro token", now);
@@ -527,9 +695,11 @@ public final class HubElection implements HubLocator, AutoCloseable {
 	}
 
 	private void unavailable(Problem problem, String detail, long now) {
+		cancelProbe();
 		closeHub();
 		closeUdp();
 		peerHub = null;
+		peerCandidate = null;
 		deadline = now + timing.retryMillis();
 		LOG.warn("Condivisione non disponibile ({}): {}; nuovo tentativo tra {} s", problem, detail,
 				timing.retryMillis() / 1000);
@@ -537,8 +707,11 @@ public final class HubElection implements HubLocator, AutoCloseable {
 	}
 
 	private void setState(State s, @Nullable InetSocketAddress hubAddr, @Nullable Problem problem, @Nullable String detail) {
-		state = s;
-		Status next = new Status(s, hubAddr, problem, detail);
+		setState(new Status(s, hubAddr, problem, detail));
+	}
+
+	private void setState(Status next) {
+		state = next.state();
 		if (next.equals(status)) {
 			return;
 		}
@@ -587,12 +760,13 @@ public final class HubElection implements HubLocator, AutoCloseable {
 		}
 		cleaned = true;
 		try {
+			cancelProbe();
 			closeHub();
 			closeUdp();
 		} catch (RuntimeException e) {
 			LOG.warn("Chiusura dell'elezione fallita: {}", e.toString());
 		}
-		lost.clear();
+		events.clear();
 		setState(State.CLOSED, null, null, null);
 	}
 

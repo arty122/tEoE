@@ -16,4 +16,10 @@ public interface HubLocator {
 
 	/** Il peer non raggiunge {@code hub} o ha perso la connessione: il locator ricomincia la ricerca. */
 	void hubLost(InetSocketAddress hub);
+
+	/**
+	 * L'handshake con {@code hub} non è riuscito per un rifiuto (token, versione o risposta che non è di un hub, WP-141):
+	 * se l'indirizzo viene da un annuncio il locator lo lascia e ricomincia la ricerca.
+	 */
+	void hubRejected(InetSocketAddress hub);
 }

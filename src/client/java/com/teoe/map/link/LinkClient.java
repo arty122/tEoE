@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -65,6 +66,13 @@ public final class LinkClient implements AutoCloseable {
 	public static final int MAX_PORT = 65534;
 	/** Quanto devono restare fermi i membri della stanza prima di annunciare entrate e uscite. */
 	static final long MEMBERS_SETTLE_MILLIS = 1_500;
+	/** Al più un messaggio in questo tempo sugli hub trovati in LAN e non raggiungibili (WP-141). */
+	static final long UNREACHABLE_NOTICE_MILLIS = 60_000;
+	/**
+	 * Oltre questo tempo dall'ultima verifica fallita il problema non è più in corso: un hub che si annuncia ancora si
+	 * riprova ogni {@link HubElection#IGNORE_NEXT_MILLIS}, più l'attesa di un annuncio e la durata della verifica.
+	 */
+	static final long UNREACHABLE_ONGOING_MILLIS = HubElection.IGNORE_NEXT_MILLIS + 15_000;
 	/** Quanto si aspetta l'esito di un goal mandato a un'altra istanza (WP-139). */
 	public static final long GOAL_TIMEOUT_MILLIS = 5_000;
 	/** Prefisso delle chiavi dei messaggi in chat. */
@@ -174,6 +182,12 @@ public final class LinkClient implements AutoCloseable {
 	private boolean lostAnnounced;
 	private HubElection.@Nullable Problem announcedProblem;
 	private LinkListener.@Nullable Reason announcedReject;
+	/** L'ultimo hub trovato in LAN che non supera la verifica (WP-141), e quando. */
+	private @Nullable InetSocketAddress unreachable;
+	private long unreachableAt;
+	/** Gli hub già annunciati in chat come non raggiungibili. */
+	private final Set<InetSocketAddress> unreachableAnnounced = new HashSet<>();
+	private @Nullable Long unreachableNoticeAt;
 
 	/**
 	 * @param settings   opzioni salvate, {@link Settings#active()}
@@ -280,6 +294,7 @@ public final class LinkClient implements AutoCloseable {
 		}
 		started = true;
 		election.setStatusListener(s -> host.execute(() -> onElection(s)));
+		election.setUnreachableListener(a -> host.execute(() -> onHubUnreachable(a)));
 		election.start();
 		peer.start();
 		LOG.info("Condivisione avviata: {} sulla porta {}, istanza {}", settings.lan() ? "LAN" : "solo questo PC",
@@ -338,6 +353,8 @@ public final class LinkClient implements AutoCloseable {
 			emit(unavailableNotice(electionStatus.problem()));
 		} else if (rejected != null && !connected) {
 			emit(rejectNotice(rejected));
+		} else if (unreachable != null && clock.getAsLong() - unreachableAt < UNREACHABLE_ONGOING_MILLIS) {
+			announceUnreachable(unreachable);
 		}
 	}
 
@@ -509,6 +526,32 @@ public final class LinkClient implements AutoCloseable {
 		} else {
 			announcedProblem = null;
 		}
+		if (s.state() == HubElection.State.PEER) {
+			unreachable = null; // si segue un hub: quello di prima non conta più
+		}
+	}
+
+	/** Un hub annunciato in LAN non supera la verifica dalla seconda volta di fila (WP-141): un messaggio per indirizzo. */
+	void onHubUnreachable(InetSocketAddress hub) {
+		if (closed) {
+			return;
+		}
+		unreachable = hub;
+		unreachableAt = clock.getAsLong();
+		if (!unreachableAnnounced.contains(hub)) {
+			announceUnreachable(hub);
+		}
+	}
+
+	/** Fuori da un server niente: il motivo è già nel log dell'elezione, e all'ingresso si ripete se è ancora in corso. */
+	private void announceUnreachable(InetSocketAddress hub) {
+		long now = clock.getAsLong();
+		if (room == null || unreachableNoticeAt != null && now - unreachableNoticeAt < UNREACHABLE_NOTICE_MILLIS) {
+			return;
+		}
+		unreachableNoticeAt = now;
+		unreachableAnnounced.add(hub);
+		emit(new Notice(CHAT + "hub_unreachable", Tone.WARN, hub.getAddress().getHostAddress(), hub.getPort()));
 	}
 
 	void onConnected(HubInfo h) {
@@ -537,6 +580,10 @@ public final class LinkClient implements AutoCloseable {
 		members = null;
 		reported = null;
 		dropGoals();
+		if ((reason == LinkListener.Reason.TOKEN || reason == LinkListener.Reason.VERSION) && electionStatus.announced()) {
+			// Un hub trovato in LAN (WP-141): il rifiuto non è autenticato e l'elezione rifà la ricerca.
+			reason = LinkListener.Reason.PROTOCOL;
+		}
 		switch (reason) {
 			case TOKEN, VERSION -> {
 				rejected = reason;

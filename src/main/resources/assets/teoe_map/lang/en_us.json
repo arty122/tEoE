@@ -482,6 +482,7 @@
 	"teoe_map.link.chat.lost": "tEoE Map: lost the connection with the sharing hub, trying again",
 	"teoe_map.link.chat.token": "tEoE Map: sharing refused, the token differs from the hub's",
 	"teoe_map.link.chat.version": "tEoE Map: sharing refused, the hub runs another version of tEoE Map",
+	"teoe_map.link.chat.hub_unreachable": "tEoE Map: found another hub on the LAN (%s), but can't connect to it: check that PC's firewall (TCP port %s) and that the mod is up to date on every PC",
 	"teoe_map.link.chat.port_busy": "tEoE Map: sharing unavailable, port %s is used by another program",
 	"teoe_map.link.chat.multicast": "tEoE Map: sharing unavailable, the LAN has no multicast",
 	"teoe_map.link.chat.network": "tEoE Map: sharing unavailable because of a network error (details in the log)",

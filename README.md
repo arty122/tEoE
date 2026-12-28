@@ -335,7 +335,10 @@ and in chat: a different token, a different version of the mod, a port used by a
 - **Open to LAN** (on all the instances): also instances on other computers of the local network. The system firewall
   of every computer must let through the TCP *Port* (default 47321) and the next UDP port (47322), used to find the
   hub; with ufw on Linux, for example, `sudo ufw allow 47321/tcp` and `sudo ufw allow 47322/udp`. Instances in LAN mode
-  and instances in this-PC-only mode on the same computer don't see each other: use the same mode everywhere.
+  and instances in this-PC-only mode on the same computer don't see each other: use the same mode everywhere. If the
+  chat says that another hub was found on the LAN but can't be reached, check on the computer with that address that
+  the firewall lets the TCP port through, and that every computer has the same version of the mod; until then each
+  instance keeps sharing only with the ones it can reach.
 - **Never expose the port to the internet** (no port forwarding on the router): the connection is encrypted and needs
   the token, but sharing is meant for computers you trust.
 
