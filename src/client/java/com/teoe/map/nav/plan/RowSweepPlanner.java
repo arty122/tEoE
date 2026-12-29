@@ -156,6 +156,29 @@ public final class RowSweepPlanner {
 		throw new IllegalArgumentException("forma senza chunk dentro: " + shape);
 	}
 
+	/**
+	 * Quanti goal danno le righe di {@code shape} (WP-146), senza tenerle in memoria: ci si ferma appena sono più di
+	 * {@code limit}, perché un poligono può avere decine di tratti per riga. {@code 0} se nessuna riga ha chunk dentro:
+	 * allora {@link #plan(ChunkShape, int, BlockXZ)} cerca un chunk su tutto il lato corto.
+	 */
+	public static int countGoals(ChunkShape shape, int gapChunks, int limit) {
+		ChunkRect rect = shape.bounds();
+		boolean alongX = alongX(rect);
+		ChunkShape lines = alongX ? shape : shape.transposed();
+		int crossMin = alongX ? rect.minZ() : rect.minX();
+		int goals = 0;
+		for (int off : rowOffsets(alongX ? rect.height() : rect.width(), gapChunks)) {
+			int[] s = lines.spans(crossMin + off);
+			for (int k = 0; k < s.length; k += 2) {
+				goals += s[k] == s[k + 1] ? 1 : 2;
+			}
+			if (goals > limit) {
+				break;
+			}
+		}
+		return goals;
+	}
+
 	/** {@code true} se le righe di {@code rect} corrono lungo X (rettangolo largo o quadrato), {@code false} lungo Z. */
 	public static boolean alongX(ChunkRect rect) {
 		return rect.width() >= rect.height();

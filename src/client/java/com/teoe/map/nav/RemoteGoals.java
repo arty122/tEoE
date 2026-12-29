@@ -14,6 +14,7 @@ import com.teoe.map.nav.NavActions.Queued;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -32,21 +33,14 @@ public final class RemoteGoals {
 	 * Con {@code goal.start()} riprende anche la navigazione, se la coda della dimensione del giocatore non è vuota
 	 * ({@link NavQueues#resume}).
 	 *
-	 * @param accept    l'opzione {@code linkAcceptGoals}: spenta non si tocca nulla
 	 * @param queues    le code del mondo, {@code null} senza sessione o finché non sono caricate
 	 * @param playerDim la dimensione del giocatore, {@code null} finché il mondo non è caricato
 	 */
-	public static Added add(boolean accept, WorldId world, @Nullable NavQueues queues, @Nullable DimKey playerDim,
-			Goal goal) {
-		if (!accept) {
-			return refused(Result.DISABLED);
-		}
+	public static Added add(WorldId world, @Nullable NavQueues queues, @Nullable DimKey playerDim, Goal goal) {
 		if (queues == null || playerDim == null) {
 			return refused(Result.NOT_READY);
 		}
-		DimKey view = goal.space().dim();
-		Set<DimKey> shown = goal.space() == Space.OVERLAY ? Set.of(DimKey.OVERWORLD, DimKey.NETHER) : Set.of(view);
-		PointContext point = new PointContext(world, view, shown, goal.x(), goal.z(), CellState.EMPTY, null);
+		PointContext point = point(world, goal.space(), goal.x(), goal.z());
 		DimKey dim = NavActions.destination(point, playerDim).dim();
 		if (dim == null) {
 			return refused(Result.WRONG_DIM);
@@ -55,14 +49,37 @@ public final class RemoteGoals {
 		if (goal.start()) {
 			queues.resume(playerDim);
 		}
-		// Al prossimo tick il follower si toglie, perché non è più l'ultima azione (TrailFollower): non conta nella posizione.
-		int followers = (int) q.queue().tasks().stream().filter(t -> t.kind() == NavTask.Kind.TRAIL_FOLLOW).count();
+		return new Added(added(q, queues, playerDim), q.task());
+	}
+
+	/** Il punto {@code (x, z)} scelto nella vista {@code view} di un'altra istanza, in blocchi delle sue coordinate. */
+	static PointContext point(WorldId world, Space view, int x, int z) {
+		DimKey dim = view.dim();
+		Set<DimKey> shown = view == Space.OVERLAY ? Set.of(DimKey.OVERWORLD, DimKey.NETHER) : Set.of(dim);
+		return new PointContext(world, dim, shown, x, z, CellState.EMPTY, null);
+	}
+
+	/** L'esito dell'azione {@code q} appena messa in coda; {@code playerDim} è la dimensione di questo giocatore. */
+	static Outcome added(Queued q, NavQueues queues, @Nullable DimKey playerDim) {
+		// Al prossimo tick il follower con un'azione dopo di lui si toglie (TrailFollower): non conta nella posizione.
+		List<NavTask> tasks = q.queue().tasks();
+		int dropped = 0;
+		int before = 0;
+		for (int i = 0; i < tasks.size() - 1; i++) {
+			if (tasks.get(i).kind() == NavTask.Kind.TRAIL_FOLLOW) {
+				dropped++;
+				if (i < q.position() - 1) {
+					before++;
+				}
+			}
+		}
+		DimKey dim = q.queue().dim();
 		When when = switch (NavActions.startOf(queues.isRunning(), dim, playerDim)) {
 			case NOW -> When.NOW;
 			case ON_ENTER -> When.ON_ENTER;
 			case ON_KEY -> When.PAUSED;
 		};
-		return new Added(new Outcome(Result.ADDED, dim, q.position() - followers, when, followers > 0), q.task());
+		return new Outcome(Result.ADDED, dim, q.position() - before, when, dropped > 0);
 	}
 
 	private static Added refused(Result result) {

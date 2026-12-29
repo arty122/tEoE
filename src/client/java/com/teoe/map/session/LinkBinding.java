@@ -9,6 +9,7 @@ import com.teoe.map.core.WorldId;
 import com.teoe.map.link.GoalLimit;
 import com.teoe.map.link.GoalMessage;
 import com.teoe.map.link.LinkClient;
+import com.teoe.map.link.LinkProtocol;
 import com.teoe.map.link.LinkStatus;
 import com.teoe.map.link.OtherPlayers;
 import com.teoe.map.link.PlayerActivity;
@@ -17,6 +18,7 @@ import com.teoe.map.nav.NavActivity;
 import com.teoe.map.nav.NavQueueStore;
 import com.teoe.map.nav.NavTask;
 import com.teoe.map.nav.Navigation;
+import com.teoe.map.nav.RemoteCommands;
 import com.teoe.map.nav.RemoteGoals;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
@@ -31,6 +33,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 /**
  * Il collante tra la condivisione tra istanze ({@link LinkClient}, Java puro) e il gioco (WP-117, guida §7 e §7.1):
@@ -79,6 +82,11 @@ public final class LinkBinding {
 		@Override
 		public GoalMessage.Outcome goal(String from, GoalMessage.Goal goal) {
 			return addGoal(from, goal);
+		}
+
+		@Override
+		public void command(String from, GoalMessage.Order order, Consumer<LinkClient.Answer> reply) {
+			runCommand(from, order, reply);
 		}
 	};
 
@@ -280,23 +288,59 @@ public final class LinkBinding {
 		}
 	}
 
-	/** Main thread: accoda un goal arrivato dalla console di {@code from}, se l'opzione lo permette ({@link RemoteGoals}). */
+	/**
+	 * Main thread: manda un'azione del Goal Manager all'istanza {@code player} (WP-146, {@link LinkClient#sendCommand});
+	 * {@code outcome} riceve l'esito sul main thread, e se è {@code PLANNING} poi un altro.
+	 */
+	public static void sendCommand(long player, GoalMessage.Order order, Consumer<LinkClient.Answer> outcome) {
+		LinkClient c = client;
+		if (c == null) {
+			outcome.accept(LinkClient.Answer.of(GoalMessage.Result.GONE));
+		} else {
+			c.sendCommand(player, order, outcome);
+		}
+	}
+
+	/** Le altre istanze della stanza (WP-146), anche quelle senza posizione; vuota se non si è collegati. Main thread. */
+	public static List<LinkProtocol.Member> otherMembers() {
+		LinkClient c = client;
+		return c == null ? List.of() : c.otherMembers();
+	}
+
+	/** Main thread: accoda un goal arrivato dalla console di {@code from} ({@link RemoteGoals}). */
 	private static GoalMessage.Outcome addGoal(String from, GoalMessage.Goal goal) {
-		MapSession s = serverSession();
-		LocalPlayer player = Minecraft.getInstance().player;
-		if (s == null || player == null || MapSession.current().orElse(null) != s) {
-			return GoalMessage.Outcome.of(TeoeMapConfig.get().linkAcceptGoals ? GoalMessage.Result.NOT_READY
-					: GoalMessage.Result.DISABLED);
+		MapSession s = playingSession();
+		if (s == null) {
+			return GoalMessage.Outcome.of(GoalMessage.Result.NOT_READY);
 		}
 		NavQueueStore store = Navigation.current();
-		RemoteGoals.Added added = RemoteGoals.add(TeoeMapConfig.get().linkAcceptGoals, s.worldId(),
-				store != null && store.isLoaded() ? store.queues() : null, s.activeDim(), goal);
+		RemoteGoals.Added added = RemoteGoals.add(s.worldId(), store != null && store.isLoaded() ? store.queues() : null,
+				s.activeDim(), goal);
 		NavTask task = added.task();
 		if (task != null) {
 			TeoeMapClient.LOGGER.info("Goal dalla console di {}: {} ({})", from, task.label(), task.dim().id());
 			MapMessages.chat(Component.translatable("teoe_map.nav.remote_goal", from, Navigation.shownLabel(task)));
 		}
 		return added.outcome();
+	}
+
+	/** Main thread: esegue un'azione arrivata dal Goal Manager di {@code from} ({@link RemoteCommands}, WP-146). */
+	private static void runCommand(String from, GoalMessage.Order order, Consumer<LinkClient.Answer> reply) {
+		MapSession s = playingSession();
+		if (s == null) {
+			reply.accept(LinkClient.Answer.of(GoalMessage.Result.NOT_READY));
+			return;
+		}
+		RemoteCommands.run(order, s.worldId(), task -> {
+			TeoeMapClient.LOGGER.info("Goal da {}: {} ({})", from, task.label(), task.dim().id());
+			MapMessages.chat(Component.translatable("teoe_map.goals.from", from, Navigation.shownLabel(task)));
+		}, reply);
+	}
+
+	/** La sessione della stanza, se il giocatore ci sta giocando; altrimenti {@code null}. */
+	private static @Nullable MapSession playingSession() {
+		MapSession s = serverSession();
+		return s == null || Minecraft.getInstance().player == null || MapSession.current().orElse(null) != s ? null : s;
 	}
 
 	/** Main thread: le opzioni salvate della condivisione, anche se è ferma (WP-134, {@link ConsoleBinding}). */

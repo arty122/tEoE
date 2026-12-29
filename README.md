@@ -158,6 +158,9 @@ their name above.
   - *Delete goals* removes only the goals inside the area, not whole actions, from the queues shown by the view. It can't
     be undone.
   - *Follow the trail* is always the last action: anything added or moved after it removes it.
+  - With [sharing](#sharing-between-instances) on, the **players** of the linked instances are listed above the queue.
+    Click one to see their queues instead of yours, and use the tools to add actions to them (see
+    [Goals for the other instances](#goals-other-instances)); a double click centers the map on that player.
   - `Esc` goes back one step at a time: tool, Goal Manager, map.
 - **Highways**: thin lines on the map and minimap for the axes and the diagonals of every
   dimension, plus your own lines from `config/teoe_map_highways.json` (see [Highways file](#highways-file)).
@@ -316,7 +319,8 @@ positions and what each player is doing (the current navigation action with its 
 estimated time; the [web console](#web-console) shows it), and the complete navigation queues, with every goal of every
 action. Whoever has the token can therefore see where your players are and all the destinations they have in their
 queues, even the ones inside hidden areas. Checkpoints, pins, drawings and hidden areas stay on each instance. An
-instance never adds the queues of the others to its own.
+instance never adds the queues of the others to its own, but it can be told to add goals (see
+[Goals for the other instances](#goals-other-instances)).
 
 **Other players.** The players of the other instances on the same server show up on the map and on the minimap as
 orange arrows with their name, a few times per second (your alts while they fly, for example). An arrow appears only
@@ -326,11 +330,32 @@ arrow of an instance that closes or leaves the server disappears within a few se
 arrows are not hidden by hidden areas and are not in the screenshots of the mod. *Show linked players* (in the
 *Sharing* tab, on by default) hides them; your instance keeps sending its own position to the others.
 
-**Goals from the web console.** *Accept goals from the web console* (*Sharing* tab, off by default) lets the
-[web console](#web-console) of this instance, or of a linked one, add navigation goals to the queue of this instance.
-With it on, **whoever has the token can make your player move**: they can add goals and start the navigation, nothing
-else (no chat, no commands). It applies as soon as you save. At most 10 goals every 10 seconds are accepted from each
-instance.
+<a name="goals-other-instances"></a>**Goals for the other instances.** With sharing on, every linked instance can add
+navigation goals to the queues of the others, from the [Goal Manager](#goal-manager) or from the
+[web console](#web-console). There is no option to refuse them: **whoever has the token can make your player move**. They
+can add any action of the Goal Manager, at any point of your queue, and start the navigation. That includes *Finish
+here*, which disconnects you from the server when it is reached. They can't cancel or reorder your actions, pause your
+navigation, or use chat and commands. If you had left the old *Accept goals from the web console* option off, it no
+longer protects you: share the token only with instances you want to give this control to, or turn sharing off. At most
+10 goals or actions every 10 seconds are accepted from each instance, and the game shows a chat message for every one
+received.
+
+In the Goal Manager, click a player in the list to work on their queues:
+
+- The map, the list and the preview show their queues, with their name; your own are not shown and nothing you do can
+  change them. Right click and middle click on the map are off, because they would act on your queues. Click *You* to go
+  back. Outside the Goal Manager and on the minimap you always see only your own goals.
+- Their queues are read-only: you can choose where the new action goes, but not move, cancel or delete. *Follow the trail*
+  always goes at the end.
+- The other instance works out the action with its own copy of the map and its player's dimension. The number of turns and
+  the distances are yours; the other options of *Load the Nether trails in the OW* are theirs.
+- *Start the navigation* above the list also starts their paused navigation: it is already checked for a player with no
+  actions.
+- The answer tells whether the action was accepted. It shows up in the list when the updated queue arrives. After *No
+  answer* it may be queued anyway: look at the list before trying again.
+- An area that would give more than 20,000 goals is refused, and so is any action for a player who already has 60,000
+  goals or 1,000 actions in the queues.
+- Update **all the instances**: one with an older version of the mod gives no answer.
 
 To turn it on, use the *Sharing* tab of the settings:
 
@@ -367,8 +392,8 @@ address (`2b2t.org` and `connect.2b2t.org` are two different rooms). The token i
 ### Web console
 
 The map of the server you are on and the players of the linked instances, live in a browser on the same computer or on
-another device of the LAN (a phone, for example). From the page you can also send a navigation goal to the players that
-accept it; nothing else can be changed. It needs *Share between instances* turned on, and it is open only while the
+another device of the LAN (a phone, for example). From the page you can also send a navigation goal to the players;
+nothing else can be changed. It needs *Share between instances* turned on, and it is open only while the
 instance is on a server.
 
 In the *Sharing* tab of the settings, open the *Web console* group:
@@ -408,8 +433,8 @@ dimension the player is in, and the coordinates are divided by 8 in the Nether. 
 navigation: it is already checked for a player with no actions. A new goal stops *Follow the trail* in the same queue;
 the page warns you before sending.
 
-- The player's instance must have *Accept goals from the web console* turned on (*Sharing* tab, off by default), even
-  when it is the one that shows the page. The game shows a chat message for every goal received.
+- Goals are always accepted: whoever has the token can send them (see
+  [Goals for the other instances](#goals-other-instances)). The game shows a chat message for every goal received.
 - The page tells whether the goal was queued and when it starts, or why it was refused. After *No answer* the goal may
   be queued anyway: check the number of goals of that player in the list before trying again.
 - Update **all the instances**: if the player's instance or the hub runs an older version of the mod, goals get no

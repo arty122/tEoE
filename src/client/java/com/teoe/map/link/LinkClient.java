@@ -18,7 +18,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.SplittableRandom;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
+import java.util.function.LongFunction;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
@@ -45,6 +48,8 @@ import java.util.random.RandomGenerator;
  *   ({@link #otherQueues()}).</li>
  *   <li><b>Goal dalla console</b> (WP-139): {@link #sendGoal} chiede a un'altra istanza di accodarne uno e dà l'esito; le
  *   richieste delle altre passano da {@link GoalLimit} sul thread di rete e poi da {@link Host#goal}.</li>
+ *   <li><b>Comandi del Goal Manager</b> (WP-146): lo stesso con {@link #sendCommand} e {@link Host#command}; un comando
+ *   che richiede un calcolo ha due esiti, {@code PLANNING} e poi quello definitivo.</li>
  *   <li><b>Messaggi</b> ({@link Notice}): solo ai cambi di stato e solo dentro un server (fuori finiscono nel log);
  *   all'ingresso in un server un problema in corso (token, versione, rete) si ripete una volta. Le entrate e le uscite
  *   dalla stanza si annunciano quando i membri restano fermi per {@value #MEMBERS_SETTLE_MILLIS} ms: un'istanza che
@@ -79,6 +84,8 @@ public final class LinkClient implements AutoCloseable {
 	static final long UNREACHABLE_ONGOING_MILLIS = HubElection.IGNORE_NEXT_MILLIS + 15_000;
 	/** Quanto si aspetta l'esito di un goal mandato a un'altra istanza (WP-139). */
 	public static final long GOAL_TIMEOUT_MILLIS = 5_000;
+	/** Quanto si aspetta il secondo esito di un comando dopo {@code PLANNING} (WP-146). */
+	public static final long PLANNING_TIMEOUT_MILLIS = 120_000;
 	/** Prefisso delle chiavi dei messaggi in chat. */
 	static final String CHAT = "teoe_map.link.chat.";
 	/** Alfabeto del token generato: lettere e cifre senza quelle che si confondono (0/O, 1/l/I). */
@@ -117,10 +124,33 @@ public final class LinkClient implements AutoCloseable {
 		 * @param from il nome del suo giocatore nella stanza
 		 */
 		GoalMessage.Outcome goal(String from, GoalMessage.Goal goal);
+
+		/**
+		 * Un'azione mandata dal Goal Manager di un'altra istanza della stanza (WP-146); chiamato sul main thread.
+		 *
+		 * @param reply riceve l'esito, sul main thread: uno, oppure {@code PLANNING} e più tardi quello definitivo
+		 */
+		void command(String from, GoalMessage.Order order, Consumer<Answer> reply);
 	}
 
-	/** Un goal mandato all'istanza {@code target}, in attesa dell'esito. */
-	private record PendingGoal(long target, long sentAt, CompletableFuture<GoalMessage.Outcome> outcome) {
+	/**
+	 * L'esito di un comando (WP-146).
+	 *
+	 * @param task l'azione messa in coda, {@code null} se non lo è
+	 */
+	public record Answer(GoalMessage.Outcome outcome, @Nullable UUID task) {
+		public static Answer of(GoalMessage.Result result) {
+			return new Answer(GoalMessage.Outcome.of(result), null);
+		}
+	}
+
+	/**
+	 * Un goal o un comando mandato all'istanza {@code target}, in attesa dell'esito.
+	 *
+	 * @param command è un comando: può avere due esiti
+	 * @param planning è già arrivato {@code PLANNING}
+	 */
+	private record Pending(long target, long deadline, boolean command, boolean planning, Consumer<Answer> outcome) {
 	}
 
 	/** Il tono di un messaggio in chat: {@code ERROR} va anche nel log. */
@@ -172,7 +202,7 @@ public final class LinkClient implements AutoCloseable {
 	// Solo main thread.
 	private final PositionSender positionSender = new PositionSender();
 	private final QueueSender queueSender = new QueueSender();
-	private final Map<Long, PendingGoal> pendingGoals = new HashMap<>();
+	private final Map<Long, Pending> pendingGoals = new HashMap<>();
 	private HubElection.Status electionStatus = new HubElection.Status(HubElection.State.SEARCHING, null, null, null);
 	private boolean started;
 	private boolean closed;
@@ -470,40 +500,57 @@ public final class LinkClient implements AutoCloseable {
 	 * o se cade la connessione. Nessun nuovo tentativo.
 	 */
 	public void sendGoal(long target, GoalMessage.Goal goal, CompletableFuture<GoalMessage.Outcome> outcome) {
-		List<Member> list = members;
-		if (closed || !connected || list == null || target == instanceId
-				|| list.stream().noneMatch(m -> m.id() == target)) {
-			outcome.complete(GoalMessage.Outcome.of(GoalMessage.Result.GONE));
+		send(target, id -> new GoalMessage.Request(id, goal), false, a -> outcome.complete(a.outcome()));
+	}
+
+	/**
+	 * Chiede all'istanza {@code target} della stanza di mettere in coda {@code order} (WP-146). {@code outcome} riceve
+	 * l'esito sul main thread, come in {@link #sendGoal}; se è {@code PLANNING} ne riceve poi un altro, al più dopo
+	 * {@value #PLANNING_TIMEOUT_MILLIS} ms.
+	 */
+	public void sendCommand(long target, GoalMessage.Order order, Consumer<Answer> outcome) {
+		send(target, id -> new GoalMessage.Command(id, order), true, outcome);
+	}
+
+	private void send(long target, LongFunction<GoalMessage> message, boolean command, Consumer<Answer> outcome) {
+		if (otherMembers().stream().noneMatch(m -> m.id() == target)) {
+			outcome.accept(Answer.of(GoalMessage.Result.GONE));
 			return;
 		}
 		long id = LinkCrypto.randomLong();
-		if (!peer.sendDirect(target, GoalMessage.encode(new GoalMessage.Request(id, goal)))) {
-			outcome.complete(GoalMessage.Outcome.of(
-					peer.isConnected() ? GoalMessage.Result.TOO_MANY : GoalMessage.Result.GONE));
+		if (!peer.sendDirect(target, GoalMessage.encode(message.apply(id)))) {
+			outcome.accept(Answer.of(peer.isConnected() ? GoalMessage.Result.TOO_MANY : GoalMessage.Result.GONE));
 			return;
 		}
-		pendingGoals.put(id, new PendingGoal(target, clock.getAsLong(), outcome));
+		pendingGoals.put(id, new Pending(target, clock.getAsLong() + GOAL_TIMEOUT_MILLIS, command, false, outcome));
+	}
+
+	/** Le altre istanze della stanza (WP-146), anche senza posizione né code; vuota se non si è collegati. Main thread. */
+	public List<Member> otherMembers() {
+		List<Member> list = members;
+		return closed || !connected || list == null ? List.of()
+				: list.stream().filter(m -> m.id() != instanceId).toList();
 	}
 
 	/** Gli esiti che non si possono più ricevere. */
 	private void dropGoals() {
-		pendingGoals.values().forEach(LinkClient::expire);
+		List<Pending> all = List.copyOf(pendingGoals.values());
 		pendingGoals.clear();
+		all.forEach(LinkClient::expire);
 	}
 
-	private static void expire(PendingGoal p) {
-		p.outcome().complete(GoalMessage.Outcome.of(GoalMessage.Result.TIMEOUT));
+	private static void expire(Pending p) {
+		p.outcome().accept(Answer.of(GoalMessage.Result.TIMEOUT));
 	}
 
 	/** Ogni tick: annuncia entrate e uscite dalla stanza quando i membri restano fermi e fa scadere i goal senza esito. */
 	public void tick() {
-		pendingGoals.values().removeIf(p -> {
-			if (clock.getAsLong() - p.sentAt() < GOAL_TIMEOUT_MILLIS) {
-				return false;
-			}
-			expire(p);
-			return true;
-		});
+		if (!pendingGoals.isEmpty()) {
+			long time = clock.getAsLong();
+			List<Pending> late = pendingGoals.values().stream().filter(p -> time - p.deadline() >= 0).toList();
+			pendingGoals.values().removeAll(late);
+			late.forEach(LinkClient::expire);
+		}
 		List<Member> now = members;
 		List<Member> before = reported;
 		if (closed || now == null || before == null || now == before
@@ -666,23 +713,45 @@ public final class LinkClient implements AutoCloseable {
 			return; // usciti dalla stanza: la risposta non arriverebbe
 		}
 		list.stream().filter(m -> m.id() == sender).findFirst().ifPresent(from ->
-				reply(sender, r.id(), host.goal(LinkPeer.printable(from.playerName()), r.goal())));
+				reply(sender, r.id(), new Answer(host.goal(LinkPeer.printable(from.playerName()), r.goal()), null)));
+	}
+
+	void onCommand(String worldId, long sender, GoalMessage.Command c) {
+		if (!worldId.equals(room)) {
+			return;
+		}
+		otherMembers().stream().filter(m -> m.id() == sender).findFirst().ifPresent(from ->
+				host.command(LinkPeer.printable(from.playerName()), c.order(), a -> {
+					// il secondo esito può arrivare minuti dopo: chi ha chiesto può essere uscito, o noi in un'altra stanza
+					if (worldId.equals(room) && otherMembers().stream().anyMatch(m -> m.id() == sender)) {
+						reply(sender, c.id(), a);
+					}
+				}));
 	}
 
 	/** Vale solo la risposta dell'istanza a cui si è chiesto. */
 	void onGoalReply(long sender, GoalMessage.Reply r) {
-		PendingGoal p = pendingGoals.get(r.id());
+		Pending p = pendingGoals.get(r.id());
 		if (p == null || p.target() != sender) {
 			LOG.debug("Condivisione: esito di un goal non atteso da {}", Long.toHexString(sender));
 			return;
 		}
-		pendingGoals.remove(r.id());
-		p.outcome().complete(r.outcome());
+		boolean planning = r.outcome().result() == GoalMessage.Result.PLANNING;
+		if (planning && p.planning()) {
+			return; // l'attesa non si allunga
+		}
+		if (planning && p.command()) {
+			pendingGoals.put(r.id(), new Pending(p.target(), clock.getAsLong() + PLANNING_TIMEOUT_MILLIS, true, true,
+					p.outcome()));
+		} else {
+			pendingGoals.remove(r.id());
+		}
+		p.outcome().accept(new Answer(r.outcome(), r.task()));
 	}
 
 	/** Da qualunque thread. */
-	private void reply(long to, long id, GoalMessage.Outcome outcome) {
-		peer.sendDirect(to, GoalMessage.encode(new GoalMessage.Reply(id, outcome)));
+	private void reply(long to, long id, Answer a) {
+		peer.sendDirect(to, GoalMessage.encode(new GoalMessage.Reply(id, a.outcome(), a.task())));
 	}
 
 	void onSyncFinished(long otherId, boolean asNew, int received, int sent) {
@@ -785,14 +854,25 @@ public final class LinkClient implements AutoCloseable {
 			switch (GoalMessage.decode(payload)) {
 				case null -> LOG.debug("Condivisione: messaggio diretto illeggibile da {}", Long.toHexString(senderId));
 				case GoalMessage.Request r -> {
-					if (goalLimit.admit(senderId, clock.getAsLong())) {
+					if (admit(senderId, r)) {
 						host.execute(() -> onGoalRequest(worldId, senderId, r));
-					} else {
-						reply(senderId, r.id(), GoalMessage.Outcome.of(GoalMessage.Result.TOO_MANY));
+					}
+				}
+				case GoalMessage.Command c -> {
+					if (admit(senderId, c)) {
+						host.execute(() -> onCommand(worldId, senderId, c));
 					}
 				}
 				case GoalMessage.Reply r -> host.execute(() -> onGoalReply(senderId, r));
 			}
+		}
+
+		private boolean admit(long senderId, GoalMessage m) {
+			boolean ok = goalLimit.admit(senderId, clock.getAsLong());
+			if (!ok) {
+				reply(senderId, m.id(), Answer.of(GoalMessage.Result.TOO_MANY));
+			}
+			return ok;
 		}
 
 		@Override

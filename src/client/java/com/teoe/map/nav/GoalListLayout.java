@@ -21,7 +21,7 @@ import java.util.List;
  * @param sections  le sezioni, dall'alto
  * @param lineCount le righe in tutto, visibili o no
  */
-record GoalListLayout(int x, int y, int w, int h, int scroll, List<Section> sections, int lineCount) {
+record GoalListLayout(int x, int y, int w, int h, int scroll, List<Section> sections, int lineCount, boolean omitted) {
 	/** Altezza di una riga. */
 	static final int ROW = 12;
 	/** Margine interno del riquadro. */
@@ -57,7 +57,9 @@ record GoalListLayout(int x, int y, int w, int h, int scroll, List<Section> sect
 		/** Il posto <i>all'inizio</i>. */
 		START,
 		/** Un'azione. */
-		TASK
+		TASK,
+		/** In fondo all'elenco di un'altra istanza: le azioni che la condivisione non manda (WP-146). */
+		OMITTED
 	}
 
 	/**
@@ -81,6 +83,17 @@ record GoalListLayout(int x, int y, int w, int h, int scroll, List<Section> sect
 	 */
 	static GoalListLayout compute(boolean left, int screenW, int screenH, int bottomReserved, List<DimKey> dims,
 			List<Integer> tasks, double scroll) {
+		return compute(left, screenW, screenH, MARGIN, bottomReserved, dims, tasks, false, scroll);
+	}
+
+	/**
+	 * Come l'altro {@code compute}, sotto la lista dei giocatori (WP-146).
+	 *
+	 * @param top     la y del riquadro
+	 * @param omitted in fondo c'è la riga delle azioni omesse
+	 */
+	static GoalListLayout compute(boolean left, int screenW, int screenH, int top, int bottomReserved,
+			List<DimKey> dims, List<Integer> tasks, boolean omitted, double scroll) {
 		List<Section> sections = new ArrayList<>(dims.size());
 		int lines = 0;
 		for (int i = 0; i < dims.size(); i++) {
@@ -88,13 +101,21 @@ record GoalListLayout(int x, int y, int w, int h, int scroll, List<Section> sect
 			sections.add(s);
 			lines += s.lines();
 		}
-		int w = Math.max(1, Math.min(Math.clamp(screenW * 3L / 10, MIN_WIDTH, MAX_WIDTH),
-				screenW - COLUMN_RESERVED - 2 * MARGIN));
-		int available = Math.max(ROW + 2 * PAD, screenH - bottomReserved - 2 * MARGIN);
+		if (omitted) {
+			lines++;
+		}
+		int w = width(screenW);
+		int available = Math.max(ROW + 2 * PAD, screenH - bottomReserved - top - MARGIN);
 		int h = (int) Math.min(available, (long) lines * ROW + 2 * PAD);
 		int max = maxScroll(lines, h);
-		return new GoalListLayout(left ? MARGIN : screenW - MARGIN - w, MARGIN, w, h,
-				(int) Math.round(Math.clamp(scroll, 0.0, (double) max)), sections, lines);
+		return new GoalListLayout(left ? MARGIN : screenW - MARGIN - w, top, w, h,
+				(int) Math.round(Math.clamp(scroll, 0.0, (double) max)), sections, lines, omitted);
+	}
+
+	/** La larghezza del riquadro, uguale per la lista dei giocatori. */
+	static int width(int screenW) {
+		return Math.max(1, Math.min(Math.clamp(screenW * 3L / 10, MIN_WIDTH, MAX_WIDTH),
+				screenW - COLUMN_RESERVED - 2 * MARGIN));
 	}
 
 	private static int maxScroll(int lines, int h) {
@@ -134,6 +155,9 @@ record GoalListLayout(int x, int y, int w, int h, int scroll, List<Section> sect
 
 	/** La riga {@code line}, {@code 0..lineCount - 1}. */
 	Line line(int line) {
+		if (omitted && line == lineCount - 1) {
+			return new Line(Kind.OMITTED, sections.getLast(), -1);
+		}
 		Section s = sections.getFirst();
 		for (Section o : sections) {
 			if (o.firstLine() <= line) {

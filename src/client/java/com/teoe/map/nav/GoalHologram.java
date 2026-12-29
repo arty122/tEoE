@@ -16,6 +16,7 @@ import net.minecraft.network.chat.Component;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
@@ -217,9 +218,18 @@ final class GoalHologram {
 		g.fill(x - r + 1, y - r + 1, x + r, y + r, color);
 	}
 
-	/** Giri e goal della spirale, vicino al cursore. */
-	static void renderLabel(GuiCanvas g, Font font, int turns, double mx, double my, int w, int h) {
-		NavLayer.drawTooltip(g, font, List.of(Component.translatable("teoe_map.goals.spiral", turns, 1 + 4 * turns)
-				.getString()), mx, my, w, h);
+	/** Le righe vicino al cursore: a chi va l'azione (WP-146), giri e goal della spirale. */
+	static void renderLabel(GuiCanvas g, Font font, @Nullable String target, int turns, double mx, double my, int w,
+			int h) {
+		List<String> lines = new ArrayList<>(2);
+		if (target != null) {
+			lines.add(Component.translatable("teoe_map.goals.other.target", target).getString());
+		}
+		if (turns > 0) {
+			lines.add(Component.translatable("teoe_map.goals.spiral", turns, 1 + 4 * turns).getString());
+		}
+		if (!lines.isEmpty()) {
+			NavLayer.drawTooltip(g, font, lines, mx, my, w, h);
+		}
 	}
 }
