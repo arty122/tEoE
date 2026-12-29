@@ -159,8 +159,10 @@ their name above.
     be undone.
   - *Follow the trail* is always the last action: anything added or moved after it removes it.
   - With [sharing](#sharing-between-instances) on, the **players** of the linked instances are listed above the queue.
-    Click one to see their queues instead of yours, and use the tools to add actions to them (see
+    Click one to work on their queues instead of yours, with the same tools and clicks (see
     [Goals for the other instances](#goals-other-instances)); a double click centers the map on that player.
+  - The **Pause / Resume** button above the list stops and restarts the navigation of the queues you are looking at, like
+    `C`.
   - `Esc` goes back one step at a time: tool, Goal Manager, map.
 - **Highways**: thin lines on the map and minimap for the axes and the diagonals of every
   dimension, plus your own lines from `config/teoe_map_highways.json` (see [Highways file](#highways-file)).
@@ -330,29 +332,29 @@ arrow of an instance that closes or leaves the server disappears within a few se
 arrows are not hidden by hidden areas and are not in the screenshots of the mod. *Show linked players* (in the
 *Sharing* tab, on by default) hides them; your instance keeps sending its own position to the others.
 
-<a name="goals-other-instances"></a>**Goals for the other instances.** With sharing on, every linked instance can add
-navigation goals to the queues of the others, from the [Goal Manager](#goal-manager) or from the
-[web console](#web-console). There is no option to refuse them: **whoever has the token can make your player move**. They
-can add any action of the Goal Manager, at any point of your queue, and start the navigation. That includes *Finish
-here*, which disconnects you from the server when it is reached. They can't cancel or reorder your actions, pause your
-navigation, or use chat and commands. If you had left the old *Accept goals from the web console* option off, it no
-longer protects you: share the token only with instances you want to give this control to, or turn sharing off. At most
-10 goals or actions every 10 seconds are accepted from each instance, and the game shows a chat message for every one
-received.
+<a name="goals-other-instances"></a>**Goals for the other instances.** With sharing on, every linked instance can control
+the navigation queues of the others from the [Goal Manager](#goal-manager), and add goals to them from the
+[web console](#web-console). There is no option to refuse it: **whoever has the token can make your player move**. They
+can add any action, including *Finish here*, which disconnects you from the server when it is reached. They can also
+move and cancel your actions, empty your queues, and pause your navigation, even in flight, or resume it. They can't use
+chat and commands. Share the token only with instances you want to give this control to, or turn sharing off. From each
+instance at most 10 new goals or actions and 30 other changes are accepted every 10 seconds, and the game shows a chat
+message for every change they make.
 
 In the Goal Manager, click a player in the list to work on their queues:
 
 - The map, the list and the preview show their queues, with their name; your own are not shown and nothing you do can
-  change them. Right click and middle click on the map are off, because they would act on your queues. Click *You* to go
-  back. Outside the Goal Manager and on the minimap you always see only your own goals.
-- Their queues are read-only: you can choose where the new action goes, but not move, cancel or delete. *Follow the trail*
-  always goes at the end.
+  change them. Click *You* to go back. Outside the Goal Manager and on the minimap you always see only your own goals.
+- Everything works as on your own queues: the tools, dragging, `×` and `Delete` in the list, middle click, and the
+  navigation entries of the right-click menu, which shows their name at the top. Pins, checkpoints and the other entries
+  of the menu are still yours. There is no confirmation and no undo.
 - The other instance works out the action with its own copy of the map and its player's dimension. The number of turns and
   the distances are yours; the other options of *Load the Nether trails in the OW* are theirs.
-- *Start the navigation* above the list also starts their paused navigation: it is already checked for a player with no
-  actions.
-- The answer tells whether the action was accepted. It shows up in the list when the updated queue arrives. After *No
-  answer* it may be queued anyway: look at the list before trying again.
+- Adding an action doesn't start a paused navigation: use the *Pause / Resume* button above the list.
+- The answer tells whether the command was carried out. The list changes when the updated queue arrives, within a couple
+  of seconds; until then the row you acted on is dimmed. If an action or goal was finished in the meantime, nothing
+  happens and a message says so. After *No answer* the command may have run anyway: look at the list before trying
+  again.
 - An area that would give more than 20,000 goals is refused, and so is any action for a player who already has 60,000
   goals or 1,000 actions in the queues.
 - Update **all the instances**: one with an older version of the mod gives no answer.

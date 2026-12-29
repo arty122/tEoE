@@ -6,11 +6,15 @@ import com.teoe.map.config.TeoeMapConfig;
 import com.teoe.map.core.BlockXZ;
 import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.ChunkShape;
+import com.teoe.map.core.CoordText;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.DimTransform;
 import com.teoe.map.core.WorldId;
 import com.teoe.map.link.GoalMessage;
+import com.teoe.map.link.GoalMessage.Add;
+import com.teoe.map.link.GoalMessage.Edit;
 import com.teoe.map.link.GoalMessage.Order;
+import com.teoe.map.link.GoalMessage.Outcome;
 import com.teoe.map.link.GoalMessage.Result;
 import com.teoe.map.link.GoalMessage.Space;
 import com.teoe.map.link.LinkClient.Answer;
@@ -24,16 +28,18 @@ import com.teoe.map.nav.plan.RowSweepPlanner;
 import com.teoe.map.session.MapSession;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
- * Un comando del Goal Manager di un'altra istanza → un'azione nelle code di questa e l'esito (WP-146, guida §16.5). Le
- * azioni sono quelle del menu, nel punto della coda richiesto; coda, conversioni, partenza dei piani e opzioni delle trail
- * dipendono da questo giocatore, giri e distanze da chi comanda.
+ * Un comando del Goal Manager di un'altra istanza → un'azione nelle code di questa, o una loro modifica (WP-147), e
+ * l'esito (WP-146, guida §16.5). Le azioni sono quelle del menu, nel punto della coda richiesto; coda, conversioni,
+ * partenza dei piani e opzioni delle trail dipendono da questo giocatore, giri e distanze da chi comanda.
  * <p>
  * Di chi manda non ci si fida: ogni valore si controlla qui, e i limiti d'area si calcolano prima del percorso, perché un
  * comando non deve fermare il main thread (misure in GUIDE §18). Main thread; Java puro, tranne {@link InGame}.
@@ -50,8 +56,9 @@ public final class RemoteCommands {
 	 */
 	static final int MAX_THIN_ACROSS = 20_000;
 	/**
-	 * Goal e azioni nelle code oltre cui non si accettano comandi: quelli che la condivisione fa vedere a chi comanda.
-	 * Le code si scrivono in {@code nav-queue.json} per intero a ogni modifica, sul main thread fino al JSON.
+	 * Goal e azioni nelle code oltre cui non si accettano azioni nuove: quelli che la condivisione fa vedere a chi
+	 * comanda. Le code si scrivono in {@code nav-queue.json} per intero a ogni modifica, sul main thread fino al JSON. Le
+	 * modifiche si accettano sempre: servono a svuotarle.
 	 */
 	static final int MAX_QUEUED_GOALS = QueueShare.MAX_GOALS;
 	static final int MAX_QUEUED_TASKS = QueueShare.MAX_TASKS;
@@ -72,6 +79,54 @@ public final class RemoteCommands {
 		/** {@link NavActions#scanNetherTrails}. @return {@code false} senza sessione */
 		boolean scanTrails(ChunkRect netherRect, TrailGridReader.@Nullable Mask mask, int gapChunks, BlockXZ start,
 				InsertPoint at, TrailScanJob.Listener listener);
+
+		/** {@link Navigation#stopLeftoverPilot}: come il tasto <i>pausa/riprendi</i> con la coda vuota. */
+		void stopLeftoverPilot();
+	}
+
+	/** Quello che un comando ha fatto alle code, da dire a questo giocatore; prima dell'esito. */
+	public interface Events {
+		void queued(NavTask task);
+
+		/** Una modifica che ha cambiato qualcosa. */
+		void changed(Change change);
+	}
+
+	/** Che cosa ha cambiato un'altra istanza (WP-147). */
+	public sealed interface Change {
+		/** @param text il messaggio con il nome di chi comanda; {@code hidden} = <i>Nascondi coordinate</i> */
+		default Component text(String from, boolean hidden) {
+			return switch (this) {
+				case RemovedGoal r -> Component.translatable("teoe_map.goals.by.removed", from,
+						CoordText.of(r.goal().x(), hidden), CoordText.of(r.goal().z(), hidden));
+				case Cancelled c -> Component.translatable("teoe_map.goals.by.cancelled", from,
+						Navigation.shownLabel(c.task(), hidden));
+				case MovedTask m -> Component.translatable("teoe_map.goals.by.moved", from,
+						Navigation.shownLabel(m.task(), hidden));
+				case Cleared c -> Component.translatable("teoe_map.goals.by.cleared", from, Navigation.queueName(c.dim()));
+				case Deleted d -> Component.translatable("teoe_map.goals.by.deleted", from, d.goals());
+				case Running r -> Component.translatable(r.running() ? "teoe_map.goals.by.resumed" : "teoe_map.goals.by.paused",
+						from);
+			};
+		}
+	}
+
+	record RemovedGoal(BlockXZ goal) implements Change {
+	}
+
+	record Cancelled(NavTask task) implements Change {
+	}
+
+	record MovedTask(NavTask task) implements Change {
+	}
+
+	record Cleared(DimKey dim) implements Change {
+	}
+
+	record Deleted(int goals) implements Change {
+	}
+
+	record Running(boolean running) implements Change {
 	}
 
 	private RemoteCommands() {
@@ -81,17 +136,20 @@ public final class RemoteCommands {
 	 * Esegue {@code order} in gioco.
 	 *
 	 * @param world  il mondo della sessione di adesso
-	 * @param queued riceve l'azione messa in coda, prima dell'esito
+	 * @param events riceve quello che è cambiato, prima dell'esito
 	 * @param reply  riceve l'esito; per le trail del Nether {@code PLANNING} e più tardi quello definitivo
 	 */
-	public static void run(Order order, WorldId world, Consumer<NavTask> queued, Consumer<Answer> reply) {
-		run(order, world, new InGame(), queued, reply);
+	public static void run(Order order, WorldId world, Events events, Consumer<Answer> reply) {
+		run(order, world, new InGame(), events, reply);
 	}
 
-	static void run(Order order, WorldId world, Game game, Consumer<NavTask> queued, Consumer<Answer> reply) {
+	static void run(Order order, WorldId world, Game game, Events events, Consumer<Answer> reply) {
 		Answer a;
 		try {
-			a = new Command(order, world, game, queued, reply).run();
+			a = switch (order) {
+				case Add add -> new Command(add, world, game, events, reply).run();
+				case Edit edit -> edit(edit, world, game, events);
+			};
 		} catch (RuntimeException e) { // un'azione che non sta nelle coordinate, un poligono senza chunk
 			TeoeMapClient.LOGGER.warn("Comando di un'altra istanza rifiutato: {}", order, e);
 			a = Answer.of(Result.REFUSED);
@@ -99,7 +157,101 @@ public final class RemoteCommands {
 		reply.accept(a);
 	}
 
-	private record Command(Order order, WorldId world, Game game, Consumer<NavTask> queued, Consumer<Answer> reply) {
+	/** Una modifica (WP-147): la stessa del menu, dell'elenco o del tasto <i>pausa/riprendi</i> di questo giocatore. */
+	private static Answer edit(Edit edit, WorldId world, Game game, Events events) {
+		NavQueues queues = game.queues(world);
+		DimKey playerDim = game.playerDim();
+		if (queues == null || playerDim == null) {
+			return Answer.of(Result.NOT_READY);
+		}
+		return switch (edit) {
+			case GoalMessage.RemoveGoal r -> {
+				NavQueue q = queueWith(queues, r.task());
+				NavQueue.GoalRef ref = q == null ? null : q.goalNear(r.task(), r.index(), new BlockXZ(r.x(), r.z()));
+				if (ref == null) {
+					yield Answer.of(Result.MISSING);
+				}
+				NavGoalActions.remove(q, ref);
+				events.changed(new RemovedGoal(ref.pos()));
+				yield done(q.dim(), 1, 1);
+			}
+			case GoalMessage.CancelTask c -> {
+				NavQueue q = queueWith(queues, c.task());
+				if (q == null) {
+					yield Answer.of(Result.MISSING);
+				}
+				NavTask t = Objects.requireNonNull(q.get(c.task()));
+				q.cancelTask(t.id());
+				events.changed(new Cancelled(t));
+				yield done(q.dim(), t.remainingGoals(), 1);
+			}
+			case GoalMessage.MoveTask m -> {
+				NavQueue q = queueWith(queues, m.task());
+				NavQueue.Moved moved = q == null ? NavQueue.Moved.MISSING : q.moveBetween(m.task(), m.prev(), m.next());
+				if (moved == NavQueue.Moved.MISSING) {
+					yield Answer.of(Result.MISSING);
+				}
+				if (moved == NavQueue.Moved.MOVED) {
+					events.changed(new MovedTask(Objects.requireNonNull(q.get(m.task()))));
+				}
+				int position = q.positionOf(m.task());
+				RemoteGoals.Dropped d = RemoteGoals.droppedFollowers(q, position);
+				yield new Answer(new Outcome(Result.DONE, q.dim(), position - d.before(), null, d.any()), null);
+			}
+			case GoalMessage.ClearQueue c -> {
+				NavQueue q = Objects.requireNonNull(queues.get(c.dim()), "nessuna coda");
+				int tasks = q.tasks().size();
+				int goals = 0;
+				for (NavTask t : q.tasks()) {
+					goals += t.remainingGoals();
+				}
+				if (tasks > 0) {
+					q.clear();
+					events.changed(new Cleared(q.dim()));
+				}
+				yield done(q.dim(), goals, tasks);
+			}
+			case GoalMessage.DeleteArea d -> {
+				NavQueue.Removed r = GoalTools.delete(queues, d.view(), d.shape());
+				if (r.goals() > 0) {
+					events.changed(new Deleted(r.goals()));
+				}
+				yield done(null, r.goals(), r.tasks());
+			}
+			case GoalMessage.Pause p -> {
+				if (queues.pause()) {
+					events.changed(new Running(false));
+				}
+				yield done(playerDim, 0, 0);
+			}
+			case GoalMessage.Resume r -> switch (queues.resume(playerDim)) {
+				case STARTED -> {
+					events.changed(new Running(true));
+					yield done(playerDim, 0, 0);
+				}
+				case ALREADY_RUNNING -> done(playerDim, 0, 0);
+				case EMPTY, NO_QUEUE -> {
+					game.stopLeftoverPilot();
+					yield Answer.of(Result.EMPTY);
+				}
+			};
+		};
+	}
+
+	private static Answer done(@Nullable DimKey queue, int goals, int tasks) {
+		return new Answer(new Outcome(Result.DONE, queue, 0, null, false, goals, tasks), null);
+	}
+
+	private static @Nullable NavQueue queueWith(NavQueues queues, UUID task) {
+		for (NavQueue q : queues.all()) {
+			if (q.get(task) != null) {
+				return q;
+			}
+		}
+		return null;
+	}
+
+	private record Command(Add order, WorldId world, Game game, Events events, Consumer<Answer> reply) {
 		Answer run() {
 			NavQueues queues = game.queues(world);
 			DimKey playerDim = game.playerDim();
@@ -183,12 +335,8 @@ public final class RemoteCommands {
 			return scan.started();
 		}
 
-		/** L'azione è in coda: la navigazione riparte se richiesto, solo adesso che c'è qualcosa da fare. */
 		private Answer added(Queued q, NavQueues queues, @Nullable DimKey playerDim) {
-			if (order.start()) {
-				queues.resume(playerDim);
-			}
-			queued.accept(q.task());
+			events.queued(q.task());
 			return new Answer(RemoteGoals.added(q, queues, playerDim), q.task().id());
 		}
 
@@ -292,6 +440,11 @@ public final class RemoteCommands {
 		@Override
 		public TrailFollower.@Nullable Start follow(PointContext point) {
 			return Navigation.tryStartFollow(point);
+		}
+
+		@Override
+		public void stopLeftoverPilot() {
+			Navigation.stopLeftoverPilot();
 		}
 
 		/** {@link TrailScanJob.Listener#failed} arriva da un altro thread. */

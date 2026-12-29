@@ -170,6 +170,32 @@ public final class NavQueue {
 		return null;
 	}
 
+	/**
+	 * Il goal che chi comanda da un'altra istanza vedeva all'indice {@code index} dell'azione {@code taskId}, in
+	 * {@code pos} (WP-147): quello con quell'indice se ha quelle coordinate; altrimenti, perché intanto se ne sono tolti
+	 * altri, il più vicino nella lista con le stesse coordinate non ancora raggiunto (a pari distanza il precedente).
+	 *
+	 * @return {@code null} se non c'è più: raggiunto, tolto o azione finita
+	 */
+	public @Nullable GoalRef goalNear(UUID taskId, int index, BlockXZ pos) {
+		NavTask t = get(taskId);
+		if (t == null) {
+			return null;
+		}
+		List<BlockXZ> wp = t.waypoints();
+		if (index >= 0 && index < wp.size() && wp.get(index).equals(pos)) {
+			return index < t.index() ? null : new GoalRef(t, index);
+		}
+		int best = -1;
+		for (int i = t.index(); i < wp.size(); i++) {
+			if (wp.get(i).equals(pos)
+					&& (best < 0 || Math.abs((long) i - index) < Math.abs((long) best - index))) {
+				best = i;
+			}
+		}
+		return best < 0 ? null : new GoalRef(t, best);
+	}
+
 	// ------------------------------------------------------------------ modifiche (main thread)
 
 	/**
@@ -230,6 +256,41 @@ public final class NavQueue {
 		list.add(to, task);
 		replace(list);
 		return true;
+	}
+
+	/** L'esito di {@link #moveBetween}. */
+	public enum Moved {
+		MOVED,
+		/** L'azione era già in quel posto. */
+		SAME,
+		/** L'azione non è in coda, o non c'è più nessuna delle due vicine. */
+		MISSING
+	}
+
+	/**
+	 * Sposta l'azione {@code taskId} dopo {@code prev} o, se {@code prev} non c'è, prima di {@code next} (WP-147): le due
+	 * vicine che chi comanda da un'altra istanza vedeva, e che intanto possono essere finite. Senza nessuna delle due non
+	 * si sposta nulla.
+	 */
+	public Moved moveBetween(UUID taskId, @Nullable UUID prev, @Nullable UUID next) {
+		if (get(taskId) == null) {
+			return Moved.MISSING;
+		}
+		UUID after = prev != null && get(prev) != null ? prev : null;
+		if (after == null) {
+			if (next == null || get(next) == null) {
+				return Moved.MISSING;
+			}
+			for (NavTask t : tasks) {
+				if (t.id().equals(next)) {
+					break;
+				}
+				if (!t.id().equals(taskId)) {
+					after = t.id();
+				}
+			}
+		}
+		return move(taskId, after) ? Moved.MOVED : Moved.SAME;
 	}
 
 	/**

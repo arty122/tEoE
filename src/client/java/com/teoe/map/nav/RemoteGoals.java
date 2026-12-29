@@ -61,25 +61,38 @@ public final class RemoteGoals {
 
 	/** L'esito dell'azione {@code q} appena messa in coda; {@code playerDim} è la dimensione di questo giocatore. */
 	static Outcome added(Queued q, NavQueues queues, @Nullable DimKey playerDim) {
-		// Al prossimo tick il follower con un'azione dopo di lui si toglie (TrailFollower): non conta nella posizione.
-		List<NavTask> tasks = q.queue().tasks();
-		int dropped = 0;
-		int before = 0;
-		for (int i = 0; i < tasks.size() - 1; i++) {
-			if (tasks.get(i).kind() == NavTask.Kind.TRAIL_FOLLOW) {
-				dropped++;
-				if (i < q.position() - 1) {
-					before++;
-				}
-			}
-		}
+		Dropped dropped = droppedFollowers(q.queue(), q.position());
 		DimKey dim = q.queue().dim();
 		When when = switch (NavActions.startOf(queues.isRunning(), dim, playerDim)) {
 			case NOW -> When.NOW;
 			case ON_ENTER -> When.ON_ENTER;
 			case ON_KEY -> When.PAUSED;
 		};
-		return new Outcome(Result.ADDED, dim, q.position() - before, when, dropped > 0);
+		return new Outcome(Result.ADDED, dim, q.position() - dropped.before(), when, dropped.any());
+	}
+
+	/**
+	 * I follower che al prossimo tick si tolgono perché hanno un'azione dopo di loro ({@code TrailFollower}).
+	 *
+	 * @param before quanti stanno prima di una certa posizione, che quindi scala
+	 */
+	record Dropped(boolean any, int before) {
+	}
+
+	/** @param position una posizione in {@code queue}, da 1 */
+	static Dropped droppedFollowers(NavQueue queue, int position) {
+		List<NavTask> tasks = queue.tasks();
+		boolean any = false;
+		int before = 0;
+		for (int i = 0; i < tasks.size() - 1; i++) {
+			if (tasks.get(i).kind() == NavTask.Kind.TRAIL_FOLLOW) {
+				any = true;
+				if (i < position - 1) {
+					before++;
+				}
+			}
+		}
+		return new Dropped(any, before);
 	}
 
 	private static Added refused(Result result) {

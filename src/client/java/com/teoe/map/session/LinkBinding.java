@@ -101,7 +101,7 @@ public final class LinkBinding {
 	private static boolean started;
 	private static boolean startFailed;
 	/** Per i goal della console di questa istanza; quelli delle altre li conta {@link LinkClient} sul thread di rete. */
-	private static final GoalLimit OWN_GOALS = new GoalLimit();
+	private static final GoalLimit OWN_GOALS = new GoalLimit(GoalLimit.MAX_ADDED);
 
 	private LinkBinding() {
 	}
@@ -324,16 +324,28 @@ public final class LinkBinding {
 		return added.outcome();
 	}
 
-	/** Main thread: esegue un'azione arrivata dal Goal Manager di {@code from} ({@link RemoteCommands}, WP-146). */
+	/**
+	 * Main thread: esegue un comando arrivato dal Goal Manager di {@code from} ({@link RemoteCommands}, WP-146) e dice a
+	 * questo giocatore che cosa è cambiato.
+	 */
 	private static void runCommand(String from, GoalMessage.Order order, Consumer<LinkClient.Answer> reply) {
 		MapSession s = playingSession();
 		if (s == null) {
 			reply.accept(LinkClient.Answer.of(GoalMessage.Result.NOT_READY));
 			return;
 		}
-		RemoteCommands.run(order, s.worldId(), task -> {
-			TeoeMapClient.LOGGER.info("Goal da {}: {} ({})", from, task.label(), task.dim().id());
-			MapMessages.chat(Component.translatable("teoe_map.goals.from", from, Navigation.shownLabel(task)));
+		RemoteCommands.run(order, s.worldId(), new RemoteCommands.Events() {
+			@Override
+			public void queued(NavTask task) {
+				TeoeMapClient.LOGGER.info("Goal da {}: {} ({})", from, task.label(), task.dim().id());
+				MapMessages.chat(Component.translatable("teoe_map.goals.from", from, Navigation.shownLabel(task)));
+			}
+
+			@Override
+			public void changed(RemoteCommands.Change change) {
+				TeoeMapClient.LOGGER.info("Goal Manager: {}", change.text(from, false).getString());
+				MapMessages.chat(change.text(from, MapMessages.coordsHidden()));
+			}
 		}, reply);
 	}
 

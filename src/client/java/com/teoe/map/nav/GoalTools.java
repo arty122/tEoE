@@ -11,6 +11,7 @@ import com.teoe.map.core.BlockXZ;
 import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.DimKey;
+import com.teoe.map.core.DimTransform;
 import com.teoe.map.core.WorldId;
 import com.teoe.map.link.GoalMessage;
 import com.teoe.map.link.LinkClient;
@@ -23,6 +24,7 @@ import com.teoe.map.nav.NavActions.Queued;
 import com.teoe.map.nav.NavActions.SpiralAction;
 import com.teoe.map.nav.NavActions.TrailScanAction;
 import com.teoe.map.render.MapLayer;
+import com.teoe.map.render.MapTheme;
 import com.teoe.map.session.LinkBinding;
 import com.teoe.map.session.MapSession;
 import com.teoe.map.view.Camera;
@@ -45,6 +47,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -55,9 +58,9 @@ import java.util.function.Predicate;
  * dell'elenco ({@link GoalListPanel}); in più la cancellazione dei goal di un'area. Tiene l'elenco e l'ologramma
  * ({@link GoalHologram}) e dice a {@link NavLayer} quali goal evidenziare.
  * <p>
- * <b>Un altro giocatore scelto</b> ({@link GoalPlayers}, WP-146): si vedono le sue code, in sola lettura, e gli strumenti
- * gli mandano un comando ({@link GoalMessage.Order}) invece di accodare. Ogni ingresso guarda {@link #other()} prima di
- * toccare le proprie code, che così non cambiano mai; l'azione compare quando arriva la coda aggiornata.
+ * <b>Un altro giocatore scelto</b> ({@link GoalPlayers}, WP-146): si vedono le sue code, e ogni gesto gli manda un comando
+ * invece di toccare le proprie. Su quali code si agisce lo dice solo {@link #target()} (WP-147), anche per il menu e la
+ * rotellina.
  * <p>
  * Le parti statiche sono Java puro e ricevono code, vista e dimensioni come parametri; quelle dell'istanza prendono lo
  * stato da {@link Navigation} e {@link MapController}. Solo render thread (= main thread).
@@ -67,7 +70,6 @@ public final class GoalTools implements MapInputController.GoalHandler {
 	static final String LOADING = "teoe_map.goals.unavailable.loading";
 	static final String WRONG_VIEW = "teoe_map.goals.unavailable.view";
 	static final String OVERLAY_ONLY = "teoe_map.goals.unavailable.overlay_only";
-	static final String OTHER_DELETE = "teoe_map.goals.unavailable.other_delete";
 	static final String OTHER_QUEUES = "teoe_map.goals.unavailable.other_queues";
 
 	/** Il gioco intorno a un comando per un altro giocatore (WP-146): nei test è finto. */
@@ -113,20 +115,14 @@ public final class GoalTools implements MapInputController.GoalHandler {
 
 	private final Game game;
 
-	final GoalListPanel panel = new GoalListPanel(new GoalListPanel.Actions() {
-		@Override
-		public void cancel(NavQueue queue, NavTask task) {
-			NavGoalActions.cancel(queue, task);
-		}
-
-		@Override
-		public void show(NavTask task) {
-			center(task);
-		}
-	}, System::nanoTime);
+	final GoalListPanel panel = new GoalListPanel(this::target, GoalTools::center, System::nanoTime);
 	final GoalPlayers players = new GoalPlayers();
 	private final GoalPlayersPanel playersPanel = new GoalPlayersPanel(players, this::choose, GoalTools::center,
 			System::nanoTime);
+	final GoalPauseButton pauseButton = new GoalPauseButton(this::target);
+	private final GoalTarget own;
+	/** L'altro giocatore scelto; {@code null} finché {@link #target()} non serve. */
+	private GoalTarget.@Nullable Other otherTarget;
 	private final NavActivity ownActivity = new NavActivity();
 	/** La y dell'elenco delle azioni in questo frame. */
 	private int listTop;
@@ -136,6 +132,57 @@ public final class GoalTools implements MapInputController.GoalHandler {
 
 	GoalTools(Game game) {
 		this.game = game;
+		this.own = new GoalTarget.Own(() -> {
+			NavQueueStore store = game.store(); // anche prima del caricamento: quello che si accoda si unisce al file
+			return store == null ? null : store.queues();
+		}, NavActions::playerDim, Navigation::togglePause, new GoalTarget.Feedback() {
+			/** La conferma di sempre, e il punto d'inserimento avanza. */
+			@Override
+			public void queued(Queued q, InsertPoint at) {
+				NavActions.confirm(q);
+				panel.inserted(q.queue().dim(), at, q.task());
+			}
+
+			@Override
+			public void rejected(Destination d, @Nullable DimKey playerDim) {
+				NavActions.reject(d, playerDim);
+			}
+
+			@Override
+			public void noNavigation() {
+				reject(null);
+			}
+
+			@Override
+			public void done(Component text) {
+				MapMessages.info(text);
+			}
+		});
+	}
+
+	/** Le code su cui agisce un gesto fatto adesso, sulla mappa, nel menu o nel Goal Manager (WP-147). */
+	GoalTarget target() {
+		GoalPlayers.Other o = players.chosen();
+		if (o == null) {
+			otherTarget = null;
+			return own;
+		}
+		if (otherTarget == null || otherTarget.id() != o.id()) {
+			otherTarget = new GoalTarget.Other(o, game::send, (to, dim, at, task) -> {
+				if (to == otherTarget) { // è ancora lui quello scelto
+					panel.commanded(dim, at, task);
+				}
+			}, () -> game.config().navRowGap, System::nanoTime);
+		}
+		otherTarget.update(o);
+		return otherTarget;
+	}
+
+	/** In cima al menu contestuale, il nome dell'altro giocatore scelto (WP-147): le voci di navigazione sono per lui. */
+	private Component menuHeader(Component header) {
+		GoalPlayers.Other o = players.chosen();
+		return o == null ? header : Component.translatable("teoe_map.goals.other.status",
+				Component.literal(o.name()).withStyle(s -> s.withColor(MapTheme.OTHER_PLAYER & 0xFFFFFF)), header);
 	}
 
 	public static GoalTools get() {
@@ -145,6 +192,7 @@ public final class GoalTools implements MapInputController.GoalHandler {
 	/** Chiamato una volta da {@code onInitializeClient}, dopo {@code MapController.init()}. */
 	public static void init() {
 		MapController.get().input().setGoalHandler(INSTANCE);
+		MapActions.setHeaderDecorator(INSTANCE::menuHeader);
 	}
 
 	// ------------------------------------------------------------------ strumenti (Java puro)
@@ -190,12 +238,11 @@ public final class GoalTools implements MapInputController.GoalHandler {
 	}
 
 	/**
-	 * Come l'altro {@code unavailableKey}, per il giocatore {@code other} (WP-146): la cancellazione è solo sulle proprie
-	 * code, e senza le sue code non si sa dove finirebbe l'azione.
+	 * Come l'altro {@code unavailableKey}, per il giocatore {@code other} (WP-146): senza le sue code non si sa dove
+	 * finirebbe l'azione.
 	 */
 	static @Nullable String unavailableKey(Tool tool, WorldId world, MapView view, GoalPlayers.Other other) {
-		return tool == Tool.DELETE ? OTHER_DELETE : other.queues() == null ? OTHER_QUEUES
-				: unavailableKey(tool, world, view, true);
+		return other.queues() == null ? OTHER_QUEUES : unavailableKey(tool, world, view, true);
 	}
 
 	/** La vista {@code view} per un comando; {@code null} per una custom, dove nessuno strumento è disponibile. */
@@ -240,7 +287,13 @@ public final class GoalTools implements MapInputController.GoalHandler {
 		return o.followerStopped() ? Component.translatable("teoe_map.goals.remote.follower", text) : text;
 	}
 
-	/** {@code true} se l'esito va in chat in rosso, {@code false} nell'action bar. */
+	/** La conferma di una modifica alle code di {@code name} (WP-147): {@code text}, col nome. */
+	static Component doneText(String name, Component text, GoalMessage.Outcome o) {
+		Component out = Component.translatable("teoe_map.goals.other.status", name, text);
+		return o.followerStopped() ? Component.translatable("teoe_map.goals.remote.follower", out) : out;
+	}
+
+	/** {@code true} se l'esito di un'azione da accodare va in chat in rosso, {@code false} nell'action bar. */
 	static boolean isRefusal(GoalMessage.Result r) {
 		return r != GoalMessage.Result.ADDED && r != GoalMessage.Result.PLANNING;
 	}
@@ -276,14 +329,31 @@ public final class GoalTools implements MapInputController.GoalHandler {
 	 * {@code view}): il chunk della vista su cui è disegnato, quindi nell'overlay i goal del Nether contano ×8.
 	 */
 	static boolean inside(MapView view, DimKey dim, BlockXZ goal, ChunkShape shape) {
-		double[] v = NavLayer.viewPos(view, dim, goal);
-		return v != null && shape.contains((int) Math.floor(v[0]), (int) Math.floor(v[1]));
+		GoalMessage.Space space = spaceOf(view);
+		return space != null && dimsOf(space).contains(dim) && inside(space, dim, goal, shape);
+	}
+
+	/** Lo stesso senza la vista (WP-147): chi esegue il comando di un'altra istanza sa solo quale era. */
+	private static boolean inside(GoalMessage.Space view, DimKey dim, BlockXZ goal, ChunkShape shape) {
+		int scale = view == GoalMessage.Space.OVERLAY && dim.isNether() ? DimTransform.SCALE : 1;
+		return shape.contains((int) Math.floorDiv((long) goal.x() * scale, 16L),
+				(int) Math.floorDiv((long) goal.z() * scale, 16L));
+	}
+
+	private static List<DimKey> dimsOf(GoalMessage.Space view) {
+		return view == GoalMessage.Space.OVERLAY ? List.of(DimKey.OVERWORLD, DimKey.NETHER) : List.of(view.dim());
 	}
 
 	/**
 	 * Toglie dalle code mostrate da {@code view} i goal non ancora raggiunti dentro {@code shape}: una modifica per coda.
 	 */
 	static NavQueue.Removed delete(NavQueues queues, MapView view, ChunkShape shape) {
+		GoalMessage.Space space = spaceOf(view);
+		return space == null ? NavQueue.Removed.NONE : delete(queues, space, shape);
+	}
+
+	/** Lo stesso dalla vista di un'altra istanza (WP-147). */
+	static NavQueue.Removed delete(NavQueues queues, GoalMessage.Space view, ChunkShape shape) {
 		NavQueue.Removed out = NavQueue.Removed.NONE;
 		for (DimKey dim : dimsOf(view)) {
 			out = out.plus(queues.get(dim).removeGoals(goal -> inside(view, dim, goal, shape)));
@@ -341,130 +411,30 @@ public final class GoalTools implements MapInputController.GoalHandler {
 
 	@Override
 	public void onPoint(Tool tool, double chunkX, double chunkZ, int turns) {
-		MapView view = game.view();
-		WorldId world = game.world();
-		GoalPlayers.Other other = players.chosen();
-		if (other != null) {
-			String unavailable = unavailableKey(tool);
-			if (unavailable != null || view == null || world == null) {
-				reject(unavailable);
-				return;
-			}
-			guarded(tool, () -> {
-				PointContext ctx = MapActions.pointContext(world, view, chunkX, chunkZ);
-				send(other, view, tool == Tool.FOLLOW ? null : NavActions.destination(ctx, other.dim()).dim(),
-						pointAction(tool, ctx, turns, game.config().navSpiralGap));
-			});
-			return;
-		}
-		NavQueues queues = Navigation.queues();
-		String unavailable = unavailableKey(tool);
-		if (unavailable != null || view == null || world == null || queues == null) {
-			reject(unavailable);
-			return;
-		}
-		guarded(tool, () -> {
-			PointContext ctx = MapActions.pointContext(world, view, chunkX, chunkZ);
-			if (tool == Tool.FOLLOW) {
-				Navigation.startFollow(ctx);
-				return;
-			}
-			DimKey playerDim = NavActions.playerDim();
-			Destination d = place(tool, ctx, queues, playerDim, panel::point, turns, game.config().navSpiralGap,
-					q -> queued(q, panel.point(q.queue().dim())));
-			if (!d.ok()) {
-				NavActions.reject(d, playerDim);
-			}
-		});
+		with(tool, (view, world) -> target().point(tool, MapActions.pointContext(world, view, chunkX, chunkZ), turns,
+				game.config().navSpiralGap, panel::commandPoint));
 	}
 
 	@Override
 	public void onArea(Tool tool, ChunkShape shape) {
+		with(tool, (view, world) -> target().area(tool, new AreaContext(world, view, shape), panel::commandPoint));
+	}
+
+	/** Esegue lo strumento se è disponibile, altrimenti il motivo in chat. */
+	private void with(Tool tool, BiConsumer<MapView, WorldId> action) {
 		MapView view = game.view();
 		WorldId world = game.world();
-		GoalPlayers.Other other = players.chosen();
-		if (other != null) {
-			String unavailable = unavailableKey(tool);
-			if (unavailable != null || view == null) {
-				reject(unavailable);
-				return;
-			}
-			guarded(tool, () -> {
-				int gap = game.config().navRowGap;
-				if (tool == Tool.SCAN_AREA) {
-					send(other, view, AreaScanAction.queueDim(view), new GoalMessage.ScanArea(shape, gap));
-				} else {
-					send(other, view, DimKey.OVERWORLD, new GoalMessage.ScanTrails(shape, gap));
-				}
-			});
-			return;
-		}
-		NavQueues queues = Navigation.queues();
 		String unavailable = unavailableKey(tool);
-		if (unavailable != null || view == null || world == null || queues == null) {
+		if (unavailable != null || view == null || world == null) {
 			reject(unavailable);
-			return;
-		}
-		guarded(tool, () -> {
-			AreaContext ctx = new AreaContext(world, view, shape);
-			switch (tool) {
-				case SCAN_AREA -> {
-					DimKey dim = Objects.requireNonNull(AreaScanAction.queueDim(view));
-					InsertPoint at = panel.point(dim);
-					queued(AreaScanAction.run(ctx, queues, dim, at), at);
-				}
-				case SCAN_TRAILS -> {
-					InsertPoint at = panel.point(DimKey.OVERWORLD); // letto adesso, usato quando il percorso è pronto
-					TrailScanAction.run(ctx, at, q -> queued(q, at));
-				}
-				default -> {
-					NavQueue.Removed r = delete(queues, view, shape);
-					MapMessages.info(r.goals() == 0 ? Component.translatable("teoe_map.goals.deleted.none")
-							: Component.translatable("teoe_map.goals.deleted", r.goals(), r.tasks()));
-				}
-			}
-		});
-	}
-
-	/**
-	 * Manda {@code action} al giocatore {@code other} (WP-146), nel punto d'inserimento della sua coda.
-	 *
-	 * @param dim la coda in cui dovrebbe finire; {@code null} = in fondo (<i>Segui la trail</i>, o non si sa)
-	 */
-	private void send(GoalPlayers.Other other, MapView view, @Nullable DimKey dim, GoalMessage.Action action) {
-		InsertPoint at = dim == null ? InsertPoint.END : panel.commandPoint(dim);
-		GoalMessage.Space space = Objects.requireNonNull(spaceOf(view)); // con una vista custom gli strumenti sono spenti
-		game.send(other.id(), new GoalMessage.Order(space, players.startChecked(), placeOf(at), action),
-				a -> answered(other, at, a));
-	}
-
-	/** Un esito di {@link #send}: può arrivare minuti dopo, con un altro giocatore scelto o la mappa chiusa. */
-	private void answered(GoalPlayers.Other to, InsertPoint at, LinkClient.Answer a) {
-		GoalMessage.Outcome o = a.outcome();
-		Component text = outcomeText(to.name(), o);
-		if (isRefusal(o.result())) {
-			MapMessages.error(text);
-			return;
-		}
-		MapMessages.info(text);
-		GoalPlayers.Other now = players.chosen();
-		if (now != null && now.id() == to.id() && o.queue() != null && a.task() != null) {
-			panel.commanded(o.queue(), at, a.task());
+		} else {
+			guarded(tool, () -> action.accept(view, world));
 		}
 	}
 
 	/** Il giocatore scelto al posto di <i>Tu</i> (WP-146); {@code null} con la modalità spenta. */
 	GoalPlayers.@Nullable Other other() {
 		return players.chosen();
-	}
-
-	@Override
-	public boolean refusesOwnActions() {
-		if (players.chosen() == null) {
-			return false;
-		}
-		MapMessages.info(Component.translatable("teoe_map.goals.other.own_only"));
-		return true;
 	}
 
 	/** Un click su una riga della lista dei giocatori. */
@@ -476,15 +446,10 @@ public final class GoalTools implements MapInputController.GoalHandler {
 
 	/** Subito, senza aspettare il frame: nessun gesto cominciato su una coda deve finire su un'altra. */
 	private void targetChanged(boolean clearTool) {
+		otherTarget = null;
 		panel.clear();
 		mapTask = null;
 		input().goalTargetChanged(clearTool);
-	}
-
-	/** Un'azione messa in coda in {@code at}: la conferma di sempre, e il punto d'inserimento avanza. */
-	private void queued(Queued q, InsertPoint at) {
-		NavActions.confirm(q);
-		panel.inserted(q.queue().dim(), at, q.task());
 	}
 
 	private static void reject(@Nullable String key) {
@@ -527,19 +492,22 @@ public final class GoalTools implements MapInputController.GoalHandler {
 	public void onExit() {
 		players.clear();
 		playersPanel.clear();
+		pauseButton.clear();
 		panel.clear();
 		mapTask = null;
 	}
 
 	@Override
 	public boolean listContains(double x, double y) {
-		return playersPanel.contains(x, y) || panel.contains(x, y);
+		return playersPanel.contains(x, y) || pauseButton.contains(x, y) || panel.contains(x, y);
 	}
 
 	@Override
 	public void listPress(double x, double y) {
 		if (playersPanel.contains(x, y)) {
 			playersPanel.press(x, y);
+		} else if (pauseButton.contains(x, y)) {
+			pauseButton.press();
 		} else {
 			panel.press(x, y);
 		}
@@ -587,10 +555,11 @@ public final class GoalTools implements MapInputController.GoalHandler {
 			MapMessages.info(Component.translatable("teoe_map.goals.other.left", left));
 		}
 		boolean onLeft = TeoeMapConfig.get().minimapPosition.right();
-		listTop = playersPanel.update(onLeft, w, h, bottomReserved);
 		GoalPlayers.Other other = players.chosen();
-		panel.update(other == null ? own : other.queues(), other != null, other == null ? 0 : other.omitted(), dimsOf(view),
-				onLeft, w, h, listTop, bottomReserved, mx, my);
+		NavQueues queues = other == null ? own : other.queues();
+		listTop = pauseButton.update(queues, onLeft, w, playersPanel.update(onLeft, w, h, bottomReserved));
+		panel.update(queues, other == null ? 0 : other.omitted(), dimsOf(view), onLeft, w, h,
+				listTop, bottomReserved, mx, my);
 	}
 
 	/** La riga <i>Tu</i> della lista dei giocatori. */
@@ -685,6 +654,7 @@ public final class GoalTools implements MapInputController.GoalHandler {
 			panel.render(g, font, other == null ? NavActions.playerDim() : other.dim(), mapTask, tooltips,
 					MapMessages.coordsHidden(), mx, my, w, h);
 		}
+		pauseButton.render(g, font, reason, tooltips, mx, my, w, h);
 		playersPanel.render(g, font, tooltips, mx, my, w, h); // dopo: il suo tooltip può coprire l'elenco
 	}
 }

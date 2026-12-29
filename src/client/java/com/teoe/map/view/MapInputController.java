@@ -170,15 +170,6 @@ public final class MapInputController {
 		default void onExit() {
 		}
 
-		/**
-		 * Un click che agirebbe sulle code di questo giocatore (menu, rotellina, area senza strumento).
-		 *
-		 * @return {@code true} se va ignorato, perché si guardano le code di un altro giocatore (WP-146)
-		 */
-		default boolean refusesOwnActions() {
-			return false;
-		}
-
 		/** {@code true} se il punto è sul riquadro dell'elenco disegnato nell'ultimo frame. */
 		default boolean listContains(double x, double y) {
 			return false;
@@ -367,7 +358,7 @@ public final class MapInputController {
 		GoalMode.Tool tool = goal.tool();
 		if (tool != null && tool.isArea()) {
 			goalHandler.onArea(tool, shape);
-		} else if (!refusesOwnActions()) {
+		} else {
 			onAreaSelected(shape);
 		}
 	}
@@ -495,11 +486,10 @@ public final class MapInputController {
 				if (!polygon.removeLast()) {
 					edgePan.stop(); // WP-84: tolto l'ultimo vertice rimasto, poligono annullato
 				}
-			} else if (!refusesOwnActions()) {
+			} else {
 				onRightClick(x, y);
 			}
-		} else if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE && press && !selecting && !draw.active()
-				&& !refusesOwnActions()) {
+		} else if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE && press && !selecting && !draw.active()) {
 			// WP-31; ignorato durante una selezione d'area e nella modalità mappa (WP-95)
 			middleClickHandler.onMiddleClick(x, y, modifiers);
 		}
@@ -738,23 +728,28 @@ public final class MapInputController {
 		goalPress = false;
 		cancelSelection();
 		cancelListDrag();
+		closePopup(); // WP-147: le sue voci possono essere per un altro giocatore, che adesso non è più scelto
 		goalHandler.onExit();
 		return true;
 	}
 
-	private boolean refusesOwnActions() {
-		return goal.active() && goalHandler.refusesOwnActions();
+	private void closePopup() {
+		MapPopup p = popup.get();
+		if (p != null) {
+			p.close();
+		}
 	}
 
 	/**
 	 * Le code su cui lavora il Goal Manager sono cambiate (WP-146): i gesti cominciati su quelle di prima si annullano,
-	 * così non finiscono su quelle nuove; lo strumento resta se vale ancora.
+	 * così non finiscono su quelle nuove, e un menu aperto si chiude (WP-147); lo strumento resta se vale ancora.
 	 *
 	 * @param clearTool toglie comunque lo strumento
 	 */
 	public void goalTargetChanged(boolean clearTool) {
 		goalPress = false;
 		cancelSelection();
+		closePopup();
 		if (clearTool) {
 			goal.clearTool();
 		}

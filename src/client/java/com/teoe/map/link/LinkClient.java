@@ -126,7 +126,7 @@ public final class LinkClient implements AutoCloseable {
 		GoalMessage.Outcome goal(String from, GoalMessage.Goal goal);
 
 		/**
-		 * Un'azione mandata dal Goal Manager di un'altra istanza della stanza (WP-146); chiamato sul main thread.
+		 * Un comando del Goal Manager di un'altra istanza della stanza (WP-146); chiamato sul main thread.
 		 *
 		 * @param reply riceve l'esito, sul main thread: uno, oppure {@code PLANNING} e più tardi quello definitivo
 		 */
@@ -197,7 +197,8 @@ public final class LinkClient implements AutoCloseable {
 	 * non toccano {@link #others} e {@link #otherQueues}.
 	 */
 	private volatile @Nullable String netRoom;
-	private final GoalLimit goalLimit = new GoalLimit();
+	private final GoalLimit goalLimit = new GoalLimit(GoalLimit.MAX_ADDED);
+	private final GoalLimit editLimit = new GoalLimit(GoalLimit.MAX_EDITS);
 
 	// Solo main thread.
 	private final PositionSender positionSender = new PositionSender();
@@ -504,7 +505,7 @@ public final class LinkClient implements AutoCloseable {
 	}
 
 	/**
-	 * Chiede all'istanza {@code target} della stanza di mettere in coda {@code order} (WP-146). {@code outcome} riceve
+	 * Chiede all'istanza {@code target} della stanza di eseguire {@code order} (WP-146). {@code outcome} riceve
 	 * l'esito sul main thread, come in {@link #sendGoal}; se è {@code PLANNING} ne riceve poi un altro, al più dopo
 	 * {@value #PLANNING_TIMEOUT_MILLIS} ms.
 	 */
@@ -854,12 +855,12 @@ public final class LinkClient implements AutoCloseable {
 			switch (GoalMessage.decode(payload)) {
 				case null -> LOG.debug("Condivisione: messaggio diretto illeggibile da {}", Long.toHexString(senderId));
 				case GoalMessage.Request r -> {
-					if (admit(senderId, r)) {
+					if (admit(goalLimit, senderId, r)) {
 						host.execute(() -> onGoalRequest(worldId, senderId, r));
 					}
 				}
 				case GoalMessage.Command c -> {
-					if (admit(senderId, c)) {
+					if (admit(c.order() instanceof GoalMessage.Edit ? editLimit : goalLimit, senderId, c)) {
 						host.execute(() -> onCommand(worldId, senderId, c));
 					}
 				}
@@ -867,8 +868,8 @@ public final class LinkClient implements AutoCloseable {
 			}
 		}
 
-		private boolean admit(long senderId, GoalMessage m) {
-			boolean ok = goalLimit.admit(senderId, clock.getAsLong());
+		private boolean admit(GoalLimit limit, long senderId, GoalMessage m) {
+			boolean ok = limit.admit(senderId, clock.getAsLong());
 			if (!ok) {
 				reply(senderId, m.id(), Answer.of(GoalMessage.Result.TOO_MANY));
 			}

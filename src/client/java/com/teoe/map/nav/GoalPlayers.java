@@ -53,8 +53,6 @@ final class GoalPlayers {
 	private List<Row> rows = List.of();
 	private @Nullable Other chosen;
 	private MirroredQueues mirror = new MirroredQueues();
-	/** La spunta di <i>Avvia la navigazione</i> toccata a mano; {@code null} = quella di partenza. */
-	private @Nullable Boolean start;
 
 	/**
 	 * Aggiorna la lista.
@@ -116,9 +114,6 @@ final class GoalPlayers {
 		}
 		chosen = new Other(row.id(), row.name(), row.position() != null ? row.position() : last,
 				q == null ? null : mirror.queues(), q == null ? 0 : mirror.omitted());
-		if (startDefault() == null) {
-			start = null; // la navigazione è ripartita: la prossima pausa si decide da capo
-		}
 	}
 
 	/** Le righe, prima <i>Tu</i>; vuota senza altre istanze. */
@@ -142,7 +137,6 @@ final class GoalPlayers {
 			return false;
 		}
 		mirror = new MirroredQueues();
-		start = null;
 		chosen = id == null ? null : new Other(id, row.name(), row.position(), null, 0);
 		return true;
 	}
@@ -151,32 +145,5 @@ final class GoalPlayers {
 	void clear() {
 		choose(null);
 		rows = List.of();
-	}
-
-	// ------------------------------------------------------------------ Avvia la navigazione
-
-	/**
-	 * La spunta di partenza, con la regola della console: accesa se il giocatore scelto non ha azioni, spenta se ne ha.
-	 * {@code null} se la casella non c'è: navigazione attiva, code non arrivate o <i>Tu</i>.
-	 */
-	private @Nullable Boolean startDefault() {
-		NavQueues q = chosen == null ? null : chosen.queues();
-		return q == null || q.isRunning() ? null : q.taskCount() == 0 && chosen.omitted() == 0;
-	}
-
-	boolean hasStartBox() {
-		return startDefault() != null;
-	}
-
-	/** Se i comandi al giocatore scelto riprendono anche la navigazione. */
-	boolean startChecked() {
-		Boolean d = startDefault();
-		return d != null && (start != null ? start : d);
-	}
-
-	void toggleStart() {
-		if (hasStartBox()) {
-			start = !startChecked();
-		}
 	}
 }
