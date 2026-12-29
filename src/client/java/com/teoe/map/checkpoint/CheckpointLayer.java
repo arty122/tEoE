@@ -13,7 +13,6 @@ import com.teoe.map.render.MapLayer;
 import com.teoe.map.render.MapTheme;
 import com.teoe.map.view.Camera;
 import com.teoe.map.view.MapController;
-import com.teoe.map.view.MapPopup;
 import com.teoe.map.view.MapView;
 import com.teoe.map.view.ViewManager;
 
@@ -79,8 +78,7 @@ public final class CheckpointLayer implements MapLayer, MarkerHitTester {
 			return;
 		}
 		MapController controller = MapController.get();
-		MapPopup popup = controller.popup();
-		if (popup == null || !popup.isOpen()) {
+		if (controller.hoversMap()) {
 			Placed hovered = nearest(placed, controller.input().mouseX(), controller.input().mouseY());
 			if (hovered != null) {
 				drawTooltip(g, Minecraft.getInstance().font, hovered.checkpoint, ctx.view(), controller.input().mouseX(),

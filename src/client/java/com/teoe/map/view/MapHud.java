@@ -17,6 +17,7 @@ import com.teoe.map.core.DimTransform;
 import com.teoe.map.draw.Drawing;
 import com.teoe.map.draw.DrawingLayer;
 import com.teoe.map.draw.Drawings;
+import com.teoe.map.nav.GoalTools;
 import com.teoe.map.nav.NavLayer;
 import com.teoe.map.nav.NavQueues;
 import com.teoe.map.nav.Navigation;
@@ -123,9 +124,9 @@ final class MapHud {
 	}
 
 	void render(GuiCanvas g, DeltaTracker delta) {
-		previousControls = controls;
-		controls = null;
+		previousControls = controls; // durante il frame controls resta quello di prima: lo legge l'input (WP-144)
 		if (!controller.isOpen()) {
+			controls = null;
 			return;
 		}
 		long t0 = System.nanoTime();
@@ -136,6 +137,7 @@ final class MapHud {
 	private void renderOpen(GuiCanvas g) {
 		Minecraft mc = Minecraft.getInstance();
 		if (Client.screen() != null) {
+			controls = null;
 			controller.close(false);
 			return;
 		}
@@ -145,6 +147,7 @@ final class MapHud {
 		MapSession session = MapSession.current().orElse(null);
 		MapView view = controller.currentView();
 		if (session == null || view == null) {
+			controls = null;
 			g.drawCenteredString(mc.font, "tEoE Map: nessuna sessione", w / 2, h / 2, TEXT);
 			return;
 		}
@@ -156,6 +159,10 @@ final class MapHud {
 		double my = MapInputHooks.guiY(mc);
 		controller.updateCamera(cam, view); // spostamento animato (WP-70) o blocco sul giocatore (WP-62)
 		input.onFrame(mx, my);
+		boolean goals = input.goalMode().active(); // WP-144
+		if (goals) {
+			GoalTools.get().update(view, w, h, 2 * BAR_HEIGHT, mx, my);
+		}
 
 		TileTextureCache cache = controller.cache();
 		cache.tickUploads();
@@ -164,8 +171,8 @@ final class MapHud {
 		MapPopup popup = controller.popup();
 		boolean popupOpen = popup != null && popup.isOpen();
 		// Cella sotto il cursore (WP-24): sopra l'ultimo layer dei chunk, sotto marker, giocatore, selezione e HUD.
-		HoverHighlight.Cell hover = HoverHighlight.compute(input.isSelecting(), popupOpen, input.isDrawMode(), cam, view,
-				session.activeDim(), mx, my);
+		HoverHighlight.Cell hover = HoverHighlight.compute(input.isSelecting() || input.onGoalPanels(mx, my), popupOpen,
+				input.isDrawMode(), cam, view, session.activeDim(), mx, my);
 		int hoverAfter = hover == null ? -2 : lastChunkLayerIndex(view);
 		if (hoverAfter == -1) {
 			HoverHighlight.render(g, hover);
@@ -235,6 +242,10 @@ final class MapHud {
 			}
 		}
 
+		if (goals) {
+			GoalTools.get().renderHologram(g, view, cam);
+		}
+
 		drawInfoBar(g, mc.font, cam, view, level, mx, my, w, h);
 		drawNavStatus(g, mc.font, view, h);
 		drawControls(g, mc.font, view, session.activeDim(), cache, !popupOpen && !input.isSelecting() && draft == null,
@@ -279,6 +290,15 @@ final class MapHud {
 			}
 			return;
 		}
+		if (input.goalMode().active()) {
+			// WP-144: la colonna del Goal Manager al posto di legenda e bottoni, e l'elenco sull'altro lato
+			layout.goalToolbar().render(g, input.goalMode().tool(), input::goalUnavailableKey, mx, my);
+			GoalTools.get().renderPanels(g, font, view, tooltips, mx, my, w, h);
+			if (tooltips) {
+				layout.goalToolbar().renderTooltip(g, font, input::goalUnavailableKey, mx, my, w, h);
+			}
+			return;
+		}
 		MapLegend.render(g, font, legend, cache.palette(), layout.legend().x(), layout.legend().y());
 		MapControlsLayout.Rect panel = layout.buttonsPanel(); // WP-96: il riquadro sotto i bottoni
 		MapTheme.panel(g, panel.x(), panel.y(), panel.right(), panel.bottom());
@@ -290,11 +310,13 @@ final class MapHud {
 		boolean onNav = tooltips && layout.navBtn().contains(mx, my);
 		boolean onConfig = tooltips && layout.configBtn().contains(mx, my);
 		boolean onDraw = tooltips && layout.drawBtn().contains(mx, my);
+		boolean onGoals = tooltips && layout.goalsBtn().contains(mx, my);
 		MapCameraLock.render(g, layout.lock(), locked, onLock);
 		MapViewButton.render(g, font, layout.viewBtn(), view, onView);
 		MapNavButton.render(g, layout.navBtn(), running, onNav);
 		MapConfigButton.render(g, layout.configBtn(), onConfig);
 		MapDrawToolbar.renderEnterButton(g, layout.drawBtn(), onDraw);
+		GoalToolbar.renderEnterButton(g, layout.goalsBtn(), onGoals);
 		if (onLock) {
 			MapCameraLock.renderTooltip(g, font, locked, mx, my, w, h);
 		} else if (onView) {
@@ -305,6 +327,8 @@ final class MapHud {
 			MapConfigButton.renderTooltip(g, font, mx, my, w, h);
 		} else if (onDraw) {
 			MapDrawToolbar.renderEnterTooltip(g, font, mx, my, w, h);
+		} else if (onGoals) {
+			GoalToolbar.renderEnterTooltip(g, font, mx, my, w, h);
 		}
 	}
 

@@ -19,6 +19,7 @@ import com.teoe.map.hide.HiddenAreas;
 import com.teoe.map.highway.Highways;
 import com.teoe.map.importer.ImportController;
 import com.teoe.map.minimap.Minimap;
+import com.teoe.map.nav.GoalTools;
 import com.teoe.map.nav.NavActions;
 import com.teoe.map.nav.NavQuickClick;
 import com.teoe.map.nav.Navigation;
@@ -60,6 +61,7 @@ public class TeoeMapClient implements ClientModInitializer {
 		MapActions.init(); // menu contestuale con le azioni di action (WP-49: azioni interne)
 		NavActions.register(MapActions.registry()); // le azioni di navigazione (action non dipende da nav)
 		NavQuickClick.init(); // dopo MapActions: click della rotellina sulla mappa (WP-31)
+		GoalTools.init(); // dopo MapController: strumenti ed elenco del Goal Manager (WP-144)
 		Drawings.init(); // dopo MapActions: forme della modalità mappa, store per mondo e menu del tasto destro (WP-95)
 		MappedAreas.init(); // aree mappate della modalità mappa per mondo (WP-126), come i disegni
 		HiddenAreas.init(); // aree nascoste della mappa per mondo (WP-108), come i disegni

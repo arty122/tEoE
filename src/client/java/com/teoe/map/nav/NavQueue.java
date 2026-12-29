@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
 
 /**
  * La coda delle azioni di navigazione di una dimensione di un mondo (SPEC §15.1, WP-20): FIFO di {@link NavTask}, tutte
@@ -181,6 +182,115 @@ public final class NavQueue {
 	 *                                  con lo stesso id
 	 */
 	public int enqueue(NavTask task) {
+		checkNew(task);
+		List<NavTask> list = new ArrayList<>(tasks);
+		list.add(colored(task, list));
+		replace(list);
+		return list.size();
+	}
+
+	/**
+	 * Come {@link #enqueue}, ma subito dopo l'azione {@code after} (WP-144). Il colore è quello che prenderebbe in fondo
+	 * ({@link #pickColor} su tutta la coda).
+	 *
+	 * @param after l'id dell'azione che la precede; {@code null} = all'inizio; un id che non è in coda = in fondo
+	 * @return la posizione dell'azione nella coda, da 1
+	 * @throws IllegalArgumentException come {@link #enqueue}
+	 */
+	public int insert(NavTask task, @Nullable UUID after) {
+		checkNew(task);
+		List<NavTask> list = new ArrayList<>(tasks);
+		int at = indexAfter(list, after);
+		list.add(at, colored(task, list));
+		replace(list);
+		return at + 1;
+	}
+
+	/**
+	 * Sposta l'azione {@code taskId} subito dopo l'azione {@code after} (WP-144): cambia solo la posizione, l'azione resta
+	 * la stessa (goal corrente, id, colore).
+	 *
+	 * @param after come in {@link #insert}; se è {@code taskId} stesso l'azione resta dov'è
+	 * @return {@code false} se non cambia niente (azione non in coda o già in quel posto): nessuna notifica
+	 */
+	public boolean move(UUID taskId, @Nullable UUID after) {
+		if (taskId.equals(after)) {
+			return false;
+		}
+		List<NavTask> list = new ArrayList<>(tasks);
+		int from = positionOf(taskId) - 1;
+		if (from < 0) {
+			return false;
+		}
+		NavTask task = list.remove(from);
+		int to = indexAfter(list, after);
+		if (to == from) {
+			return false;
+		}
+		list.add(to, task);
+		replace(list);
+		return true;
+	}
+
+	/**
+	 * Quello che ha tolto {@link #removeGoals}.
+	 *
+	 * @param goals i goal tolti
+	 * @param tasks le azioni che ne hanno perso almeno uno
+	 */
+	public record Removed(int goals, int tasks) {
+		public static final Removed NONE = new Removed(0, 0);
+
+		public Removed plus(Removed o) {
+			return new Removed(goals + o.goals, tasks + o.tasks);
+		}
+	}
+
+	/**
+	 * Toglie in <b>una</b> modifica tutti i goal non ancora raggiunti che soddisfano {@code remove}, in blocchi della
+	 * dimensione della coda, e le azioni che restano senza goal (WP-144): una notifica e una scrittura sole, qualunque sia
+	 * il numero di goal; nessuna se non si toglie nulla.
+	 */
+	public Removed removeGoals(Predicate<BlockXZ> remove) {
+		List<NavTask> list = new ArrayList<>();
+		int goals = 0;
+		int changed = 0;
+		for (NavTask t : tasks) {
+			NavTask rest = t.withoutGoals(remove);
+			if (rest != t) {
+				changed++;
+				goals += t.remainingGoals() - (rest == null ? 0 : rest.remainingGoals());
+			}
+			if (rest != null) {
+				list.add(rest);
+			}
+		}
+		if (changed == 0) {
+			return Removed.NONE;
+		}
+		replace(list);
+		return new Removed(goals, changed);
+	}
+
+	/** L'indice in {@code list} subito dopo l'azione {@code after}: 0 con {@code null}, la fine se non c'è. */
+	private static int indexAfter(List<NavTask> list, @Nullable UUID after) {
+		if (after == null) {
+			return 0;
+		}
+		for (int i = 0; i < list.size(); i++) {
+			if (list.get(i).id().equals(after)) {
+				return i + 1;
+			}
+		}
+		return list.size();
+	}
+
+	private static NavTask colored(NavTask task, List<NavTask> list) {
+		return task.hasColor() ? task : task.withColor(pickColor(list));
+	}
+
+	/** I controlli di un'azione che entra in coda ({@link #enqueue}). */
+	private void checkNew(NavTask task) {
 		Objects.requireNonNull(task, "task");
 		if (!task.dim().equals(dim)) {
 			throw new IllegalArgumentException("NavTask di " + task.dim().id() + " nella coda di " + dim.id());
@@ -191,10 +301,6 @@ public final class NavQueue {
 		if (get(task.id()) != null) {
 			throw new IllegalArgumentException("NavTask già in coda: " + task.id());
 		}
-		List<NavTask> list = new ArrayList<>(tasks);
-		list.add(task.hasColor() ? task : task.withColor(pickColor(list)));
-		replace(list);
-		return list.size();
 	}
 
 	/**
@@ -309,7 +415,7 @@ public final class NavQueue {
 	 * Registra {@code r}, che viene chiamato sul main thread con lo stesso contratto di
 	 * {@code CheckpointStore.addListener} (WP-13):
 	 * <ul>
-	 * <li>una volta per ogni modifica che ha effetto (accodamento, avanzamento, annullamento, svuotamento…), subito,
+	 * <li>una volta per ogni modifica che ha effetto (accodamento, inserimento, spostamento, avanzamento, annullamento, svuotamento…), subito,
 	 * dentro la chiamata; le chiamate senza effetto non notificano;</li>
 	 * <li>con una coda di {@link NavQueueStore}, una volta alla fine del caricamento, anche se il file era vuoto o
 	 * mancante, <b>prima</b> che {@link NavQueueStore#loaded()} si completi.</li>

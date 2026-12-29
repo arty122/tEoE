@@ -237,6 +237,11 @@ public final class TrailFollower {
 		return new BlockXZ(goal.chunkX() * 16 + 8, goal.chunkZ() * 16 + 8);
 	}
 
+	/** Il goal del punto cliccato {@code point} (blocchi della dimensione): il suo chunk. */
+	public static GoalSelector.Goal pointGoal(BlockXZ point) {
+		return new GoalSelector.Goal(point.x() >> 4, point.z() >> 4, 0, 0);
+	}
+
 	/** {@code true} se l'azione è del trail follower. */
 	public static boolean isFollow(@Nullable NavTask task) {
 		return task != null && task.kind() == NavTask.Kind.TRAIL_FOLLOW;
@@ -251,6 +256,17 @@ public final class TrailFollower {
 	public Start start(NavQueues queues, @Nullable DimKey playerDim, double x, double z, @Nullable TrailChunkLog log,
 			Settings s) {
 		return start(queues, playerDim, x, z, log, s, null);
+	}
+
+	/**
+	 * Il rifiuto di {@link #start} con un punto, nella coda {@code q} della dimensione del giocatore (anche per
+	 * l'ologramma del Goal Manager, WP-144); {@code null} se si può accodare.
+	 */
+	public static @Nullable StartError pointError(NavQueue q, boolean logLoaded) {
+		if (q.tasks().stream().anyMatch(TrailFollower::isFollow)) {
+			return StartError.ALREADY_FOLLOWING;
+		}
+		return logLoaded ? null : StartError.NOT_LOADED;
 	}
 
 	/**
@@ -275,8 +291,9 @@ public final class TrailFollower {
 		if (point == null && !q.isEmpty()) {
 			return Start.error(StartError.QUEUE_NOT_EMPTY);
 		}
-		if (point != null && q.tasks().stream().anyMatch(TrailFollower::isFollow)) {
-			return Start.error(StartError.ALREADY_FOLLOWING);
+		StartError pointError = point == null ? null : pointError(q, log != null);
+		if (pointError != null) {
+			return Start.error(pointError);
 		}
 		if (log == null) {
 			return Start.error(StartError.NOT_LOADED);
@@ -286,7 +303,7 @@ public final class TrailFollower {
 		NavTask.Mode mode = NavActions.modeFor(playerDim);
 		if (point != null) {
 			// Goal del giocatore: il navigatore resta azzerato e lo vede come un goal non suo (arrivo nel raggio).
-			GoalSelector.Goal goal = new GoalSelector.Goal(point.x() >> 4, point.z() >> 4, 0, 0);
+			GoalSelector.Goal goal = pointGoal(point);
 			NavTask task = task(playerDim, mode, goal);
 			int position = q.enqueue(task);
 			track(task, playerDim, goal);
@@ -342,7 +359,10 @@ public final class TrailFollower {
 		NavQueue q = queues.get(playerDim);
 		NavTask head = q == null ? null : q.head();
 		if (!isFollow(head)) {
-			return; // nessun follower, o in attesa dietro le altre azioni
+			// Nessun follower, o in attesa dietro le altre azioni. WP-144: un'azione può essere inserita prima di quella già
+			// seguita, e allora il giocatore si allontana dal suo goal: il watchdog riparte quando torna in testa.
+			resetProgress();
+			return;
 		}
 		if (log == null) {
 			return;

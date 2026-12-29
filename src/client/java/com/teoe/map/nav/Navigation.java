@@ -501,6 +501,11 @@ public final class Navigation {
 		return FOLLOWER.start(queues, dim, player.getX(), player.getZ(), loadedLog(dim), followSettings(), clicked);
 	}
 
+	/** {@code true} se il registro della trail della dimensione del giocatore è caricato (WP-144, per l'ologramma). */
+	static boolean followLogLoaded() {
+		return loadedLog(playerDim()) != null;
+	}
+
 	/** Il follower, per {@code /teoemap follow status}. */
 	public static TrailFollower follower() {
 		return FOLLOWER;
