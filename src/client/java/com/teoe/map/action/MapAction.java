@@ -45,6 +45,15 @@ public interface MapAction<C extends ActionContext> {
 	}
 
 	/**
+	 * {@code true} se l'azione lavora sulle code di navigazione (WP-148): col Goal Manager acceso il menu ha solo queste.
+	 * Di default {@code false}: un'azione nuova non compare lì se non lo dichiara. Si legge una volta alla registrazione,
+	 * quindi deve essere costante.
+	 */
+	default boolean navigation() {
+		return false;
+	}
+
+	/**
 	 * Esegue l'azione. Il menu è già chiuso; la mappa è ancora aperta. Per aprire una {@code Screen} basta
 	 * {@code Minecraft.getInstance().setScreen(...)}: la mappa si chiude da sola.
 	 */

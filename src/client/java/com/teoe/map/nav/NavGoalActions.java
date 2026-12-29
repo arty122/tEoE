@@ -74,6 +74,11 @@ public final class NavGoalActions {
 		}
 
 		@Override
+		public boolean navigation() {
+			return true;
+		}
+
+		@Override
 		public void execute(PointContext ctx) {
 			GoalTarget t = target.get();
 			NavQueue.GoalRef ref = goalOf(ctx, t.queues());

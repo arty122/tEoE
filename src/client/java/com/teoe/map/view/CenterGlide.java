@@ -1,13 +1,16 @@
 package com.teoe.map.view;
 
+import org.jetbrains.annotations.Nullable;
+
 /**
  * Spostamento animato della camera verso un bersaglio (WP-70): quando la mappa si centra sul giocatore (apertura,
  * lucchetto attivato; fino al WP-111 anche il cambio vista) la camera scorre fin lì in {@link #DURATION_NANOS} ns,
  * rallentando alla fine ({@link #ease}), invece di saltare. Lo zoom non cambia.
  * <p>
  * Il bersaglio si passa a ogni passo ({@link #step}), così un giocatore che si muove durante lo spostamento resta il
- * punto d'arrivo. Un bersaglio a più di {@link #MAX_SCREENS} schermi di distanza (al zoom attuale) non si anima: chi
- * chiama salta, come prima del WP-70 (una corsa lunga sarebbe solo una scia di tile non caricati).
+ * punto d'arrivo; {@link #startAt} invece lo fissa alla partenza (WP-148, {@link #fixedTarget}). Un bersaglio a più di
+ * {@link #MAX_SCREENS} schermi di distanza (al zoom attuale) non si anima: chi chiama salta, come prima del WP-70 (una
+ * corsa lunga sarebbe solo una scia di tile non caricati).
  * <p>
  * Java puro: il tempo arriva da chi chiama. Solo render thread.
  */
@@ -23,6 +26,7 @@ final class CenterGlide {
 	private double fromX;
 	private double fromZ;
 	private long startNanos;
+	private double @Nullable [] fixed;
 
 	/**
 	 * Inizia lo spostamento di {@code cam} verso {@code (tx, tz)} (chunk dello spazio della vista) all'istante
@@ -37,7 +41,20 @@ final class CenterGlide {
 		fromX = cam.centerX();
 		fromZ = cam.centerZ();
 		startNanos = now;
+		fixed = null;
 		return active;
+	}
+
+	/** Come {@link #start}, verso un punto che resta quello di adesso: i passi si fanno con {@link #fixedTarget}. */
+	boolean startAt(Camera cam, double tx, double tz, long now) {
+		start(cam, tx, tz, now);
+		fixed = active ? new double[] {tx, tz} : null;
+		return active;
+	}
+
+	/** Il bersaglio dello spostamento in corso se è fisso ({@link #startAt}); {@code null} se è il giocatore. */
+	double @Nullable [] fixedTarget() {
+		return active ? fixed : null;
 	}
 
 	/**

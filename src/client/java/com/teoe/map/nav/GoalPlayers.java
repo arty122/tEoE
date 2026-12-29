@@ -141,6 +141,13 @@ final class GoalPlayers {
 		return true;
 	}
 
+	/** Dov'è il giocatore della riga {@code row}; per quello scelto vale anche l'ultima conosciuta. */
+	@Nullable Position position(Row row) {
+		Other c = chosen;
+		return row.position() == null && c != null && row.id() != null && row.id() == c.id() ? c.position()
+				: row.position();
+	}
+
 	/** Dimentica tutto (modalità spenta). */
 	void clear() {
 		choose(null);

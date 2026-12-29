@@ -155,6 +155,21 @@ public final class ViewManager {
 		return fallback;
 	}
 
+	/**
+	 * La vista in cui mostrare un punto di {@code dim} (WP-148): quella di adesso se mostra {@code dim}
+	 * ({@link MapView#shows}: la vista OW converte i punti del Nether, ma non ne mostra né giocatori né goal), altrimenti
+	 * la vista di {@code dim}, mai l'overlay.
+	 *
+	 * @param playerDim la dimensione di questo giocatore, che decide il ciclo
+	 * @return {@code null} se la vista di {@code dim} non è nel ciclo (una dimensione custom dove questo giocatore non è)
+	 */
+	@Nullable MapView viewShowing(MapView current, DimKey dim, DimKey playerDim) {
+		if (current.shows(dim)) {
+			return current;
+		}
+		return VANILLA.contains(dim) || dim.equals(playerDim) ? viewFor(dim) : null;
+	}
+
 	/** La vista dopo {@code current} in {@link #cycle}; la prima se {@code current} non c'è. */
 	public MapView next(MapView current, DimKey playerDim) {
 		List<MapView> views = cycle(playerDim);

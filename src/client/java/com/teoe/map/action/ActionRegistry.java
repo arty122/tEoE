@@ -25,8 +25,12 @@ public final class ActionRegistry {
 	private final List<Entry<AreaContext>> area = new ArrayList<>();
 	private final Set<String> failingAvailability = new HashSet<>();
 
-	/** Un'azione registrata, con {@code id}, {@code order} e {@code supportsShape} (WP-84) letti una volta. */
-	private record Entry<C extends ActionContext>(String id, int order, boolean supportsShape, MapAction<C> action) {
+	/**
+	 * Un'azione registrata, con {@code id}, {@code order}, {@code supportsShape} (WP-84) e {@code navigation} (WP-148)
+	 * letti una volta.
+	 */
+	private record Entry<C extends ActionContext>(String id, int order, boolean supportsShape, boolean navigation,
+			MapAction<C> action) {
 	}
 
 	/** @throws IllegalArgumentException se l'id è vuoto o c'è già un'azione di punto con lo stesso id */
@@ -51,7 +55,12 @@ public final class ActionRegistry {
 
 	/** Le azioni di punto da mostrare per {@code ctx}, nell'ordine del menu. */
 	public List<MapAction<PointContext>> available(PointContext ctx) {
-		return available(snapshot(point), ctx);
+		return available(ctx, false);
+	}
+
+	/** @param navigationOnly solo quelle con {@link MapAction#navigation} (WP-148); le altre non si interrogano */
+	public List<MapAction<PointContext>> available(PointContext ctx, boolean navigationOnly) {
+		return available(snapshot(point, navigationOnly), ctx);
 	}
 
 	/**
@@ -59,8 +68,13 @@ public final class ActionRegistry {
 	 * {@link MapAction#supportsShape}.
 	 */
 	public List<MapAction<AreaContext>> available(AreaContext ctx) {
+		return available(ctx, false);
+	}
+
+	/** @param navigationOnly solo quelle con {@link MapAction#navigation} (WP-148); le altre non si interrogano */
+	public List<MapAction<AreaContext>> available(AreaContext ctx, boolean navigationOnly) {
 		Objects.requireNonNull(ctx, "ctx");
-		List<Entry<AreaContext>> entries = snapshot(area);
+		List<Entry<AreaContext>> entries = snapshot(area, navigationOnly);
 		if (!ctx.shape().isRect()) {
 			entries = entries.stream().filter(Entry::supportsShape).toList();
 		}
@@ -78,12 +92,13 @@ public final class ActionRegistry {
 				throw new IllegalArgumentException("Azione già registrata: " + id);
 			}
 		}
-		list.add(new Entry<>(id, action.order(), action.supportsShape(), action));
+		list.add(new Entry<>(id, action.order(), action.supportsShape(), action.navigation(), action));
 		list.sort(ORDER);
 	}
 
-	private synchronized <C extends ActionContext> List<Entry<C>> snapshot(List<Entry<C>> list) {
-		return List.copyOf(list);
+	private synchronized <C extends ActionContext> List<Entry<C>> snapshot(List<Entry<C>> list,
+			boolean navigationOnly) {
+		return navigationOnly ? list.stream().filter(Entry::navigation).toList() : List.copyOf(list);
 	}
 
 	private static <C extends ActionContext> List<MapAction<C>> actions(List<Entry<C>> list) {

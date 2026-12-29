@@ -15,6 +15,9 @@ import com.teoe.map.core.DimTransform;
 import com.teoe.map.core.WorldId;
 import com.teoe.map.link.GoalMessage;
 import com.teoe.map.link.LinkClient;
+import com.teoe.map.link.LinkProtocol;
+import com.teoe.map.link.OtherPlayers;
+import com.teoe.map.link.QueueShare;
 import com.teoe.map.nav.NavActions.AreaScanAction;
 import com.teoe.map.nav.NavActions.Destination;
 import com.teoe.map.nav.NavActions.FinishAction;
@@ -45,6 +48,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiConsumer;
@@ -82,6 +86,12 @@ public final class GoalTools implements MapInputController.GoalHandler {
 
 		TeoeMapConfig config();
 
+		/** {@link MapController#showPoint}: la camera su {@code p}; {@code false} se nessuna vista lo mostra (WP-148). */
+		boolean show(GoalPlayers.Position p);
+
+		/** {@link MapMessages#info}. */
+		void info(Component text);
+
 		/** {@link LinkBinding#sendCommand}. */
 		void send(long player, GoalMessage.Order order, Consumer<LinkClient.Answer> outcome);
 	}
@@ -108,6 +118,16 @@ public final class GoalTools implements MapInputController.GoalHandler {
 		}
 
 		@Override
+		public boolean show(GoalPlayers.Position p) {
+			return MapController.get().showPoint(p.dim(), p.x(), p.z());
+		}
+
+		@Override
+		public void info(Component text) {
+			MapMessages.info(text);
+		}
+
+		@Override
 		public void send(long player, GoalMessage.Order order, Consumer<LinkClient.Answer> outcome) {
 			LinkBinding.sendCommand(player, order, outcome);
 		}
@@ -117,8 +137,7 @@ public final class GoalTools implements MapInputController.GoalHandler {
 
 	final GoalListPanel panel = new GoalListPanel(this::target, GoalTools::center, System::nanoTime);
 	final GoalPlayers players = new GoalPlayers();
-	private final GoalPlayersPanel playersPanel = new GoalPlayersPanel(players, this::choose, GoalTools::center,
-			System::nanoTime);
+	final GoalPlayersPanel playersPanel = new GoalPlayersPanel(players, this::choose);
 	final GoalPauseButton pauseButton = new GoalPauseButton(this::target);
 	private final GoalTarget own;
 	/** L'altro giocatore scelto; {@code null} finché {@link #target()} non serve. */
@@ -437,10 +456,19 @@ public final class GoalTools implements MapInputController.GoalHandler {
 		return players.chosen();
 	}
 
-	/** Un click su una riga della lista dei giocatori. */
+	/**
+	 * Un click su una riga della lista dei giocatori: lo sceglie, se non lo è già, e porta la camera su di lui (WP-148).
+	 * Senza la sua posizione, o in una dimensione che la mappa non mostra, la camera resta ferma.
+	 */
 	private void choose(GoalPlayers.Row row) {
 		if (players.choose(row)) {
 			targetChanged(false);
+		}
+		GoalPlayers.Position p = players.position(row);
+		if (p == null) {
+			game.info(Component.translatable("teoe_map.goals.players.no_position", row.name()));
+		} else if (!game.show(p)) {
+			game.info(Component.translatable("teoe_map.goals.players.not_shown", row.name()));
 		}
 	}
 
@@ -472,17 +500,6 @@ public final class GoalTools implements MapInputController.GoalHandler {
 		MapView view = c.currentView();
 		BlockXZ goal = task.currentGoal();
 		double[] v = view == null || goal == null ? null : NavLayer.viewPos(view, task.dim(), goal);
-		if (v != null) {
-			c.centerOn(v[0], v[1]);
-		}
-	}
-
-	/** La camera sul giocatore, se la vista mostra la sua dimensione (doppio click nella lista). */
-	private static void center(GoalPlayers.Row row) {
-		MapController c = MapController.get();
-		MapView view = c.currentView();
-		GoalPlayers.Position p = row.position();
-		double[] v = view == null || p == null ? null : view.toViewSpace(p.dim(), p.x() / 16, p.z() / 16);
 		if (v != null) {
 			c.centerOn(v[0], v[1]);
 		}
@@ -548,18 +565,23 @@ public final class GoalTools implements MapInputController.GoalHandler {
 		mapTask = null;
 		NavQueueStore store = Navigation.current();
 		NavQueues own = store == null || !store.isLoaded() ? null : store.queues();
-		String left = players.update(you(own), LinkBinding.otherMembers(), LinkBinding.otherPlayers(),
-				LinkBinding.otherQueues());
-		if (left != null) {
-			targetChanged(true);
-			MapMessages.info(Component.translatable("teoe_map.goals.other.left", left));
-		}
+		updatePlayers(you(own), LinkBinding.otherMembers(), LinkBinding.otherPlayers(), LinkBinding.otherQueues());
 		boolean onLeft = TeoeMapConfig.get().minimapPosition.right();
 		GoalPlayers.Other other = players.chosen();
 		NavQueues queues = other == null ? own : other.queues();
 		listTop = pauseButton.update(queues, onLeft, w, playersPanel.update(onLeft, w, h, bottomReserved));
 		panel.update(queues, other == null ? 0 : other.omitted(), dimsOf(view), onLeft, w, h,
 				listTop, bottomReserved, mx, my);
+	}
+
+	/** La lista dei giocatori; se quello scelto è uscito tornano le proprie code, e la camera resta dov'è (WP-148). */
+	void updatePlayers(GoalPlayers.Row you, List<LinkProtocol.Member> members, List<OtherPlayers.Player> positions,
+			Map<Long, QueueShare.Queues> queues) {
+		String left = players.update(you, members, positions, queues);
+		if (left != null) {
+			targetChanged(true);
+			game.info(Component.translatable("teoe_map.goals.other.left", left));
+		}
 	}
 
 	/** La riga <i>Tu</i> della lista dei giocatori. */

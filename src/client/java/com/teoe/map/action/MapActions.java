@@ -30,6 +30,8 @@ import java.util.function.UnaryOperator;
  * click destro e per l'area selezionata e l'esecuzione protetta delle azioni (i messaggi in {@link MapMessages},
  * WP-50).
  * <p>
+ * Col Goal Manager acceso i due menu hanno solo le azioni sulle code ({@link MapAction#navigation()}, WP-148).
+ * <p>
  * Il {@link PointContext} si costruisce senza IO: chunk sotto il cursore dalla camera, blocco al suo centro, stato dai
  * soli tile dello store in RAM ({@link MapController#cachedStateAt}; dal WP-69 niente più lo snapshot letto dalla barra
  * informativa, quindi {@link com.teoe.map.core.CellState#EMPTY} per un tile solo su disco; nessuna azione della mod
@@ -107,6 +109,11 @@ public final class MapActions {
 		return (int) Math.floor(chunk * 16);
 	}
 
+	/** Col Goal Manager acceso i menu hanno solo le azioni sulle code (WP-148). */
+	private static boolean navigationOnly() {
+		return MapController.get().input().goalMode().active();
+	}
+
 	private static void onRightClick(double x, double y) {
 		PointContext ctx = pointContextAt(x, y);
 		if (ctx == null) {
@@ -114,7 +121,7 @@ public final class MapActions {
 		}
 		AreaSelection.clear(); // il menu di un punto sostituisce quello dell'area
 		Component header = Component.literal(pointHeader(ctx.blockX(), ctx.blockZ(), MapMessages.coordsHidden()));
-		MENU.open(headerDecorator.apply(header), entries(REGISTRY.available(ctx), ctx), x, y);
+		MENU.open(headerDecorator.apply(header), entries(REGISTRY.available(ctx, navigationOnly()), ctx), x, y);
 	}
 
 	private static void onAreaSelected(ChunkShape shape) {
@@ -126,7 +133,7 @@ public final class MapActions {
 		}
 		AreaContext ctx = new AreaContext(session.worldId(), view, shape);
 		AreaSelection.hold(view, shape); // visibile finché il menu è aperto
-		MENU.open(headerDecorator.apply(areaHeader(shape)), entries(REGISTRY.available(ctx), ctx),
+		MENU.open(headerDecorator.apply(areaHeader(shape)), entries(REGISTRY.available(ctx, navigationOnly()), ctx),
 				controller.input().mouseX(), controller.input().mouseY());
 	}
 

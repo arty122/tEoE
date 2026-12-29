@@ -160,7 +160,9 @@ their name above.
   - *Follow the trail* is always the last action: anything added or moved after it removes it.
   - With [sharing](#sharing-between-instances) on, the **players** of the linked instances are listed above the queue.
     Click one to work on their queues instead of yours, with the same tools and clicks (see
-    [Goals for the other instances](#goals-other-instances)); a double click centers the map on that player.
+    [Goals for the other instances](#goals-other-instances)), and to center the map on that player. If the view doesn't
+    show their dimension, the map switches to the view that does.
+  - While the Goal Manager is on, the right-click menus (point and area) have only the navigation entries.
   - The **Pause / Resume** button above the list stops and restarts the navigation of the queues you are looking at, like
     `C`.
   - `Esc` goes back one step at a time: tool, Goal Manager, map.
@@ -344,10 +346,11 @@ message for every change they make.
 In the Goal Manager, click a player in the list to work on their queues:
 
 - The map, the list and the preview show their queues, with their name; your own are not shown and nothing you do can
-  change them. Click *You* to go back. Outside the Goal Manager and on the minimap you always see only your own goals.
+  change them. The map moves to where they are, but doesn't follow them. Click *You* to go back to your queues and
+  your position. Outside the Goal Manager and on the minimap you always see only your own goals.
 - Everything works as on your own queues: the tools, dragging, `×` and `Delete` in the list, middle click, and the
-  navigation entries of the right-click menu, which shows their name at the top. Pins, checkpoints and the other entries
-  of the menu are still yours. There is no confirmation and no undo.
+  right-click menu, which shows their name at the top. Pins added or removed with the middle click are still yours. There
+  is no confirmation and no undo.
 - The other instance works out the action with its own copy of the map and its player's dimension. The number of turns and
   the distances are yours; the other options of *Load the Nether trails in the OW* are theirs.
 - Adding an action doesn't start a paused navigation: use the *Pause / Resume* button above the list.

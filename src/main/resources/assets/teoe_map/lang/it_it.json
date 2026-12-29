@@ -419,6 +419,8 @@
 	"teoe_map.goals.players.you": "Tu",
 	"teoe_map.goals.players.idle": "nessuna azione",
 	"teoe_map.goals.players.unknown": "stato sconosciuto",
+	"teoe_map.goals.players.no_position": "Posizione di %s non ancora arrivata",
+	"teoe_map.goals.players.not_shown": "%s è in una dimensione che questa mappa non mostra",
 	"teoe_map.goals.players.tooltip": "%s · %s",
 	"teoe_map.goals.players.tooltip.goals": "%s · %s · %s goal rimasti",
 	"teoe_map.goals.list.omitted": "altre %s azioni",
