@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * messaggi. È solo un ripetitore: non legge né scrive dati della mappa; anche l'istanza che lo ospita gli si collega
  * come un peer qualunque (WP-117).
  * <ul>
- *   <li>{@code CELLS} e {@code POSITION} vanno a tutti i membri della stanza tranne il mittente (niente eco);</li>
+ *   <li>{@code CELLS}, {@code POSITION} e {@code QUEUES} (WP-145) vanno a tutti i membri della stanza tranne il mittente (niente eco);</li>
  *   <li>{@code DIRECT} (WP-139) va a un solo membro della stessa stanza, con l'id vero del mittente;</li>
  *   <li>all'ingresso in una stanza non vuota il nuovo si sincronizza con il <b>partner</b>, il membro entrato da più
  *   tempo: l'hub manda {@code SYNC_START} a tutti e due e instrada per id i messaggi della sincronizzazione; i
@@ -452,6 +452,7 @@ public final class LinkHub implements AutoCloseable {
 				}
 				case LinkProtocol.Cells c -> toRoom(this, message);
 				case LinkProtocol.Position p -> toRoom(this, LinkProtocol.encode(new LinkProtocol.Position(id, p.payload())));
+				case LinkProtocol.Queues q -> toRoom(this, LinkProtocol.encode(new LinkProtocol.Queues(id, q.payload())));
 				case LinkProtocol.Direct d -> toMember(this, d);
 				case LinkProtocol.Digests d -> routeSync(this, type, message);
 				case LinkProtocol.DigestsEnd d -> routeSync(this, type, message);

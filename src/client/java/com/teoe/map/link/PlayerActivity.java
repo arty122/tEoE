@@ -182,7 +182,8 @@ public record PlayerActivity(State state, @Nullable Task task, @Nullable Progres
 		return State.OTHER;
 	}
 
-	private static Kind kind(int id) {
+	/** Il tipo con questo id, {@link Kind#OTHER} se sconosciuto. */
+	static Kind kind(int id) {
 		for (Kind k : Kind.values()) {
 			if (k.id == id) {
 				return k;
@@ -191,7 +192,8 @@ public record PlayerActivity(State state, @Nullable Task task, @Nullable Progres
 		return Kind.OTHER;
 	}
 
-	private static Mode mode(int id) {
+	/** La modalità con questo id, {@link Mode#OTHER} se sconosciuta. */
+	static Mode mode(int id) {
 		for (Mode m : Mode.values()) {
 			if (m.id == id) {
 				return m;
