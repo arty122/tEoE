@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicLong;
  *   {@code TILE_DATA} del nuovo vanno anche al resto della stanza (con id 0). Se il partner esce prima che la
  *   sincronizzazione finisca (i due {@code SYNC_DONE}) se ne sceglie un altro e si ricomincia;</li>
  *   <li>ogni peer ha una coda di uscita limitata in byte: se si riempie (peer lento) l'hub lo disconnette;</li>
- *   <li>una connessione che non viene dalla rete locale ({@link LanAddresses#isLocalOrShared}, WP-142) si chiude
+ *   <li>una connessione che non viene dalla rete locale ({@link LanAddresses#isLocal}, WP-142) si chiude
  *   subito.</li>
  * </ul>
  * <b>Thread:</b> uno per l'accettazione ({@code teoe-map-hub-accept}) e due per connessione
@@ -159,7 +159,7 @@ public final class LinkHub implements AutoCloseable {
 				}
 				return;
 			}
-			if (!LanAddresses.isLocalOrShared(s.getInetAddress())) {
+			if (!LanAddresses.isLocal(s.getInetAddress())) {
 				refuse(s);
 				continue;
 			}

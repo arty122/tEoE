@@ -381,9 +381,8 @@ and in chat: a different token, a different version of the mod, a port used by a
   the firewall lets the TCP port through, and that every computer has the same version of the mod; until then each
   instance keeps sharing only with the ones it can reach.
 - **Addresses in LAN mode.** Only private IPv4 addresses are accepted (`10.x.x.x`, `172.16.x.x` to `172.31.x.x`,
-  `192.168.x.x`, `169.254.x.x`), plus `100.64.x.x` to `100.127.x.x` (Tailscale and other VPNs). IPv6 connections and
-  connections from the internet are refused. The hub is found with multicast, which Tailscale normally doesn't carry: two
-  computers connected only through Tailscale don't find each other.
+  `192.168.x.x`, `169.254.x.x`). IPv6 connections and connections from the internet are refused. VPNs such as Tailscale
+  don't carry the multicast used to find the hub, and their addresses are refused.
 - **Never expose the port to the internet** (no port forwarding on the router): the connection is encrypted and needs
   the token, but sharing is meant for computers you trust.
 
