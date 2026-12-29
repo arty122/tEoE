@@ -12,9 +12,7 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.function.Consumer;
-import java.util.function.LongSupplier;
 
 /**
  * Il riquadro dei giocatori del Goal Manager (WP-146), sopra {@link GoalListPanel}: una riga per giocatore e, con un altro
@@ -75,28 +73,18 @@ final class GoalPlayersPanel {
 
 	private final GoalPlayers players;
 	private final Consumer<Row> choose;
-	private final Consumer<Row> show;
-	private final LongSupplier clock;
 	private @Nullable Layout layout;
 	private double first;
-	private @Nullable Row clicked;
-	private long clickedAt;
 
-	/**
-	 * @param choose un click su una riga
-	 * @param show   un doppio click: la camera sul giocatore
-	 */
-	GoalPlayersPanel(GoalPlayers players, Consumer<Row> choose, Consumer<Row> show, LongSupplier clock) {
+	/** @param choose ogni click su una riga, anche quella già scelta */
+	GoalPlayersPanel(GoalPlayers players, Consumer<Row> choose) {
 		this.players = players;
 		this.choose = choose;
-		this.show = show;
-		this.clock = clock;
 	}
 
 	void clear() {
 		layout = null;
 		first = 0;
-		clicked = null;
 	}
 
 	/** Prepara il frame. @return la y a cui comincia l'elenco delle azioni */
@@ -122,19 +110,9 @@ final class GoalPlayersPanel {
 
 	void press(double x, double y) {
 		Row row = rowAt(x, y);
-		if (row == null) {
-			return;
+		if (row != null) {
+			choose.accept(row);
 		}
-		long now = clock.getAsLong();
-		if (clicked != null && Objects.equals(clicked.id(), row.id())
-				&& now - clickedAt <= GoalListPanel.DOUBLE_CLICK_NANOS) {
-			clicked = null;
-			show.accept(row);
-			return;
-		}
-		clicked = row;
-		clickedAt = now;
-		choose.accept(row);
 	}
 
 	private @Nullable Row rowAt(double x, double y) {

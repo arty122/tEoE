@@ -54,7 +54,8 @@ import org.jetbrains.annotations.Nullable;
  * centrano la camera sul giocatore, la camera scorre fin lì in 300 ms invece di saltare,
  * se il giocatore è entro due schermi; altrimenti salta come prima. Un trascinamento (pan o selezione), la chiusura
  * della mappa, il cambio vista, lo sblocco e {@link #resume()} (che riapre la mappa com'era) lo fermano. {@link #updateCamera} lo fa
- * avanzare a ogni frame, prima del blocco.
+ * avanzare a ogni frame, prima del blocco. Lo stesso scorrimento porta la camera su un giocatore scelto nel Goal Manager
+ * ({@link #showPoint}, WP-148), ma verso il punto in cui era al click: la camera non lo segue.
  * <p>
  * <b>Config:</b> applica colori, priorità, overlay e budget della cache a ogni salvataggio, senza riaprire la mappa.
  * <p>
@@ -261,7 +262,21 @@ public final class MapController {
 	 * centra sul giocatore, scorrendo se è vicino (WP-70); senza (cambio vista) resta lì. Se lo spazio di {@code v} non ha
 	 * ancora una posizione (l'End la prima volta) la camera va subito sul giocatore, se la vista lo può mostrare.
 	 */
-	private void showView(MapView v, boolean centerOnPlayer) {
+	void showView(MapView v, boolean centerOnPlayer) {
+		boolean placed = switchView(v);
+		if (placed && centerOnPlayer) {
+			glideToPlayer(camera, v);
+		} else if (!placed) {
+			centerOnPlayer(camera, v);
+		}
+	}
+
+	/**
+	 * Passa a {@code v} con la camera sullo stesso posto del mondo, annullando gesti, spostamento animato e popup.
+	 *
+	 * @return {@code false} se lo spazio di {@code v} non ha ancora una posizione: la camera la decide chi chiama
+	 */
+	private boolean switchView(MapView v) {
 		input.reset(); // prima della cattura: completa lo zoom fluido (WP-100)
 		if (currentView != null) {
 			shared.capture(currentView.spaceDim(), camera);
@@ -269,16 +284,32 @@ public final class MapController {
 		currentView = v;
 		input.onViewChanged(); // WP-126: gli strumenti delle aree mappate solo in Overworld, End e overlay
 		lockSuspended = false;
-		boolean placed = shared.apply(v.spaceDim(), camera);
-		if (placed && centerOnPlayer) {
-			glideToPlayer(camera, v);
-		} else {
-			glide.cancel();
-			if (!placed) {
-				centerOnPlayer(camera, v);
-			}
-		}
+		glide.cancel();
 		closePopup();
+		return shared.apply(v.spaceDim(), camera);
+	}
+
+	/**
+	 * Porta la camera su un punto di {@code dim}, in blocchi, passando alla vista di {@code dim} se quella di adesso non la
+	 * mostra (WP-148, {@link ViewManager#viewShowing}). Scorre se il punto è entro {@link CenterGlide#MAX_SCREENS}
+	 * schermi, altrimenti salta; il punto d'arrivo resta questo. Si può chiamare col tasto del mouse premuto: il cambio
+	 * vista annulla il gesto.
+	 *
+	 * @return {@code false}, senza muovere nulla, se nessuna vista del ciclo mostra {@code dim}
+	 */
+	public boolean showPoint(DimKey dim, double blockX, double blockZ) {
+		DimKey playerDim = MapSession.current().map(MapSession::activeDim).orElse(null);
+		MapView v = currentView == null || playerDim == null ? null : views.viewShowing(currentView, dim, playerDim);
+		double[] p = v == null ? null : v.toViewSpace(dim, blockX / 16, blockZ / 16);
+		if (p == null) {
+			return false;
+		}
+		boolean placed = v == currentView || switchView(v);
+		if (!placed || !glide.startAt(camera, p[0], p[1], System.nanoTime())) {
+			glide.cancel();
+			camera.centerOn(p[0], p[1]);
+		}
+		return true;
 	}
 
 	/**
@@ -312,7 +343,8 @@ public final class MapController {
 			}
 		}
 		if (glide.active()) {
-			double[] p = input.isDragging() ? null : playerPos(view);
+			double[] fixed = glide.fixedTarget(); // WP-148
+			double[] p = input.isDragging() ? null : fixed != null ? fixed : playerPos(view);
 			if (p != null) {
 				glide.step(cam, p[0], p[1], System.nanoTime());
 				return;
@@ -469,7 +501,7 @@ public final class MapController {
 	 */
 	private static double @Nullable [] playerPos(MapView v) {
 		Minecraft mc = Minecraft.getInstance();
-		LocalPlayer player = mc.player;
+		LocalPlayer player = mc == null ? null : mc.player; // null: test senza client
 		DimKey dim = MapSession.current().map(MapSession::activeDim).orElse(null);
 		if (player == null || dim == null) {
 			return null;
@@ -532,7 +564,7 @@ public final class MapController {
 		}
 	}
 
-	private void onDisconnect() {
+	void onDisconnect() {
 		close(false);
 		holdDrawMode = false;
 		input.exitDrawMode(); // WP-95

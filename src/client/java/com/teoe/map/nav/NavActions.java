@@ -418,6 +418,11 @@ public final class NavActions {
 		}
 
 		@Override
+		public boolean navigation() {
+			return true;
+		}
+
+		@Override
 		public void execute(PointContext ctx) {
 			GoalTools.get().target().point(Tool.GOTO, ctx, 0, 0, GoalTarget.AT_END);
 		}
@@ -484,6 +489,11 @@ public final class NavActions {
 		}
 
 		@Override
+		public boolean navigation() {
+			return true;
+		}
+
+		@Override
 		public void execute(PointContext ctx) {
 			GoalTools.get().target().point(Tool.FINISH, ctx, 0, 0, GoalTarget.AT_END);
 		}
@@ -545,6 +555,11 @@ public final class NavActions {
 		@Override
 		public int order() {
 			return 24;
+		}
+
+		@Override
+		public boolean navigation() {
+			return true;
 		}
 
 		@Override
@@ -626,6 +641,11 @@ public final class NavActions {
 		}
 
 		@Override
+		public boolean navigation() {
+			return true;
+		}
+
+		@Override
 		public void execute(PointContext ctx) {
 			GoalTools.get().target().point(Tool.FOLLOW, ctx, 0, 0, GoalTarget.AT_END);
 		}
@@ -666,6 +686,11 @@ public final class NavActions {
 		@Override
 		public int order() {
 			return 20;
+		}
+
+		@Override
+		public boolean navigation() {
+			return true;
 		}
 
 		/** WP-84: con un poligono le righe si tagliano sui chunk dentro. */
@@ -777,6 +802,11 @@ public final class NavActions {
 		@Override
 		public int order() {
 			return 21;
+		}
+
+		@Override
+		public boolean navigation() {
+			return true;
 		}
 
 		/** WP-84: con un poligono le celle fuori contano vuote. */
