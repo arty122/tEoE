@@ -374,11 +374,6 @@ public final class TeoeMapConfig {
 	 */
 	public boolean showLinkedPlayers = true;
 	/**
-	 * WP-139: accetta i goal di navigazione mandati dalla console web, propria o di un'altra istanza della stanza. Spenta
-	 * di default: chi ha il token può far muovere il giocatore. Si legge a ogni goal ricevuto.
-	 */
-	public boolean linkAcceptGoals = false;
-	/**
 	 * WP-134: la console web (guida §7.2), in un server e con la condivisione accesa. Le tre voci valgono al salvataggio
 	 * e non riavviano la condivisione.
 	 */

@@ -60,6 +60,9 @@ final class GoalListPanel {
 	private final Actions actions;
 	private final LongSupplier clock;
 	private @Nullable NavQueues queues;
+	/** Le code sono di un'altra istanza (WP-146): niente trascinamento, {@code ×} né {@code Canc}. */
+	private boolean readOnly;
+	private int omitted;
 	private List<DimKey> dims = List.of();
 	/** Le liste dell'ultimo {@link #sync}. */
 	private final Map<DimKey, List<NavTask>> seen = new HashMap<>();
@@ -68,6 +71,18 @@ final class GoalListPanel {
 	private @Nullable GoalListLayout layout;
 	/** I punti d'inserimento diversi da <i>in fondo</i>. */
 	private final Map<DimKey, InsertPoint> points = new HashMap<>();
+	/**
+	 * L'azione messa nella coda di un'altra istanza nel punto d'inserimento e non ancora nell'elenco (WP-146): il punto ci
+	 * avanza sopra quando arriva, e intanto i comandi le vanno dietro.
+	 *
+	 * @param until quando si smette di aspettarla ({@link #clock})
+	 */
+	private record Expected(UUID task, long until) {
+	}
+
+	private final Map<DimKey, Expected> expected = new HashMap<>();
+	/** Le code condivise arrivano al più ogni 2 s: oltre, l'azione è già finita o è tra le omesse. */
+	static final long EXPECTED_NANOS = 10_000_000_000L;
 	private double scroll;
 
 	/** La riga premuta: la coda e l'azione, {@code null} per <i>all'inizio</i>. */
@@ -90,6 +105,9 @@ final class GoalListPanel {
 	/** Dimentica tutto (modalità spenta): punti d'inserimento in fondo, nessun gesto. */
 	void clear() {
 		points.clear();
+		expected.clear();
+		readOnly = false;
+		omitted = 0;
 		seen.clear();
 		drawn.clear();
 		queues = null;
@@ -112,12 +130,26 @@ final class GoalListPanel {
 	 */
 	void update(@Nullable NavQueues queues, List<DimKey> dims, boolean left, int screenW, int screenH,
 			int bottomReserved, double mx, double my) {
+		update(queues, false, 0, dims, left, screenW, screenH, GoalListLayout.MARGIN, bottomReserved, mx, my);
+	}
+
+	/**
+	 * Come l'altro {@code update}, anche per le code di un'altra istanza (WP-146).
+	 *
+	 * @param readOnly le code non sono le proprie: si guardano e si sceglie il punto d'inserimento, non si modificano
+	 * @param omitted  quante azioni mancano in {@code queues}
+	 * @param top      la y del riquadro
+	 */
+	void update(@Nullable NavQueues queues, boolean readOnly, int omitted, List<DimKey> dims, boolean left, int screenW,
+			int screenH, int top, int bottomReserved, double mx, double my) {
 		long now = clock.getAsLong();
 		move(mx, my);
 		if (queues != this.queues) {
-			clear(); // un altro mondo
+			clear(); // un altro mondo, o un altro giocatore
 			this.queues = queues;
 		}
+		this.readOnly = readOnly;
+		this.omitted = omitted;
 		this.dims = dims;
 		drawn.clear();
 		if (queues == null || dims.isEmpty()) {
@@ -136,7 +168,8 @@ final class GoalListPanel {
 			drawn.put(d, tasks);
 			counts.add(tasks.size());
 		}
-		layout = GoalListLayout.compute(left, screenW, screenH, bottomReserved, dims, counts, scroll);
+		layout = GoalListLayout.compute(left, screenW, screenH, top, bottomReserved, dims, counts, omitted > 0,
+				scroll);
 		scroll = Math.clamp(scroll, 0.0, (double) layout.maxScroll());
 	}
 
@@ -153,10 +186,18 @@ final class GoalListPanel {
 			if (before == null || before == now) {
 				continue;
 			}
+			Expected e = expected.get(d);
+			if (e != null && has(now, e.task())) {
+				setPoint(d, InsertPoint.after(e.task()));
+				continue; // con un'altra istanza non c'è un trascinamento da controllare
+			}
 			InsertPoint p = points.get(d);
 			if (p != null) {
 				setPoint(d, now.isEmpty() ? InsertPoint.END
 						: p.kind() == InsertPoint.Kind.AFTER ? survivor(before, now, p.after()) : p);
+				if (e != null) {
+					expected.put(d, e);
+				}
 			}
 			if (press != null && press.task() != null && press.dim().equals(d) && !has(now, press.task())) {
 				cancelDrag();
@@ -206,7 +247,30 @@ final class GoalListPanel {
 		return points.getOrDefault(dim, InsertPoint.END);
 	}
 
+	/**
+	 * Come {@link #point}, per un comando a un'altra istanza: dopo l'azione appena messa in quel punto, anche se
+	 * nell'elenco non c'è ancora.
+	 */
+	InsertPoint commandPoint(DimKey dim) {
+		InsertPoint p = point(dim);
+		Expected e = expected.get(dim);
+		return e == null || clock.getAsLong() - e.until() >= 0 ? p : InsertPoint.after(e.task());
+	}
+
+	/** Un'altra istanza ha messo l'azione {@code task} nella coda di {@code dim} nel punto {@code at}: come {@link #inserted}. */
+	void commanded(DimKey dim, InsertPoint at, UUID task) {
+		if (at.kind() == InsertPoint.Kind.END || !at.equals(commandPoint(dim))) {
+			return;
+		}
+		if (has(tasksOf(dim), task)) {
+			setPoint(dim, InsertPoint.after(task));
+		} else {
+			expected.put(dim, new Expected(task, clock.getAsLong() + EXPECTED_NANOS));
+		}
+	}
+
 	private void setPoint(DimKey dim, InsertPoint p) {
+		expected.remove(dim);
 		if (p.kind() == InsertPoint.Kind.END) {
 			points.remove(dim);
 		} else {
@@ -269,7 +333,7 @@ final class GoalListPanel {
 			press = new Press(dim, null, x, y);
 		} else if (line.kind() == Kind.TASK) {
 			UUID id = drawn.get(dim).get(line.index()).id();
-			if (layout.onRemove(x)) {
+			if (!readOnly && layout.onRemove(x)) {
 				cancelTask(dim, id);
 			} else {
 				press = new Press(dim, id, x, y);
@@ -279,7 +343,7 @@ final class GoalListPanel {
 
 	/** Il cursore si è spostato: decide se la pressione è diventata un trascinamento. */
 	private void move(double x, double y) {
-		if (press != null && press.task() != null
+		if (!readOnly && press != null && press.task() != null
 				&& (Math.abs(x - press.x()) > DRAG_SLOP_PX || Math.abs(y - press.y()) > DRAG_SLOP_PX)) {
 			dragging = true;
 		}
@@ -358,7 +422,7 @@ final class GoalListPanel {
 	}
 
 	private void cancelTask(DimKey dim, UUID id) {
-		NavQueue q = queues == null ? null : queues.get(dim);
+		NavQueue q = queues == null || readOnly ? null : queues.get(dim);
 		NavTask t = q == null ? null : q.get(id);
 		if (t != null) { // può essere finita dopo l'ultimo frame
 			actions.cancel(q, t);
@@ -399,6 +463,9 @@ final class GoalListPanel {
 					g.drawString(font, fit(font, text("teoe_map.goals.list.start"), textWidth(l)), left(l), y + 2,
 							MapTheme.TEXT_DISABLED, false);
 				}
+				case OMITTED -> g.drawString(font, fit(font, Component.translatable("teoe_map.goals.list.omitted",
+						CoordText.of(omitted, false)).getString(), textWidth(l)), left(l), y + 2, MapTheme.TEXT_DISABLED,
+						false);
 				case TASK -> {
 					NavTask t = drawn.get(line.section().dim()).get(line.index());
 					boolean dragged = dragging && press != null && t.id().equals(press.task());
@@ -408,7 +475,7 @@ final class GoalListPanel {
 						g.fill(l.x() + 1, y, l.right() - 1, y + GoalListLayout.ROW, HOVER);
 					}
 					task(g, font, l, t, line.index() + 1, running(line, playerDim), hidden, y,
-							over && l.onRemove(mx));
+							over && l.onRemove(mx), !readOnly);
 				}
 			}
 		}
@@ -427,16 +494,16 @@ final class GoalListPanel {
 			scrollBar(g, l);
 		}
 		if (hovered != null) {
-			tooltip(g, font, hovered, hidden, l.onRemove(mx), mx, my, screenW, screenH);
+			tooltip(g, font, hovered, hidden, !readOnly && l.onRemove(mx), mx, my, screenW, screenH);
 		}
 	}
 
 	/** Al posto dell'elenco, il motivo per cui non c'è. */
-	static void renderReason(GuiCanvas g, Font font, String text, boolean left, int screenW) {
+	static void renderReason(GuiCanvas g, Font font, String text, boolean left, int screenW, int top) {
 		int w = font.width(text) + 8;
 		int x = left ? GoalListLayout.MARGIN : screenW - GoalListLayout.MARGIN - w;
-		MapTheme.panel(g, x, GoalListLayout.MARGIN, x + w, GoalListLayout.MARGIN + font.lineHeight + 6);
-		g.drawString(font, text, x + 4, GoalListLayout.MARGIN + 4, MapTheme.TEXT_DIM, false);
+		MapTheme.panel(g, x, top, x + w, top + font.lineHeight + 6);
+		g.drawString(font, text, x + 4, top + 4, MapTheme.TEXT_DIM, false);
 	}
 
 	private static int left(GoalListLayout l) {
@@ -461,7 +528,7 @@ final class GoalListPanel {
 
 	/** La riga di un'azione: colore, numero, segno dell'esecuzione, etichetta, goal rimasti e {@code ×}. */
 	private static void task(GuiCanvas g, Font font, GoalListLayout l, NavTask t, int number, boolean running,
-			boolean hidden, int y, boolean onRemove) {
+			boolean hidden, int y, boolean onRemove, boolean removable) {
 		int x = left(l);
 		g.fill(x, y + 3, x + 6, y + 9, NavLayer.borderOf(t));
 		g.fill(x + 1, y + 4, x + 5, y + 8, NavLayer.colorOf(t));
@@ -475,12 +542,15 @@ final class GoalListPanel {
 			}
 			x += 6;
 		}
-		int right = l.right() - GoalListLayout.PAD - GoalListLayout.REMOVE_WIDTH;
-		int rx = right + (GoalListLayout.REMOVE_WIDTH - 5) / 2;
-		int color = onRemove ? REMOVE_HOVER : MapTheme.TEXT_DISABLED;
-		for (int i = 0; i < 5; i++) {
-			g.fill(rx + i, y + 4 + i, rx + i + 1, y + 5 + i, color);
-			g.fill(rx + i, y + 8 - i, rx + i + 1, y + 9 - i, color);
+		int right = l.right() - GoalListLayout.PAD - 1;
+		if (removable) {
+			right = l.right() - GoalListLayout.PAD - GoalListLayout.REMOVE_WIDTH;
+			int rx = right + (GoalListLayout.REMOVE_WIDTH - 5) / 2;
+			int color = onRemove ? REMOVE_HOVER : MapTheme.TEXT_DISABLED;
+			for (int i = 0; i < 5; i++) {
+				g.fill(rx + i, y + 4 + i, rx + i + 1, y + 5 + i, color);
+				g.fill(rx + i, y + 8 - i, rx + i + 1, y + 9 - i, color);
+			}
 		}
 		if (t.waypoints().size() > 1) {
 			String goals = CoordText.of(t.remainingGoals(), false);
@@ -545,7 +615,7 @@ final class GoalListPanel {
 	}
 
 	/** {@code text} tagliato con "…" se è più largo di {@code width} px. */
-	private static String fit(Font font, String text, int width) {
+	static String fit(Font font, String text, int width) {
 		if (font.width(text) <= width) {
 			return text;
 		}

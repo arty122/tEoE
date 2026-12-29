@@ -199,8 +199,12 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 
 	@Override
 	public void render(GuiCanvas g, LayerRenderContext ctx) {
-		NavQueues queues = Navigation.queues();
-		if (queues == null || !draw(g, ctx, queues, GoalTools.get().highlight(ctx.view()))) {
+		GoalPlayers.Other other = GoalTools.get().other(); // WP-146: le sue code al posto delle proprie
+		NavQueues queues = other == null ? Navigation.queues() : other.queues();
+		DimKey playerDim = other == null ? ctx.session().activeDim() : other.dim();
+		if (queues == null || !draw(g, ctx, queues, playerDim,
+				other == null ? playerScreenPos(ctx, playerDim) : screenPos(ctx, other.position()),
+				GoalTools.get().highlight(ctx.view()))) {
 			return;
 		}
 		MapController controller = MapController.get();
@@ -211,7 +215,8 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 			Marker hovered = NavDrawPlan.hitTest(queues, dims, ctx.view(), ctx.camera(), mx, my, geometry);
 			if (hovered != null) {
 				GoalTools.get().hoverGoal(hovered.ref().task()); // WP-144: evidenzia la sua riga nell'elenco
-				double remaining = tooltipRemaining(hovered, queues, ctx.session().activeDim(), playerPos());
+				double remaining = tooltipRemaining(hovered, queues, playerDim,
+						other == null ? playerPos() : pos(other));
 				drawTooltip(g, Minecraft.getInstance().font, tooltipLines(hovered, MapMessages.coordsHidden(), remaining),
 						mx, my, ctx.width(), ctx.height());
 			}
@@ -222,14 +227,15 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	public void renderMarkers(GuiCanvas g, LayerRenderContext ctx) {
 		NavQueues queues = Navigation.queues();
 		if (queues != null) {
-			draw(g, ctx, queues, null);
+			DimKey playerDim = ctx.session().activeDim();
+			draw(g, ctx, queues, playerDim, playerScreenPos(ctx, playerDim), null);
 		}
 	}
 
 	@Override
 	public @Nullable Checkpoint hitTest(MapView view, Camera camera, double guiX, double guiY) {
 		NavQueues queues = Navigation.queues();
-		if (queues == null) {
+		if (queues == null || GoalTools.get().other() != null) { // WP-146: i propri goal non si vedono
 			return null;
 		}
 		Marker m = NavDrawPlan.hitTest(queues, dims, view, camera, guiX, guiY, geometry);
@@ -250,9 +256,16 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	 * La riga di stato delle code di questo layer per la mappa aperta (WP-20, WP-28), per esempio
 	 * "Coda Nether: 3 azioni · 12,3 km · ~1 h 05 min · in esecuzione"; solo le code con delle azioni, {@code null} se
 	 * sono tutte vuote o senza sessione. Render thread, a ogni frame: i km si aggiornano a ogni tick (posizione del tick
-	 * del giocatore), il tempo stimato (WP-82) con la velocità misurata nel tick ({@link Navigation#eta()}).
+	 * del giocatore), il tempo stimato (WP-82) con la velocità misurata nel tick ({@link Navigation#eta()}). Con un altro
+	 * giocatore scelto nel Goal Manager (WP-146) sono le sue code, col suo nome davanti e senza tempo.
 	 */
 	public @Nullable String statusLine() {
+		GoalPlayers.Other other = GoalTools.get().other();
+		if (other != null) {
+			String line = other.queues() == null ? null : statusLine(other.queues(), other.dim(), pos(other));
+			return line == null ? null
+					: Component.translatable("teoe_map.goals.other.status", other.name(), line).getString();
+		}
 		NavQueues queues = Navigation.queues();
 		return queues == null ? null
 				: statusLine(queues, NavActions.playerDim(), playerPos(), Navigation.eta().speed());
@@ -364,6 +377,11 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	private static NavDistance.@Nullable Pos playerPos() {
 		LocalPlayer p = Minecraft.getInstance().player;
 		return p == null ? null : new NavDistance.Pos(p.getX(), p.getZ());
+	}
+
+	private static NavDistance.@Nullable Pos pos(GoalPlayers.Other other) {
+		GoalPlayers.Position p = other.position();
+		return p == null ? null : new NavDistance.Pos(p.x(), p.z());
 	}
 
 	/** Il tratto dal giocatore al goal corrente di {@code head}, 0 senza giocatore. */
@@ -496,8 +514,8 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	 * @param highlight i goal da evidenziare (WP-144), provato solo su quelli disegnati; {@code null} = nessuno
 	 * @return {@code false} se le code della vista sono vuote (niente tooltip da cercare)
 	 */
-	private boolean draw(GuiCanvas g, LayerRenderContext ctx, NavQueues queues,
-			@Nullable Predicate<Marker> highlight) {
+	private boolean draw(GuiCanvas g, LayerRenderContext ctx, NavQueues queues, @Nullable DimKey playerDim,
+			double @Nullable [] player, @Nullable Predicate<Marker> highlight) {
 		boolean any = false;
 		for (NavQueue q : queues.all()) {
 			any |= dims.contains(q.dim()) && !q.isEmpty();
@@ -505,8 +523,6 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 		if (!any) {
 			return false;
 		}
-		DimKey playerDim = ctx.session().activeDim();
-		double[] player = playerScreenPos(ctx, playerDim);
 		plan.compute(queues, dims, ctx.view(), ctx.camera(), playerDim, player == null ? Double.NaN : player[0],
 				player == null ? Double.NaN : player[1], geometry);
 
@@ -572,11 +588,13 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 		}
 		// Posizione interpolata come la freccia di PlayerLayer, così la linea parte dalla freccia.
 		Vec3 p = player.getPosition(Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true));
-		double[] pos = ctx.view().toViewSpace(dim, p.x / 16.0, p.z / 16.0);
-		if (pos == null) {
-			return null;
-		}
-		return new double[] {ctx.camera().chunkToScreenX(pos[0]), ctx.camera().chunkToScreenZ(pos[1])};
+		return screenPos(ctx, new GoalPlayers.Position(dim, p.x, p.z));
+	}
+
+	private static double @Nullable [] screenPos(LayerRenderContext ctx, GoalPlayers.@Nullable Position p) {
+		double[] pos = p == null ? null : ctx.view().toViewSpace(p.dim(), p.x() / 16.0, p.z() / 16.0);
+		return pos == null ? null
+				: new double[] {ctx.camera().chunkToScreenX(pos[0]), ctx.camera().chunkToScreenZ(pos[1])};
 	}
 
 	/** Un quadrato pieno con centro {@code (cx, cy)} e mezzo lato {@code r}: lato {@code 2r + 1} px. */

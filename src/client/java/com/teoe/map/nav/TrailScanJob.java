@@ -27,6 +27,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Una scansione delle trail del Nether (WP-19), dalla selezione al task in coda. Una sola alla volta: una seconda
@@ -49,10 +50,9 @@ import java.util.function.Consumer;
  * ({@link TrailLoadedFilter}) e si calcola l'ordine del resto. {@link #MAX_WAYPOINTS} vale dopo il taglio, prima
  * {@link #MAX_CUT_GOALS}. Senza filtro tratti e ordine si fanno di seguito, con il limite di sempre.
  * <p>
- * <b>Dall'API pubblica</b> (WP-49, {@link #start(DimensionStore, IoExecutor, ChunkRect, TrailGridReader.Mask, int,
- * List, int, BlockXZ, boolean, int, DimensionStore, CompletableFuture)} con un {@code result}): nessun messaggio; l'esito
- * completa {@code result} (l'id dell'azione accodata, altrimenti un'eccezione con il messaggio che il menu avrebbe
- * mostrato).
+ * <b>Chi ha chiesto</b> riceve avanzamento ed esito da un {@link Listener}: il menu li mostra ({@link Menu}); per l'API
+ * pubblica (WP-49, {@link Api}) l'esito completa un {@code result} senza messaggi; un'altra istanza (WP-146,
+ * {@link RemoteCommands}) riceve la risposta al suo comando.
  * <p>
  * <b>Poligono</b> (WP-84, {@link TrailGridReader.Mask}): la griglia, i limiti d'area e l'etichetta sono quelli del
  * rettangolo che lo contiene; le celle fuori contano vuote prima di riempimento ed esclusione, e le celle presunte fuori
@@ -95,17 +95,109 @@ final class TrailScanJob {
 	private final TrailGapFiller.Mode fillMode;
 	/** I dati dell'Overworld per il filtro delle zone già caricate (WP-66); {@code null} se è spento. */
 	private final @Nullable DimensionStore overworld;
-	/** Dall'API (WP-49): l'esito, senza messaggi; {@code null} dal menu. */
-	private final @Nullable CompletableFuture<UUID> result;
 	/** Dove entra il percorso nella coda Overworld (WP-144): letto alla selezione, applicato alla fine. */
 	private final InsertPoint at;
-	/** Dal menu e dal Goal Manager: riceve l'azione accodata (la conferma). */
-	private final Consumer<NavActions.Queued> queued;
+	/** Le code in cui mettere il percorso, lette alla fine; {@code null} se intanto si è cambiato mondo (WP-146). */
+	private final Supplier<@Nullable NavQueues> queues;
+	private final Listener listener;
 	private long lastProgress;
+
+	/** Perché non c'è un percorso in coda. */
+	enum Reason {
+		/** Una scansione è già in corso. */
+		BUSY,
+		/** L'area non sta nei limiti di lettura: si sa subito, in {@link #start}. */
+		AREA_TOO_LARGE,
+		/** Troppi goal, o troppi tile dell'Overworld da leggere: si sa a metà del calcolo. */
+		TOO_MANY,
+		/** Nessuna trail nell'area, o tutte già caricate in Overworld. */
+		NO_TRAIL,
+		/** Non c'è più la sessione, o è di un altro mondo. */
+		NO_SESSION
+	}
+
+	/** Un rifiuto e il suo messaggio. */
+	record Refusal(Reason reason, Component title, @Nullable Component detail) {
+		Refusal(Reason reason, Component title) {
+			this(reason, title, null);
+		}
+
+		String text() {
+			return detail == null ? title.getString() : title.getString() + ": " + detail.getString();
+		}
+	}
+
+	/** Chi ha chiesto la scansione. Sul main thread, salvo {@link #failed}. */
+	interface Listener {
+		/** L'avanzamento, per l'action bar. */
+		default void progress(Component title, @Nullable Component detail) {
+		}
+
+		/** Il percorso è in coda. */
+		void queued(NavActions.Queued q);
+
+		void refused(Refusal r);
+
+		/** Un errore durante la scansione. Da qualunque thread. */
+		void failed(Throwable cause);
+	}
+
+	/**
+	 * Il menu e il Goal Manager: avanzamento nell'action bar, rifiuti in chat.
+	 *
+	 * @param confirm riceve l'azione accodata (la conferma)
+	 */
+	record Menu(Consumer<NavActions.Queued> confirm) implements Listener {
+		@Override
+		public void progress(Component title, @Nullable Component detail) {
+			MapMessages.info(MapMessages.withDetail(title, detail));
+		}
+
+		@Override
+		public void queued(NavActions.Queued q) {
+			confirm.accept(q);
+		}
+
+		@Override
+		public void refused(Refusal r) {
+			MapMessages.error(MapMessages.withDetail(r.title(), r.detail()));
+		}
+
+		@Override
+		public void failed(Throwable cause) {
+			String message = cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName();
+			onMain(() -> MapMessages.error(MapMessages.withDetail(Component.translatable("teoe_map.nav.trails.failed"),
+					Component.literal(message))));
+		}
+	}
+
+	/**
+	 * L'API pubblica (WP-49): nessun messaggio; {@code result} si completa con l'id dell'azione o con
+	 * {@link IllegalStateException}. Un'area troppo grande lancia {@link IllegalArgumentException} da {@link #start}.
+	 */
+	record Api(CompletableFuture<UUID> result) implements Listener {
+		@Override
+		public void queued(NavActions.Queued q) {
+			result.complete(q.task().id());
+		}
+
+		@Override
+		public void refused(Refusal r) {
+			if (r.reason() == Reason.AREA_TOO_LARGE) {
+				throw new IllegalArgumentException(r.text());
+			}
+			result.completeExceptionally(new IllegalStateException(r.text()));
+		}
+
+		@Override
+		public void failed(Throwable cause) {
+			result.completeExceptionally(cause);
+		}
+	}
 
 	private TrailScanJob(IoExecutor io, TrailGridReader reader, int gapChunks, BlockXZ start, int fillRadius,
 			TrailGapFiller.Mode fillMode, @Nullable DimensionStore overworld, InsertPoint at,
-			Consumer<NavActions.Queued> queued, @Nullable CompletableFuture<UUID> result) {
+			Supplier<@Nullable NavQueues> queues, Listener listener) {
 		this.io = io;
 		this.reader = reader;
 		this.gapChunks = gapChunks;
@@ -114,8 +206,8 @@ final class TrailScanJob {
 		this.fillMode = fillMode;
 		this.overworld = overworld;
 		this.at = at;
-		this.queued = queued;
-		this.result = result;
+		this.queues = queues;
+		this.listener = listener;
 	}
 
 	/**
@@ -133,43 +225,33 @@ final class TrailScanJob {
 	 * @param fill      il riempimento dei buchi ({@code navTrailFill})
 	 * @param fillRadius il raggio della chiusura del riempimento ({@code navTrailFillRadius}, WP-57)
 	 * @param fillMode  la modalità del riempimento ({@code navTrailFillMode}, WP-103)
-	 */
-	static void start(DimensionStore nether, IoExecutor io, ChunkRect netherRect, int gapChunks,
-			List<CellState> states, int edgeChunks, BlockXZ start, boolean fill, int fillRadius,
-			TrailGapFiller.Mode fillMode) {
-		start(nether, io, netherRect, null, gapChunks, states, edgeChunks, start, fill, fillRadius, fillMode, null,
-				InsertPoint.END, NavActions::confirm, null);
-	}
-
-	/**
-	 * Come
-	 * {@link #start(DimensionStore, IoExecutor, ChunkRect, int, List, int, BlockXZ, boolean, int, TrailGapFiller.Mode)};
-	 * con {@code result} (API pubblica, WP-49) senza messaggi: una scansione già in corso completa {@code result} con
-	 * {@link IllegalStateException}, un'area troppo grande lancia {@link IllegalArgumentException}. Con
-	 * {@code overworld} (WP-66) il percorso salta le zone già caricate in Overworld, con il raggio di
-	 * {@link TrailLoadedFilter#radiusFor}. Con {@code mask} (WP-84) le celle fuori dal poligono contano vuote.
-	 * Il percorso entra nella coda Overworld in {@code at} (WP-144); senza {@code result} l'azione va a {@code queued}.
+	 * @param overworld con i dati dell'Overworld (WP-66) il percorso salta le zone già caricate, con il raggio di
+	 *                  {@link TrailLoadedFilter#radiusFor}
+	 * @param mask      le celle fuori dal poligono contano vuote (WP-84)
+	 * @param at        dove entra il percorso nella coda Overworld (WP-144)
+	 * @param queues    le code, chieste quando il percorso è pronto; {@code null} = {@link Reason#NO_SESSION}
 	 */
 	static void start(DimensionStore nether, IoExecutor io, ChunkRect netherRect, TrailGridReader.@Nullable Mask mask,
 			int gapChunks, List<CellState> states, int edgeChunks, BlockXZ start, boolean fill, int fillRadius,
 			TrailGapFiller.Mode fillMode, @Nullable DimensionStore overworld, InsertPoint at,
-			Consumer<NavActions.Queued> queued, @Nullable CompletableFuture<UUID> result) {
+			Supplier<@Nullable NavQueues> queues, Listener listener) {
 		if (RUNNING.get()) {
-			reject(result, Component.translatable("teoe_map.nav.trails.busy"),
-					Component.translatable("teoe_map.nav.trails.busy.detail"));
+			listener.refused(new Refusal(Reason.BUSY, Component.translatable("teoe_map.nav.trails.busy"),
+					Component.translatable("teoe_map.nav.trails.busy.detail")));
 			return;
 		}
 		int level = TrailGridReader.levelFor(netherRect, gapChunks, edgeChunks);
 		if (fill && fillTooLarge(netherRect, level)) {
-			tooLarge(result, Component.translatable("teoe_map.nav.trails.fill_too_large"),
+			listener.refused(new Refusal(Reason.AREA_TOO_LARGE,
+					Component.translatable("teoe_map.nav.trails.fill_too_large"),
 					Component.translatable("teoe_map.nav.trails.fill_too_large.detail", netherRect.width(),
-							netherRect.height(), FILL_LIMIT_SIDE, FILL_LIMIT_SIDE));
+							netherRect.height(), FILL_LIMIT_SIDE, FILL_LIMIT_SIDE)));
 			return;
 		}
 		if (level < 0) {
-			tooLarge(result, Component.translatable("teoe_map.nav.trails.too_large"),
+			listener.refused(new Refusal(Reason.AREA_TOO_LARGE, Component.translatable("teoe_map.nav.trails.too_large"),
 					Component.translatable("teoe_map.nav.trails.too_large.detail", netherRect.width(),
-							netherRect.height(), gapChunks));
+							netherRect.height(), gapChunks)));
 			return;
 		}
 		TrailGridReader reader = new TrailGridReader(nether, netherRect, mask, level, states, edgeChunks, fill);
@@ -180,39 +262,10 @@ final class TrailScanJob {
 				reader.tiles(), gapChunks, edgeChunks,
 				reader.edgeCells(), fill ? "sì (raggio " + fillRadius + " chunk, " + fillMode + ")" : "no",
 				overworld != null ? "saltate (raggio " + TrailLoadedFilter.radiusFor(gapChunks) + " chunk)" : "no");
-		TrailScanJob job = new TrailScanJob(io, reader, gapChunks, start, fillRadius, fillMode, overworld, at, queued,
-				result);
-		job.progressMessage(Component.translatable("teoe_map.nav.trails.progress", 0), job.sizeMessage());
+		TrailScanJob job = new TrailScanJob(io, reader, gapChunks, start, fillRadius, fillMode, overworld, at, queues,
+				listener);
+		listener.progress(Component.translatable("teoe_map.nav.trails.progress", 0), job.sizeMessage());
 		job.scheduleNext();
-	}
-
-	/** Un rifiuto: dal menu un errore in chat, dall'API {@code result} completato con {@link IllegalStateException}. */
-	private static void reject(@Nullable CompletableFuture<UUID> result, Component title, @Nullable Component detail) {
-		if (result == null) {
-			MapMessages.error(MapMessages.withDetail(title, detail));
-		} else {
-			result.completeExceptionally(new IllegalStateException(message(title, detail)));
-		}
-	}
-
-	/** Un'area troppo grande: dal menu un errore in chat, dall'API {@link IllegalArgumentException}. */
-	private static void tooLarge(@Nullable CompletableFuture<UUID> result, Component title, Component detail) {
-		if (result == null) {
-			MapMessages.error(MapMessages.withDetail(title, detail));
-		} else {
-			throw new IllegalArgumentException(message(title, detail));
-		}
-	}
-
-	private static String message(Component title, @Nullable Component detail) {
-		return detail == null ? title.getString() : title.getString() + ": " + detail.getString();
-	}
-
-	/** L'avanzamento nell'action bar, solo dal menu. */
-	private void progressMessage(Component title, @Nullable Component detail) {
-		if (result == null) {
-			MapMessages.info(MapMessages.withDetail(title, detail));
-		}
 	}
 
 	static boolean isRunning() {
@@ -291,7 +344,7 @@ final class TrailScanJob {
 				scheduleNext();
 				return;
 			}
-			onMain(() -> progressMessage(Component.translatable("teoe_map.nav.trails.planning"), sizeMessage()));
+			onMain(() -> listener.progress(Component.translatable("teoe_map.nav.trails.planning"), sizeMessage()));
 			onPlanner(this::stretches);
 		} catch (Throwable e) {
 			fail(e);
@@ -329,16 +382,17 @@ final class TrailScanJob {
 		if (tiles.size() > MAX_LOADED_TILES) {
 			onMain(() -> {
 				RUNNING.set(false);
-				reject(result, Component.translatable("teoe_map.nav.trails.loaded_too_large"),
+				listener.refused(new Refusal(Reason.TOO_MANY,
+						Component.translatable("teoe_map.nav.trails.loaded_too_large"),
 						Component.translatable("teoe_map.nav.trails.loaded_too_large.detail", tiles.size(),
-								MAX_LOADED_TILES));
+								MAX_LOADED_TILES)));
 			});
 			return;
 		}
 		TrailLoadedReader loaded = new TrailLoadedReader(overworld, tiles);
 		TeoeMapClient.LOGGER.info("Trail del Nether: {} tratti, {} tile dell'Overworld da leggere", stretches.segments(),
 				loaded.tiles());
-		onMain(() -> progressMessage(Component.translatable("teoe_map.nav.trails.progress_loaded", 0), sizeMessage()));
+		onMain(() -> listener.progress(Component.translatable("teoe_map.nav.trails.progress_loaded", 0), sizeMessage()));
 		scheduleLoaded(loaded, stretches, fill, System.nanoTime());
 	}
 
@@ -364,7 +418,7 @@ final class TrailScanJob {
 				return;
 			}
 			long readNanos = System.nanoTime() - readStart;
-			onMain(() -> progressMessage(Component.translatable("teoe_map.nav.trails.planning"), sizeMessage()));
+			onMain(() -> listener.progress(Component.translatable("teoe_map.nav.trails.planning"), sizeMessage()));
 			onPlanner(() -> {
 				Scan scan = cut(stretches, loaded.chunks(), gapChunks, start, fill, loaded.tiles(), readNanos);
 				onMain(() -> done(scan));
@@ -558,7 +612,7 @@ final class TrailScanJob {
 		Component size = sizeMessage();
 		onMain(() -> {
 			if (RUNNING.get()) {
-				progressMessage(Component.translatable(key, percent), size);
+				listener.progress(Component.translatable(key, percent), size);
 			}
 		});
 	}
@@ -571,17 +625,12 @@ final class TrailScanJob {
 		RUNNING.set(false);
 		TrailLinePlanner.Plan plan = scan.plan();
 		TeoeMapClient.LOGGER.info("Trail del Nether: {}", summary(plan));
-		Component error = result(scan, Navigation.queues(), reader.rect(), at, q -> {
-			if (result == null) {
-				queued.accept(q);
-			}
+		Refusal refusal = result(scan, queues.get(), reader.rect(), at, q -> {
 			register(Navigation.trailFills(), q.task(), reader.rect(), scan.fill());
-			if (result != null) {
-				result.complete(q.task().id());
-			}
+			listener.queued(q);
 		});
-		if (error != null) {
-			reject(result, error, null);
+		if (refusal != null) {
+			listener.refused(refusal);
 		}
 	}
 
@@ -594,7 +643,7 @@ final class TrailScanJob {
 	}
 
 	/** L'altro {@code result} con il percorso in fondo alla coda. */
-	static @Nullable Component result(Scan scan, @Nullable NavQueues queues, ChunkRect netherRect,
+	static @Nullable Refusal result(Scan scan, @Nullable NavQueues queues, ChunkRect netherRect,
 			Consumer<NavActions.Queued> queued) {
 		return result(scan, queues, netherRect, InsertPoint.END, queued);
 	}
@@ -603,16 +652,16 @@ final class TrailScanJob {
 	 * L'esito di una scansione, senza Minecraft (per i test): con tutti i tratti tagliati dal filtro delle zone già
 	 * caricate (WP-66) il messaggio {@code all_loaded} e niente in coda; altrimenti quello del piano.
 	 */
-	static @Nullable Component result(Scan scan, @Nullable NavQueues queues, ChunkRect netherRect, InsertPoint at,
+	static @Nullable Refusal result(Scan scan, @Nullable NavQueues queues, ChunkRect netherRect, InsertPoint at,
 			Consumer<NavActions.Queued> queued) {
 		if (scan.cut() != null && scan.cut().allLoaded()) {
-			return Component.translatable("teoe_map.nav.trails.all_loaded");
+			return new Refusal(Reason.NO_TRAIL, Component.translatable("teoe_map.nav.trails.all_loaded"));
 		}
 		return result(scan.plan(), queues, netherRect, at, queued);
 	}
 
 	/** L'altro {@code result} con il percorso in fondo alla coda. */
-	static @Nullable Component result(TrailLinePlanner.Plan plan, @Nullable NavQueues queues, ChunkRect netherRect,
+	static @Nullable Refusal result(TrailLinePlanner.Plan plan, @Nullable NavQueues queues, ChunkRect netherRect,
 			Consumer<NavActions.Queued> queued) {
 		return result(plan, queues, netherRect, InsertPoint.END, queued);
 	}
@@ -622,16 +671,17 @@ final class TrailScanJob {
 	 * nessuna sessione → il messaggio d'errore e niente in coda; altrimenti accoda nella coda Overworld di
 	 * {@code queues}, nel punto {@code at} (WP-144), passa l'azione a {@code queued} e restituisce {@code null}.
 	 */
-	static @Nullable Component result(TrailLinePlanner.Plan plan, @Nullable NavQueues queues, ChunkRect netherRect,
+	static @Nullable Refusal result(TrailLinePlanner.Plan plan, @Nullable NavQueues queues, ChunkRect netherRect,
 			InsertPoint at, Consumer<NavActions.Queued> queued) {
 		if (plan.isEmpty()) {
-			return Component.translatable("teoe_map.nav.trails.none");
+			return new Refusal(Reason.NO_TRAIL, Component.translatable("teoe_map.nav.trails.none"));
 		}
 		if (plan.goals() > MAX_WAYPOINTS || plan.waypoints().size() > MAX_WAYPOINTS) {
-			return Component.translatable("teoe_map.nav.trails.too_many", plan.goals(), MAX_WAYPOINTS);
+			return new Refusal(Reason.TOO_MANY,
+					Component.translatable("teoe_map.nav.trails.too_many", plan.goals(), MAX_WAYPOINTS));
 		}
 		if (queues == null) {
-			return Component.translatable("teoe_map.nav.no_session");
+			return new Refusal(Reason.NO_SESSION, Component.translatable("teoe_map.nav.no_session"));
 		}
 		queued.accept(TrailScanAction.enqueue(queues, netherRect, plan, at));
 		return null;
@@ -640,14 +690,7 @@ final class TrailScanJob {
 	private void fail(Throwable e) {
 		RUNNING.set(false);
 		TeoeMapClient.LOGGER.error("Trail del Nether: scansione non riuscita", e);
-		Throwable cause = e instanceof CompletionException && e.getCause() != null ? e.getCause() : e;
-		String message = cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName();
-		if (result != null) {
-			result.completeExceptionally(cause);
-			return;
-		}
-		onMain(() -> MapMessages.error(MapMessages.withDetail(Component.translatable("teoe_map.nav.trails.failed"),
-				Component.literal(message))));
+		listener.failed(e instanceof CompletionException && e.getCause() != null ? e.getCause() : e);
 	}
 
 	private static void onMain(Runnable r) {

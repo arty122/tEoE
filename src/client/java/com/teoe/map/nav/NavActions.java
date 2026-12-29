@@ -12,6 +12,7 @@ import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.DimTransform;
+import com.teoe.map.core.WorldId;
 import com.teoe.map.nav.plan.RowSweepPlanner;
 import com.teoe.map.nav.plan.SpiralPlanner;
 import com.teoe.map.nav.plan.TrailGapFiller;
@@ -345,23 +346,24 @@ public final class NavActions {
 	 * ({@link #trailScanStart}, letta al click: dal menu l'ultimo goal della coda Overworld, WP-91; dall'API la regola
 	 * di prima). Main thread.
 	 *
-	 * @param result dall'API pubblica (WP-49): l'esito, senza messaggi; {@code null} dal menu
+	 * @param result l'esito, senza messaggi
 	 * @return {@code false} senza sessione (non parte nulla)
 	 */
-	public static boolean scanNetherTrails(ChunkRect netherRect, BlockXZ start,
-			@Nullable CompletableFuture<UUID> result) {
-		return scanNetherTrails(netherRect, null, start, InsertPoint.END, NavActions::confirm, result);
+	public static boolean scanNetherTrails(ChunkRect netherRect, BlockXZ start, CompletableFuture<UUID> result) {
+		return scanNetherTrails(netherRect, null, TeoeMapConfig.get().navRowGap, start, InsertPoint.END,
+				new TrailScanJob.Api(result));
 	}
 
 	/**
 	 * Come {@link #scanNetherTrails(ChunkRect, BlockXZ, CompletableFuture)}, con le celle fuori da {@code mask} (WP-84,
 	 * il poligono della selezione) vuote; {@code null} = tutto {@code netherRect}.
 	 *
-	 * @param at     dove entra il percorso nella coda Overworld quando è pronto (WP-144)
-	 * @param queued senza {@code result}: riceve l'azione accodata, sul main thread (la conferma)
+	 * @param gapChunks la distanza tra le righe in chunk dell'Overworld
+	 * @param at        dove entra il percorso nella coda Overworld quando è pronto (WP-144)
+	 * @param listener  riceve avanzamento ed esito
 	 */
-	static boolean scanNetherTrails(ChunkRect netherRect, TrailGridReader.@Nullable Mask mask, BlockXZ start,
-			InsertPoint at, Consumer<Queued> queued, @Nullable CompletableFuture<UUID> result) {
+	static boolean scanNetherTrails(ChunkRect netherRect, TrailGridReader.@Nullable Mask mask, int gapChunks,
+			BlockXZ start, InsertPoint at, TrailScanJob.Listener listener) {
 		MapSession session = MapSession.current().orElse(null);
 		IoExecutor io = SessionManager.io();
 		if (session == null || io == null || Navigation.queues() == null) {
@@ -369,11 +371,22 @@ public final class NavActions {
 		}
 		TeoeMapConfig config = TeoeMapConfig.get();
 		DimensionStore overworld = config.navTrailSkipLoaded ? session.storage().dimension(DimKey.OVERWORLD) : null;
+		WorldId world = session.worldId();
 		// WP-103: riempimento sempre per buco; GLOBAL resta solo nel codice (test e confronti), senza voce nella config
-		TrailScanJob.start(session.storage().dimension(DimKey.NETHER), io, netherRect, mask, config.navRowGap,
+		TrailScanJob.start(session.storage().dimension(DimKey.NETHER), io, netherRect, mask, gapChunks,
 				List.copyOf(config.navTrailStates), config.navTrailEdgeExclusion, start, config.navTrailFill,
-				config.navTrailFillRadius, TrailGapFiller.Mode.PER_HOLE, overworld, at, queued, result);
+				config.navTrailFillRadius, TrailGapFiller.Mode.PER_HOLE, overworld, at,
+				() -> queuesOf(world, MapSession.current().map(MapSession::worldId).orElse(null), Navigation.queues()),
+				listener);
 		return true;
+	}
+
+	/**
+	 * Le code in cui mettere un percorso calcolato per {@code world}: quelle di adesso, {@code null} se intanto si è
+	 * usciti o si è in un altro mondo (WP-146), dove il percorso non vale. Rientrati nello stesso mondo vale ancora.
+	 */
+	static @Nullable NavQueues queuesOf(WorldId world, @Nullable WorldId now, @Nullable NavQueues queues) {
+		return world.equals(now) ? queues : null;
 	}
 
 	/**
@@ -818,8 +831,8 @@ public final class NavActions {
 			ChunkRect netherRect = TrailGridReader.netherRect(ctx.view(), ctx.rectInViewSpace());
 			BlockXZ start = trailScanStart(netherRect, queues == null ? null : queues.get(DimKey.OVERWORLD), at,
 					playerDim(), playerPos());
-			if (!scanNetherTrails(netherRect, TrailGridReader.Mask.of(ctx.view(), ctx.shape()), start, at, queued,
-					null)) {
+			if (!scanNetherTrails(netherRect, TrailGridReader.Mask.of(ctx.view(), ctx.shape()),
+					TeoeMapConfig.get().navRowGap, start, at, new TrailScanJob.Menu(queued))) {
 				MapMessages.error(Component.translatable("teoe_map.nav.no_session"));
 			}
 		}
