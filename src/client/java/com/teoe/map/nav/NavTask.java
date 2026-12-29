@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * Un'azione di navigazione nella coda (SPEC §15.1): una lista di goal da raggiungere uno alla volta, nella dimensione
@@ -129,6 +130,36 @@ public record NavTask(UUID id, Kind kind, DimKey dim, Mode mode, String label, L
 		rest.remove(i);
 		int newIndex = i < index ? index - 1 : index;
 		return new NavTask(id, kind, dim, mode, label, rest, newIndex, color);
+	}
+
+	/**
+	 * La stessa azione senza i goal non ancora raggiunti che soddisfano {@code remove} (WP-144). I goal già raggiunti
+	 * restano, qualunque cosa dica {@code remove}, quindi {@link #index()} non cambia: il goal corrente è il primo
+	 * rimasto da lì in poi.
+	 *
+	 * @return questa stessa istanza se non si toglie nulla; {@code null} se non resta nessun goal da raggiungere
+	 */
+	public @Nullable NavTask withoutGoals(Predicate<BlockXZ> remove) {
+		List<BlockXZ> rest = null;
+		for (int i = index; i < waypoints.size(); i++) {
+			BlockXZ goal = waypoints.get(i);
+			if (remove.test(goal)) {
+				if (rest == null) {
+					rest = new ArrayList<>(waypoints.subList(0, i));
+				}
+			} else if (rest != null) {
+				rest.add(goal);
+			}
+		}
+		if (rest == null) {
+			return this;
+		}
+		return rest.size() <= index ? null : new NavTask(id, kind, dim, mode, label, rest, index, color);
+	}
+
+	/** Quanti goal restano da raggiungere, compreso quello corrente. */
+	public int remainingGoals() {
+		return waypoints.size() - index;
 	}
 
 	/** Testo senza spazi ai lati e al massimo {@link #MAX_LABEL_LENGTH} caratteri. */

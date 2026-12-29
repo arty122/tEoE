@@ -13,7 +13,6 @@ import com.teoe.map.render.MapLayer;
 import com.teoe.map.render.MapTheme;
 import com.teoe.map.view.Camera;
 import com.teoe.map.view.MapController;
-import com.teoe.map.view.MapPopup;
 import com.teoe.map.view.MapView;
 import com.teoe.map.view.ViewManager;
 
@@ -94,8 +93,7 @@ public final class PinLayer implements MapLayer {
 		}
 		drawMarkers(g, plan.visible(index, HiddenAreas.mask(), ctx.view(), ctx.camera()));
 		MapController controller = MapController.get();
-		MapPopup popup = controller.popup();
-		if (popup != null && popup.isOpen()) {
+		if (!controller.hoversMap()) {
 			return;
 		}
 		double mx = controller.input().mouseX();

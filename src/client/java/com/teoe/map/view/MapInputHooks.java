@@ -45,7 +45,10 @@ public final class MapInputHooks {
 		if (!active(mc, window)) {
 			return false;
 		}
-		MapController.get().input().onScroll(yOffset, guiX(mc), guiY(mc));
+		// WP-144: l'evento della rotellina non porta i modificatori, quindi Ctrl si legge dalla tastiera
+		boolean ctrl = GLFW.glfwGetKey(window, GLFW.GLFW_KEY_LEFT_CONTROL) == GLFW.GLFW_PRESS
+				|| GLFW.glfwGetKey(window, GLFW.GLFW_KEY_RIGHT_CONTROL) == GLFW.GLFW_PRESS;
+		MapController.get().input().onScroll(yOffset, ctrl, guiX(mc), guiY(mc));
 		return true;
 	}
 
@@ -55,22 +58,23 @@ public final class MapInputHooks {
 	}
 
 	/**
-	 * {@code ESC} premuto: chiude il popup se è aperto, altrimenti annulla la forma in costruzione (WP-95), altrimenti
-	 * esce dalla modalità mappa (WP-95), altrimenti annulla il poligono in costruzione (WP-84; non c'è mai insieme alla
-	 * modalità mappa), altrimenti chiude la mappa, invece di aprire il menu di pausa.
+	 * {@code ESC} premuto: annulla un livello ({@link MapInputController#onEscape()}: popup, gesti in corso, strumento,
+	 * modalità) o, se non c'è niente da annullare, chiude la mappa, invece di aprire il menu di pausa. {@code Canc} col
+	 * Goal Manager (WP-144) annulla l'azione della riga sotto il cursore; altrove passa al gioco.
 	 *
 	 * @return true se va annullato
 	 */
 	public static boolean onKeyPress(long window, int action, int key) {
 		Minecraft mc = Minecraft.getInstance();
-		if (key != GLFW.GLFW_KEY_ESCAPE || action != GLFW.GLFW_PRESS || !active(mc, window)) {
+		if (key != GLFW.GLFW_KEY_ESCAPE && key != GLFW.GLFW_KEY_DELETE || action != GLFW.GLFW_PRESS
+				|| !active(mc, window)) {
 			return false;
 		}
 		MapController c = MapController.get();
-		MapPopup popup = c.popup();
-		if (popup != null && popup.isOpen()) {
-			popup.close();
-		} else if (!c.input().cancelDrawing() && !c.input().exitDrawMode() && !c.input().cancelPolygon()) {
+		if (key == GLFW.GLFW_KEY_DELETE) {
+			return c.input().onDelete();
+		}
+		if (!c.input().onEscape()) {
 			c.close();
 		}
 		return true;

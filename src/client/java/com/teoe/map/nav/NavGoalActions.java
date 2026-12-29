@@ -50,6 +50,12 @@ public final class NavGoalActions {
 		return c == null || queues == null ? null : queues.goalFor(c.id());
 	}
 
+	/** <i>Annulla questa azione</i>, anche dall'elenco del Goal Manager (WP-144): toglie {@code task} e lo conferma. */
+	static void cancel(NavQueue q, NavTask task) {
+		q.cancelTask(task.id());
+		MapMessages.info(Component.translatable("teoe_map.nav.cancelled", Navigation.shownLabel(task)));
+	}
+
 	/** Base comune: disponibile solo su un goal in coda. */
 	private abstract static class GoalAction implements MapAction<PointContext> {
 		final Supplier<@Nullable NavQueues> queues;
@@ -132,8 +138,7 @@ public final class NavGoalActions {
 
 		@Override
 		void run(NavQueue q, NavQueue.GoalRef ref) {
-			q.cancelTask(ref.task().id());
-			MapMessages.info(Component.translatable("teoe_map.nav.cancelled", Navigation.shownLabel(ref.task())));
+			cancel(q, ref.task());
 		}
 	}
 

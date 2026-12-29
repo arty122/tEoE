@@ -34,6 +34,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Le azioni di navigazione (SPEC §15.4), registrate da {@code TeoeMapClient} con {@link #register} subito dopo
@@ -76,7 +77,7 @@ public final class NavActions {
 	}
 
 	/** La posizione del giocatore (blocco); {@code null} senza giocatore. Main thread. */
-	private static @Nullable BlockXZ playerPos() {
+	static @Nullable BlockXZ playerPos() {
 		LocalPlayer player = Minecraft.getInstance().player;
 		return player == null ? null : new BlockXZ(player.getBlockX(), player.getBlockZ());
 	}
@@ -269,18 +270,38 @@ public final class NavActions {
 	 * {@code fallback}: nessuna conversione. Java puro; la lista immutabile della coda si legge una volta.
 	 */
 	public static BlockXZ planStart(@Nullable NavQueue queue, BlockXZ fallback) {
+		return planStart(queue, InsertPoint.END, fallback);
+	}
+
+	/** Come l'altro {@code planStart} per un'azione inserita in {@code at} (WP-144): conta l'azione che la precede. */
+	public static BlockXZ planStart(@Nullable NavQueue queue, InsertPoint at, BlockXZ fallback) {
 		Objects.requireNonNull(fallback, "fallback");
-		if (queue == null) {
-			return fallback;
+		BlockXZ goal = queue == null ? null : goalBefore(queue.tasks(), at);
+		return goal == null ? fallback : goal;
+	}
+
+	/**
+	 * L'ultimo goal dell'azione che precede il punto {@code at} di {@code tasks} (WP-144), saltando i
+	 * {@code TRAIL_FOLLOW}, che un'azione messa dopo di loro toglie; {@code null} se non ce n'è nessuna. Un {@code at} la
+	 * cui azione non c'è più vale <i>in fondo</i>, come in {@link NavQueue#insert}. Java puro.
+	 */
+	static @Nullable BlockXZ goalBefore(List<NavTask> tasks, InsertPoint at) {
+		int end = at.kind() == InsertPoint.Kind.START ? 0 : tasks.size();
+		if (at.kind() == InsertPoint.Kind.AFTER) {
+			for (int i = 0; i < tasks.size(); i++) {
+				if (at.isAfter(tasks.get(i).id())) {
+					end = i + 1;
+					break;
+				}
+			}
 		}
-		List<NavTask> tasks = queue.tasks();
-		for (int i = tasks.size() - 1; i >= 0; i--) {
+		for (int i = end - 1; i >= 0; i--) {
 			NavTask task = tasks.get(i);
 			if (task.kind() != NavTask.Kind.TRAIL_FOLLOW) {
 				return task.waypoints().getLast();
 			}
 		}
-		return fallback;
+		return null;
 	}
 
 	/**
@@ -291,7 +312,13 @@ public final class NavActions {
 	 */
 	public static BlockXZ areaScanStart(ChunkRect rect, DimKey dim, @Nullable NavQueue queue,
 			@Nullable DimKey playerDim, @Nullable BlockXZ playerPos) {
-		return planStart(queue, AreaScanAction.start(rect, dim, playerDim, playerPos));
+		return areaScanStart(rect, dim, queue, InsertPoint.END, playerDim, playerPos);
+	}
+
+	/** Come l'altro {@code areaScanStart} per una scansione inserita in {@code at} (WP-144). */
+	static BlockXZ areaScanStart(ChunkRect rect, DimKey dim, @Nullable NavQueue queue, InsertPoint at,
+			@Nullable DimKey playerDim, @Nullable BlockXZ playerPos) {
+		return planStart(queue, at, AreaScanAction.start(rect, dim, playerDim, playerPos));
 	}
 
 	/**
@@ -303,7 +330,13 @@ public final class NavActions {
 	 */
 	public static BlockXZ trailScanStart(ChunkRect netherRect, @Nullable NavQueue overworldQueue,
 			@Nullable DimKey playerDim, @Nullable BlockXZ playerPos) {
-		return planStart(overworldQueue, TrailScanAction.start(netherRect, playerDim, playerPos));
+		return trailScanStart(netherRect, overworldQueue, InsertPoint.END, playerDim, playerPos);
+	}
+
+	/** Come l'altro {@code trailScanStart} per un percorso che si inserirà in {@code at} (WP-144). */
+	static BlockXZ trailScanStart(ChunkRect netherRect, @Nullable NavQueue overworldQueue, InsertPoint at,
+			@Nullable DimKey playerDim, @Nullable BlockXZ playerPos) {
+		return planStart(overworldQueue, at, TrailScanAction.start(netherRect, playerDim, playerPos));
 	}
 
 	/**
@@ -317,15 +350,18 @@ public final class NavActions {
 	 */
 	public static boolean scanNetherTrails(ChunkRect netherRect, BlockXZ start,
 			@Nullable CompletableFuture<UUID> result) {
-		return scanNetherTrails(netherRect, null, start, result);
+		return scanNetherTrails(netherRect, null, start, InsertPoint.END, NavActions::confirm, result);
 	}
 
 	/**
 	 * Come {@link #scanNetherTrails(ChunkRect, BlockXZ, CompletableFuture)}, con le celle fuori da {@code mask} (WP-84,
 	 * il poligono della selezione) vuote; {@code null} = tutto {@code netherRect}.
+	 *
+	 * @param at     dove entra il percorso nella coda Overworld quando è pronto (WP-144)
+	 * @param queued senza {@code result}: riceve l'azione accodata, sul main thread (la conferma)
 	 */
 	static boolean scanNetherTrails(ChunkRect netherRect, TrailGridReader.@Nullable Mask mask, BlockXZ start,
-			@Nullable CompletableFuture<UUID> result) {
+			InsertPoint at, Consumer<Queued> queued, @Nullable CompletableFuture<UUID> result) {
 		MapSession session = MapSession.current().orElse(null);
 		IoExecutor io = SessionManager.io();
 		if (session == null || io == null || Navigation.queues() == null) {
@@ -336,7 +372,7 @@ public final class NavActions {
 		// WP-103: riempimento sempre per buco; GLOBAL resta solo nel codice (test e confronti), senza voce nella config
 		TrailScanJob.start(session.storage().dimension(DimKey.NETHER), io, netherRect, mask, config.navRowGap,
 				List.copyOf(config.navTrailStates), config.navTrailEdgeExclusion, start, config.navTrailFill,
-				config.navTrailFillRadius, TrailGapFiller.Mode.PER_HOLE, overworld, result);
+				config.navTrailFillRadius, TrailGapFiller.Mode.PER_HOLE, overworld, at, queued, result);
 		return true;
 	}
 
@@ -392,18 +428,29 @@ public final class NavActions {
 		 * @return la destinazione, con l'eventuale errore
 		 */
 		static Destination run(PointContext ctx, NavQueues queues, @Nullable DimKey playerDim, Consumer<Queued> queued) {
+			return run(ctx, queues, playerDim, dim -> InsertPoint.END, queued);
+		}
+
+		/** Come l'altro {@code run}, nel punto d'inserimento {@code at} della coda (WP-144). */
+		static Destination run(PointContext ctx, NavQueues queues, @Nullable DimKey playerDim,
+				Function<DimKey, InsertPoint> at, Consumer<Queued> queued) {
 			Destination d = destination(ctx, playerDim);
 			if (d.ok()) {
-				queued.accept(enqueue(ctx, queues, d.dim()));
+				queued.accept(enqueue(ctx, queues, d.dim(), at.apply(d.dim())));
 			}
 			return d;
 		}
 
-		/** Accoda il goal del punto {@code ctx} nella coda di {@code dim} (già decisa da {@link #destination}). */
+		/** Come l'altro {@code enqueue}, in fondo alla coda. */
 		static Queued enqueue(PointContext ctx, NavQueues queues, DimKey dim) {
+			return enqueue(ctx, queues, dim, InsertPoint.END);
+		}
+
+		/** Mette il goal del punto {@code ctx} nella coda di {@code dim} (già decisa da {@link #destination}), in {@code at}. */
+		static Queued enqueue(PointContext ctx, NavQueues queues, DimKey dim, InsertPoint at) {
 			NavTask task = gotoTask(dim, ctx.in(dim), null);
 			NavQueue queue = Objects.requireNonNull(queues.get(dim), "nessuna coda");
-			return new Queued(queue, task, queue.enqueue(task));
+			return new Queued(queue, task, at.add(queue, task));
 		}
 
 	}
@@ -464,18 +511,24 @@ public final class NavActions {
 		 * {@code queued}; con un errore non accoda nulla.
 		 */
 		static Destination run(PointContext ctx, NavQueues queues, @Nullable DimKey playerDim, Consumer<Queued> queued) {
+			return run(ctx, queues, playerDim, dim -> InsertPoint.END, queued);
+		}
+
+		/** Come l'altro {@code run}, nel punto d'inserimento {@code at} della coda (WP-144). */
+		static Destination run(PointContext ctx, NavQueues queues, @Nullable DimKey playerDim,
+				Function<DimKey, InsertPoint> at, Consumer<Queued> queued) {
 			Destination d = destination(ctx, playerDim);
 			if (d.ok()) {
-				queued.accept(enqueue(ctx, queues, d.dim()));
+				queued.accept(enqueue(ctx, queues, d.dim(), at.apply(d.dim())));
 			}
 			return d;
 		}
 
-		/** Accoda il <i>Finisci qui</i> del punto {@code ctx} nella coda di {@code dim} ("Finisci qui X Z"). */
-		static Queued enqueue(PointContext ctx, NavQueues queues, DimKey dim) {
+		/** Mette il <i>Finisci qui</i> del punto {@code ctx} nella coda di {@code dim} ("Finisci qui X Z"), in {@code at}. */
+		static Queued enqueue(PointContext ctx, NavQueues queues, DimKey dim, InsertPoint at) {
 			NavTask task = finishTask(dim, ctx.in(dim));
 			NavQueue queue = Objects.requireNonNull(queues.get(dim), "nessuna coda");
-			return new Queued(queue, task, queue.enqueue(task));
+			return new Queued(queue, task, at.add(queue, task));
 		}
 	}
 
@@ -543,9 +596,15 @@ public final class NavActions {
 		 * stato.
 		 */
 		static Queued enqueue(NavQueues queues, DimKey dim, BlockXZ center, int turns, int gapChunks) {
+			return enqueue(queues, dim, center, turns, gapChunks, InsertPoint.END);
+		}
+
+		/** Come l'altro {@code enqueue}, nel punto d'inserimento {@code at} (WP-144). */
+		static Queued enqueue(NavQueues queues, DimKey dim, BlockXZ center, int turns, int gapChunks,
+				InsertPoint at) {
 			NavTask task = spiralTask(dim, center, turns, gapChunks);
 			NavQueue queue = Objects.requireNonNull(queues.get(dim), "nessuna coda");
-			return new Queued(queue, task, queue.enqueue(task));
+			return new Queued(queue, task, at.add(queue, task));
 		}
 	}
 
@@ -635,8 +694,13 @@ public final class NavActions {
 				MapMessages.error(Component.translatable("teoe_map.nav.no_session"));
 				return;
 			}
-			BlockXZ start = areaScanStart(ctx.rectInViewSpace(), dim, queues.get(dim), playerDim(), playerPos());
-			confirm(enqueue(queues, dim, ctx.shape(), TeoeMapConfig.get().navRowGap, start));
+			confirm(run(ctx, queues, dim, InsertPoint.END));
+		}
+
+		/** Mette la scansione di {@code ctx} nella coda di {@code dim} in {@code at} (WP-144), con le opzioni della config. */
+		static Queued run(AreaContext ctx, NavQueues queues, DimKey dim, InsertPoint at) {
+			BlockXZ start = areaScanStart(ctx.rectInViewSpace(), dim, queues.get(dim), at, playerDim(), playerPos());
+			return enqueue(queues, dim, ctx.shape(), TeoeMapConfig.get().navRowGap, start, at);
 		}
 
 		/** La regola di {@link #isAvailable(AreaContext)}, senza Minecraft (per i test). */
@@ -687,9 +751,15 @@ public final class NavActions {
 
 		/** Come {@link #enqueue(NavQueues, DimKey, ChunkRect, int, BlockXZ)} per una forma (WP-84). */
 		static Queued enqueue(NavQueues queues, DimKey dim, ChunkShape shape, int gapChunks, BlockXZ start) {
+			return enqueue(queues, dim, shape, gapChunks, start, InsertPoint.END);
+		}
+
+		/** Come l'altro {@code enqueue}, nel punto d'inserimento {@code at} (WP-144). */
+		static Queued enqueue(NavQueues queues, DimKey dim, ChunkShape shape, int gapChunks, BlockXZ start,
+				InsertPoint at) {
 			NavTask task = areaScanTask(dim, shape, gapChunks, start);
 			NavQueue queue = Objects.requireNonNull(queues.get(dim), "nessuna coda");
-			return new Queued(queue, task, queue.enqueue(task));
+			return new Queued(queue, task, at.add(queue, task));
 		}
 	}
 
@@ -735,11 +805,21 @@ public final class NavActions {
 
 		@Override
 		public void execute(AreaContext ctx) {
+			run(ctx, InsertPoint.END, NavActions::confirm);
+		}
+
+		/**
+		 * Avvia la scansione di {@code ctx} (WP-144): il percorso, calcolato in modo asincrono, entra nella coda Overworld
+		 * nel punto {@code at}, letto adesso, e si passa a {@code queued} sul main thread. Se intanto l'azione di
+		 * {@code at} è uscita dalla coda, il percorso va in fondo.
+		 */
+		static void run(AreaContext ctx, InsertPoint at, Consumer<Queued> queued) {
 			NavQueues queues = Navigation.queues();
 			ChunkRect netherRect = TrailGridReader.netherRect(ctx.view(), ctx.rectInViewSpace());
-			BlockXZ start = trailScanStart(netherRect, queues == null ? null : queues.get(DimKey.OVERWORLD),
+			BlockXZ start = trailScanStart(netherRect, queues == null ? null : queues.get(DimKey.OVERWORLD), at,
 					playerDim(), playerPos());
-			if (!scanNetherTrails(netherRect, TrailGridReader.Mask.of(ctx.view(), ctx.shape()), start, null)) {
+			if (!scanNetherTrails(netherRect, TrailGridReader.Mask.of(ctx.view(), ctx.shape()), start, at, queued,
+					null)) {
 				MapMessages.error(Component.translatable("teoe_map.nav.no_session"));
 			}
 		}
@@ -766,11 +846,16 @@ public final class NavActions {
 		 * non cambia stato.
 		 */
 		static Queued enqueue(NavQueues queues, ChunkRect netherRect, TrailLinePlanner.Plan plan) {
+			return enqueue(queues, netherRect, plan, InsertPoint.END);
+		}
+
+		/** Come l'altro {@code enqueue}, nel punto d'inserimento {@code at} (WP-144). */
+		static Queued enqueue(NavQueues queues, ChunkRect netherRect, TrailLinePlanner.Plan plan, InsertPoint at) {
 			DimKey dim = DimKey.OVERWORLD;
 			String label = label(netherRect, plan).getString();
 			NavTask task = NavTask.create(NavTask.Kind.TRAIL_SCAN, dim, modeFor(dim), label, plan.waypoints());
 			NavQueue queue = Objects.requireNonNull(queues.get(dim), "nessuna coda");
-			return new Queued(queue, task, queue.enqueue(task));
+			return new Queued(queue, task, at.add(queue, task));
 		}
 
 		/** L'etichetta del task: "Trail del Nether 300×200 chunk (linee, 42 tratti, ~45.2 km)" (WP-23). */

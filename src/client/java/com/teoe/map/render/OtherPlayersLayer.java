@@ -8,7 +8,6 @@ import com.teoe.map.link.OtherPlayers;
 import com.teoe.map.session.LinkBinding;
 import com.teoe.map.view.Camera;
 import com.teoe.map.view.MapController;
-import com.teoe.map.view.MapPopup;
 import com.teoe.map.view.MapView;
 import com.teoe.map.view.ViewManager;
 
@@ -73,8 +72,7 @@ public final class OtherPlayersLayer implements MapLayer {
 			return;
 		}
 		MapController controller = MapController.get();
-		MapPopup popup = controller.popup();
-		if (popup != null && popup.isOpen()) {
+		if (!controller.hoversMap()) {
 			return;
 		}
 		double mx = controller.input().mouseX();
