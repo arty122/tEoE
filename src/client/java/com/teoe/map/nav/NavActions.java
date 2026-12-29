@@ -21,6 +21,7 @@ import com.teoe.map.session.MapSession;
 import com.teoe.map.session.SessionManager;
 import com.teoe.map.storage.DimensionStore;
 import com.teoe.map.storage.IoExecutor;
+import com.teoe.map.view.GoalMode.Tool;
 import com.teoe.map.view.MapView;
 
 import net.minecraft.client.Minecraft;
@@ -47,6 +48,7 @@ import java.util.function.Function;
  * <p>
  * <b>Dove finisce un goal</b> (WP-20, {@link #destination}): nella coda della dimensione della vista, indipendente da
  * quella del giocatore; nell'overlay nella coda della dimensione del giocatore (Overworld o Nether, altrimenti errore).
+ * Di chi sono le code lo dice {@link GoalTools#target()} (WP-147): dal menu le azioni passano tutte da lì, in fondo.
  */
 public final class NavActions {
 	public static final String GOTO_ID = "teoe_map:nav_goto";
@@ -407,7 +409,7 @@ public final class NavActions {
 
 		@Override
 		public boolean isAvailable(PointContext ctx) {
-			return isAvailable(ctx, Navigation.current() != null);
+			return isAvailable(ctx, GoalTools.get().target().available());
 		}
 
 		@Override
@@ -417,16 +419,7 @@ public final class NavActions {
 
 		@Override
 		public void execute(PointContext ctx) {
-			DimKey playerDim = playerDim();
-			NavQueues queues = Navigation.queues();
-			if (queues == null) {
-				MapMessages.error(Component.translatable("teoe_map.nav.no_session"));
-				return;
-			}
-			Destination d = run(ctx, queues, playerDim, NavActions::confirm);
-			if (!d.ok()) {
-				reject(d, playerDim);
-			}
+			GoalTools.get().target().point(Tool.GOTO, ctx, 0, 0, GoalTarget.AT_END);
 		}
 
 		/** La regola di {@link #isAvailable(PointContext)}, senza Minecraft (per i test). */
@@ -435,16 +428,11 @@ public final class NavActions {
 		}
 
 		/**
-		 * {@link #execute} senza Minecraft (per i test): accoda il goal nella coda di {@link #destination} e lo passa a
+		 * Accoda il goal nella coda di {@link #destination}, nel punto d'inserimento {@code at} (WP-144), e lo passa a
 		 * {@code queued}; con un errore non accoda nulla.
 		 *
 		 * @return la destinazione, con l'eventuale errore
 		 */
-		static Destination run(PointContext ctx, NavQueues queues, @Nullable DimKey playerDim, Consumer<Queued> queued) {
-			return run(ctx, queues, playerDim, dim -> InsertPoint.END, queued);
-		}
-
-		/** Come l'altro {@code run}, nel punto d'inserimento {@code at} della coda (WP-144). */
 		static Destination run(PointContext ctx, NavQueues queues, @Nullable DimKey playerDim,
 				Function<DimKey, InsertPoint> at, Consumer<Queued> queued) {
 			Destination d = destination(ctx, playerDim);
@@ -486,7 +474,7 @@ public final class NavActions {
 
 		@Override
 		public boolean isAvailable(PointContext ctx) {
-			return isAvailable(ctx, Navigation.current() != null);
+			return isAvailable(ctx, GoalTools.get().target().available());
 		}
 
 		/** Lo stesso {@code order} di <i>Vai qui</i>: nel menu sta subito prima (a pari {@code order} vale l'id). */
@@ -497,16 +485,7 @@ public final class NavActions {
 
 		@Override
 		public void execute(PointContext ctx) {
-			DimKey playerDim = playerDim();
-			NavQueues queues = Navigation.queues();
-			if (queues == null) {
-				MapMessages.error(Component.translatable("teoe_map.nav.no_session"));
-				return;
-			}
-			Destination d = run(ctx, queues, playerDim, NavActions::confirm);
-			if (!d.ok()) {
-				reject(d, playerDim);
-			}
+			GoalTools.get().target().point(Tool.FINISH, ctx, 0, 0, GoalTarget.AT_END);
 		}
 
 		/** La regola di {@link #isAvailable(PointContext)}, senza Minecraft (per i test): quella di <i>Vai qui</i>. */
@@ -520,14 +499,9 @@ public final class NavActions {
 		}
 
 		/**
-		 * {@link #execute} senza Minecraft (per i test): accoda il goal nella coda di {@link #destination} e lo passa a
+		 * Accoda il goal nella coda di {@link #destination}, nel punto d'inserimento {@code at} (WP-144), e lo passa a
 		 * {@code queued}; con un errore non accoda nulla.
 		 */
-		static Destination run(PointContext ctx, NavQueues queues, @Nullable DimKey playerDim, Consumer<Queued> queued) {
-			return run(ctx, queues, playerDim, dim -> InsertPoint.END, queued);
-		}
-
-		/** Come l'altro {@code run}, nel punto d'inserimento {@code at} della coda (WP-144). */
 		static Destination run(PointContext ctx, NavQueues queues, @Nullable DimKey playerDim,
 				Function<DimKey, InsertPoint> at, Consumer<Queued> queued) {
 			Destination d = destination(ctx, playerDim);
@@ -565,7 +539,7 @@ public final class NavActions {
 
 		@Override
 		public boolean isAvailable(PointContext ctx) {
-			return isAvailable(ctx, Navigation.current() != null);
+			return isAvailable(ctx, GoalTools.get().target().available());
 		}
 
 		@Override
@@ -575,18 +549,19 @@ public final class NavActions {
 
 		@Override
 		public void execute(PointContext ctx) {
-			if (Navigation.queues() == null) {
+			GoalTarget target = GoalTools.get().target(); // fissato adesso: aprire la schermata spegne il Goal Manager
+			if (target.queues() == null) {
 				MapMessages.error(Component.translatable("teoe_map.nav.no_session"));
 				return;
 			}
-			DimKey playerDim = playerDim();
+			DimKey playerDim = target.playerDim();
 			Destination d = destination(ctx, playerDim);
 			if (!d.ok()) {
 				reject(d, playerDim);
 				return;
 			}
 			DimKey dim = Objects.requireNonNull(d.dim());
-			Client.setScreen(SpiralScreen.create(dim, center(ctx, dim)));
+			Client.setScreen(SpiralScreen.create(target, dim, center(ctx, dim)));
 		}
 
 		/**
@@ -642,7 +617,7 @@ public final class NavActions {
 
 		@Override
 		public boolean isAvailable(PointContext ctx) {
-			return isAvailable(ctx, Navigation.current() != null);
+			return isAvailable(ctx, GoalTools.get().target().available());
 		}
 
 		@Override
@@ -652,7 +627,7 @@ public final class NavActions {
 
 		@Override
 		public void execute(PointContext ctx) {
-			Navigation.startFollow(ctx);
+			GoalTools.get().target().point(Tool.FOLLOW, ctx, 0, 0, GoalTarget.AT_END);
 		}
 
 		/** La regola di {@link #isAvailable(PointContext)}, senza Minecraft (per i test). */
@@ -685,7 +660,7 @@ public final class NavActions {
 
 		@Override
 		public boolean isAvailable(AreaContext ctx) {
-			return isAvailable(ctx, Navigation.current() != null);
+			return isAvailable(ctx, GoalTools.get().target().available());
 		}
 
 		@Override
@@ -701,13 +676,7 @@ public final class NavActions {
 
 		@Override
 		public void execute(AreaContext ctx) {
-			NavQueues queues = Navigation.queues();
-			DimKey dim = queueDim(ctx.view());
-			if (queues == null || dim == null) {
-				MapMessages.error(Component.translatable("teoe_map.nav.no_session"));
-				return;
-			}
-			confirm(run(ctx, queues, dim, InsertPoint.END));
+			GoalTools.get().target().area(Tool.SCAN_AREA, ctx, GoalTarget.AT_END);
 		}
 
 		/** Mette la scansione di {@code ctx} nella coda di {@code dim} in {@code at} (WP-144), con le opzioni della config. */
@@ -802,7 +771,7 @@ public final class NavActions {
 
 		@Override
 		public boolean isAvailable(AreaContext ctx) {
-			return isAvailable(ctx, Navigation.current() != null);
+			return isAvailable(ctx, GoalTools.get().target().available());
 		}
 
 		@Override
@@ -818,7 +787,7 @@ public final class NavActions {
 
 		@Override
 		public void execute(AreaContext ctx) {
-			run(ctx, InsertPoint.END, NavActions::confirm);
+			GoalTools.get().target().area(Tool.SCAN_TRAILS, ctx, GoalTarget.AT_END);
 		}
 
 		/**

@@ -611,7 +611,7 @@ public final class Navigation {
 	 *
 	 * @return {@code true} se il pilota era attivo
 	 */
-	private static boolean stopLeftoverPilot() {
+	static boolean stopLeftoverPilot() {
 		ElytraPilot pilot = ElytraPilot.get();
 		ElytraPilot.Status status = pilot.status();
 		if (status != ElytraPilot.Status.WORKING && status != ElytraPilot.Status.PATH_FAILED) {

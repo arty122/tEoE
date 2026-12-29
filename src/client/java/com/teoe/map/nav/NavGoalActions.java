@@ -23,8 +23,8 @@ import java.util.function.Supplier;
  * <li><i>Svuota la coda</i> ({@value #CLEAR_ID}): la coda del goal.</li>
  * </ul>
  * Agiscono sulla coda del goal (WP-20: quella della dimensione della sua azione), qualunque sia la dimensione del
- * giocatore. Il runner si accorge delle modifiche al tick successivo. La conferma va nell'action bar, un goal non più
- * in coda è un errore in chat (WP-50); coordinate ed etichette rispettano <i>Nascondi coordinate</i>.
+ * giocatore, nel {@link GoalTarget} di adesso: le proprie code o quelle dell'altro giocatore scelto nel Goal Manager
+ * (WP-147). Il runner si accorge delle modifiche al tick successivo. Un goal non più in coda è un errore in chat (WP-50).
  */
 public final class NavGoalActions {
 	public static final String SKIP_ID = "teoe_map:nav_skip";
@@ -34,14 +34,14 @@ public final class NavGoalActions {
 	private NavGoalActions() {
 	}
 
-	/** Le tre azioni, nell'ordine del menu, sulle code della sessione ({@link Navigation#queues()}). */
+	/** Le tre azioni, nell'ordine del menu, sulle code che il Goal Manager mostra ({@link GoalTools#target()}). */
 	public static List<MapAction<PointContext>> all() {
-		return all(Navigation::queues);
+		return all(() -> GoalTools.get().target());
 	}
 
-	/** Le tre azioni su code date (per i test). */
-	public static List<MapAction<PointContext>> all(Supplier<@Nullable NavQueues> queues) {
-		return List.of(new Skip(queues), new CancelTask(queues), new Clear(queues));
+	/** Le tre azioni su un bersaglio dato (per i test). */
+	static List<MapAction<PointContext>> all(Supplier<GoalTarget> target) {
+		return List.of(new Skip(target), new CancelTask(target), new Clear(target));
 	}
 
 	/** Il goal del marker sotto il cursore, se è un goal ancora in una coda. */
@@ -50,43 +50,46 @@ public final class NavGoalActions {
 		return c == null || queues == null ? null : queues.goalFor(c.id());
 	}
 
-	/** <i>Annulla questa azione</i>, anche dall'elenco del Goal Manager (WP-144): toglie {@code task} e lo conferma. */
-	static void cancel(NavQueue q, NavTask task) {
-		q.cancelTask(task.id());
-		MapMessages.info(Component.translatable("teoe_map.nav.cancelled", Navigation.shownLabel(task)));
+	/** Toglie il goal {@code ref} da {@code q}, la sua coda; quello corrente della testa si salta. */
+	static void remove(NavQueue q, NavQueue.GoalRef ref) {
+		NavTask head = q.head();
+		if (head != null && head.id().equals(ref.task().id()) && ref.isCurrent()) {
+			q.skipGoal();
+		} else {
+			q.removeGoal(ref.task().id(), ref.index());
+		}
 	}
 
 	/** Base comune: disponibile solo su un goal in coda. */
 	private abstract static class GoalAction implements MapAction<PointContext> {
-		final Supplier<@Nullable NavQueues> queues;
+		private final Supplier<GoalTarget> target;
 
-		GoalAction(Supplier<@Nullable NavQueues> queues) {
-			this.queues = queues;
+		GoalAction(Supplier<GoalTarget> target) {
+			this.target = target;
 		}
 
 		@Override
 		public boolean isAvailable(PointContext ctx) {
-			return goalOf(ctx, queues.get()) != null;
+			return goalOf(ctx, target.get().queues()) != null;
 		}
 
 		@Override
 		public void execute(PointContext ctx) {
-			NavQueues all = queues.get();
-			NavQueue.GoalRef ref = goalOf(ctx, all);
-			if (all == null || ref == null) { // raggiunto o tolto mentre il menu era aperto
+			GoalTarget t = target.get();
+			NavQueue.GoalRef ref = goalOf(ctx, t.queues());
+			if (ref == null) { // raggiunto o tolto mentre il menu era aperto
 				MapMessages.error(Component.translatable("teoe_map.nav.goal.gone"));
 				return;
 			}
-			run(all.queueOf(ref), ref);
+			run(t, ref);
 		}
 
-		/** @param q la coda del goal */
-		abstract void run(NavQueue q, NavQueue.GoalRef ref);
+		abstract void run(GoalTarget target, NavQueue.GoalRef ref);
 	}
 
 	static final class Skip extends GoalAction {
-		Skip(Supplier<@Nullable NavQueues> queue) {
-			super(queue);
+		Skip(Supplier<GoalTarget> target) {
+			super(target);
 		}
 
 		@Override
@@ -105,20 +108,14 @@ public final class NavGoalActions {
 		}
 
 		@Override
-		void run(NavQueue q, NavQueue.GoalRef ref) {
-			NavTask head = q.head();
-			if (head != null && head.id().equals(ref.task().id()) && ref.isCurrent()) {
-				q.skipGoal();
-			} else {
-				q.removeGoal(ref.task().id(), ref.index());
-			}
-			MapMessages.info(Navigation.skipped(ref.pos(), MapMessages.coordsHidden()));
+		void run(GoalTarget target, NavQueue.GoalRef ref) {
+			target.removeGoal(ref);
 		}
 	}
 
 	static final class CancelTask extends GoalAction {
-		CancelTask(Supplier<@Nullable NavQueues> queue) {
-			super(queue);
+		CancelTask(Supplier<GoalTarget> target) {
+			super(target);
 		}
 
 		@Override
@@ -137,14 +134,14 @@ public final class NavGoalActions {
 		}
 
 		@Override
-		void run(NavQueue q, NavQueue.GoalRef ref) {
-			cancel(q, ref.task());
+		void run(GoalTarget target, NavQueue.GoalRef ref) {
+			target.cancel(ref.task());
 		}
 	}
 
 	static final class Clear extends GoalAction {
-		Clear(Supplier<@Nullable NavQueues> queue) {
-			super(queue);
+		Clear(Supplier<GoalTarget> target) {
+			super(target);
 		}
 
 		@Override
@@ -163,9 +160,8 @@ public final class NavGoalActions {
 		}
 
 		@Override
-		void run(NavQueue q, NavQueue.GoalRef ref) {
-			q.clear();
-			MapMessages.info(Component.translatable("teoe_map.nav.cleared", Navigation.queueName(q.dim())));
+		void run(GoalTarget target, NavQueue.GoalRef ref) {
+			target.clear(ref.task().dim());
 		}
 	}
 }

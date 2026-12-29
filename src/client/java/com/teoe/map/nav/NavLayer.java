@@ -200,7 +200,7 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	@Override
 	public void render(GuiCanvas g, LayerRenderContext ctx) {
 		GoalPlayers.Other other = GoalTools.get().other(); // WP-146: le sue code al posto delle proprie
-		NavQueues queues = other == null ? Navigation.queues() : other.queues();
+		NavQueues queues = shownQueues(other);
 		DimKey playerDim = other == null ? ctx.session().activeDim() : other.dim();
 		if (queues == null || !draw(g, ctx, queues, playerDim,
 				other == null ? playerScreenPos(ctx, playerDim) : screenPos(ctx, other.position()),
@@ -223,6 +223,11 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 		}
 	}
 
+	/** Le code che la mappa disegna, e quindi quelle in cui si cerca il goal sotto il cursore (WP-147). */
+	private static @Nullable NavQueues shownQueues(GoalPlayers.@Nullable Other other) {
+		return other == null ? Navigation.queues() : other.queues();
+	}
+
 	/** Linea, marker e numeri senza il tooltip: per la minimappa (WP-14), dove il mouse non c'entra. */
 	public void renderMarkers(GuiCanvas g, LayerRenderContext ctx) {
 		NavQueues queues = Navigation.queues();
@@ -234,8 +239,8 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 
 	@Override
 	public @Nullable Checkpoint hitTest(MapView view, Camera camera, double guiX, double guiY) {
-		NavQueues queues = Navigation.queues();
-		if (queues == null || GoalTools.get().other() != null) { // WP-146: i propri goal non si vedono
+		NavQueues queues = shownQueues(GoalTools.get().other());
+		if (queues == null) {
 			return null;
 		}
 		Marker m = NavDrawPlan.hitTest(queues, dims, view, camera, guiX, guiY, geometry);

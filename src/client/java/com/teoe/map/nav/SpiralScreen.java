@@ -36,9 +36,9 @@ import java.util.function.Consumer;
  * dimensione della coda ({@value TeoeMapConfig#MIN_NAV_GAP}..{@value TeoeMapConfig#MAX_NAV_GAP}, default
  * {@code navSpiralGap} per entrambe), con la stima della lunghezza della spirale. Titolo ed etichetta del gap indicano
  * la dimensione (Overworld, Nether o End, scelta da {@link NavActions#destination}). <i>Avvia</i> accoda
- * una spirale nella coda di quella dimensione ({@link NavActions.SpiralAction#enqueue}) e conferma come le altre azioni
- * ({@link NavActions#confirm}, action bar); la coda non parte da sola. Con <i>Nascondi coordinate</i> il centro mostra
- * {@code ???} (WP-50).
+ * una spirale nella coda di quella dimensione ({@link GoalTarget#spiral}) e conferma come le altre azioni; la coda non parte
+ * da sola. Le code sono quelle di quando si è aperta (WP-147): il nome dell'altro giocatore è nel titolo. Con
+ * <i>Nascondi coordinate</i> il centro mostra {@code ???} (WP-50).
  * <p>
  * Come {@code checkpoint.CheckpointEditScreen}: aprirla chiude la mappa, alla chiusura (Avvia, Annulla o {@code ESC})
  * la mappa si riapre com'era ({@link MapController#resume()}); il gioco non va in pausa.
@@ -49,6 +49,7 @@ public final class SpiralScreen extends Screen {
 	private static final int TEXT_ERROR = 0xFFFF5555;
 	private static final int FIELD_WIDTH = 200;
 
+	private final GoalTarget target;
 	private final DimKey dim;
 	private final BlockXZ center;
 	private @Nullable Integer turns;
@@ -59,21 +60,28 @@ public final class SpiralScreen extends Screen {
 	private Button startButton;
 	private int top;
 
-	private SpiralScreen(DimKey dim, BlockXZ center, int turns, int gap) {
-		super(Component.translatable("teoe_map.nav.spiral.title", ViewManager.dimName(dim)));
+	private SpiralScreen(GoalTarget target, DimKey dim, BlockXZ center, int turns, int gap) {
+		super(title(target.name(), dim));
+		this.target = target;
 		this.dim = dim;
 		this.center = center;
 		this.turns = turns;
 		this.gap = gap;
 	}
 
+	/** @param name l'altro giocatore, {@code null} per le proprie code */
+	static Component title(@Nullable String name, DimKey dim) {
+		Component title = Component.translatable("teoe_map.nav.spiral.title", ViewManager.dimName(dim));
+		return name == null ? title : Component.translatable("teoe_map.goals.other.status", name, title);
+	}
+
 	/**
-	 * Una spirale nella coda di {@code dim} (Overworld, Nether o End) centrata in {@code center} (blocchi di {@code dim}),
-	 * con giri e gap della config.
+	 * Una spirale nella coda di {@code dim} (Overworld, Nether o End) di {@code target}, centrata in {@code center}
+	 * (blocchi di {@code dim}), con giri e gap della config.
 	 */
-	public static SpiralScreen create(DimKey dim, BlockXZ center) {
+	static SpiralScreen create(GoalTarget target, DimKey dim, BlockXZ center) {
 		TeoeMapConfig c = TeoeMapConfig.get();
-		return new SpiralScreen(dim, center, c.navSpiralTurns, c.navSpiralGap);
+		return new SpiralScreen(target, dim, center, c.navSpiralTurns, c.navSpiralGap);
 	}
 
 	/** Il numero in {@code text} se è un intero in {@code min..max}, altrimenti {@code null}. */
@@ -151,12 +159,7 @@ public final class SpiralScreen extends Screen {
 		if (turns == null || gap == null) {
 			return;
 		}
-		NavQueues queues = Navigation.queues();
-		if (queues == null) {
-			MapMessages.error(Component.translatable("teoe_map.nav.no_session"));
-		} else {
-			NavActions.confirm(NavActions.SpiralAction.enqueue(queues, dim, center, turns, gap));
-		}
+		target.spiral(dim, center, turns, gap);
 		onClose();
 	}
 

@@ -21,6 +21,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.function.UnaryOperator;
 
 /**
  * Il collegamento tra le azioni e la mappa (SPEC §8): il registro globale delle azioni, tutte interne dal WP-49 (le
@@ -37,6 +39,7 @@ import java.util.List;
 public final class MapActions {
 	private static final ActionRegistry REGISTRY = new ActionRegistry();
 	private static final ContextMenu MENU = new ContextMenu();
+	private static UnaryOperator<Component> headerDecorator = UnaryOperator.identity();
 
 	private MapActions() {
 	}
@@ -49,6 +52,11 @@ public final class MapActions {
 	/** Il menu contestuale (per il WP10: la selezione resta visibile finché è aperto). */
 	public static ContextMenu menu() {
 		return MENU;
+	}
+
+	/** Chi completa l'intestazione dei menu (WP-147: il Goal Manager, col nome dell'altro giocatore scelto). */
+	public static void setHeaderDecorator(UnaryOperator<Component> decorator) {
+		headerDecorator = Objects.requireNonNull(decorator);
 	}
 
 	/** Chiamato una volta da {@code onInitializeClient}, dopo {@link MapController#init()}. */
@@ -106,7 +114,7 @@ public final class MapActions {
 		}
 		AreaSelection.clear(); // il menu di un punto sostituisce quello dell'area
 		Component header = Component.literal(pointHeader(ctx.blockX(), ctx.blockZ(), MapMessages.coordsHidden()));
-		MENU.open(header, entries(REGISTRY.available(ctx), ctx), x, y);
+		MENU.open(headerDecorator.apply(header), entries(REGISTRY.available(ctx), ctx), x, y);
 	}
 
 	private static void onAreaSelected(ChunkShape shape) {
@@ -118,8 +126,8 @@ public final class MapActions {
 		}
 		AreaContext ctx = new AreaContext(session.worldId(), view, shape);
 		AreaSelection.hold(view, shape); // visibile finché il menu è aperto
-		MENU.open(areaHeader(shape), entries(REGISTRY.available(ctx), ctx), controller.input().mouseX(),
-				controller.input().mouseY());
+		MENU.open(headerDecorator.apply(areaHeader(shape)), entries(REGISTRY.available(ctx), ctx),
+				controller.input().mouseX(), controller.input().mouseY());
 	}
 
 	/**

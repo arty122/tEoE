@@ -12,17 +12,17 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Un goal mandato dalla console web a un'istanza (WP-139), un'azione mandata dal Goal Manager (WP-146) e la risposta a
+ * Un goal mandato dalla console web a un'istanza (WP-139), un comando del Goal Manager (WP-146, WP-147) e la risposta a
  * entrambi (guida §7.1): il contenuto di un {@link LinkProtocol.Direct}, big-endian. Versione {@code u8}, tipo {@code u8}
  * (1 richiesta della console, 2 risposta, 3 comando del Goal Manager), id della richiesta {@code i64}, poi:
  * <ul>
  *   <li>richiesta: vista {@code u8}, X e Z {@code i32}, indicatori {@code u8} (1 = avvia la navigazione);</li>
  *   <li>risposta: esito {@code u8}, coda {@code u8} (0 = nessuna), posizione {@code i32}, quando parte {@code u8} (0 = non
- *   si sa), indicatori {@code u8} (1 = <i>Segui la trail</i> interrotto, 2 = segue l'id dell'azione), id dell'azione
- *   accodata {@code 2 × i64} (solo ai comandi);</li>
- *   <li>comando: azione {@code u8}, vista {@code u8}, indicatori {@code u8} (1 = avvia la navigazione), dove
- *   {@code u8} (0 in fondo, 1 all'inizio, 2 dopo un'azione, e allora il suo id {@code 2 × i64}), poi i dati
- *   dell'azione ({@link Action}).</li>
+ *   si sa), indicatori {@code u8} (1 = <i>Segui la trail</i> interrotto, 2 = segue l'id dell'azione, 4 = seguono i
+ *   conti), id dell'azione accodata {@code 2 × i64}, goal e azioni tolti {@code i32} (id e conti solo ai comandi);</li>
+ *   <li>comando: che cosa {@code u8}; da 1 a 6 un'azione da mettere in coda: vista {@code u8}, dove {@code u8} (0 in
+ *   fondo, 1 all'inizio, 2 dopo un'azione, e allora il suo id {@code 2 × i64}), poi i dati dell'azione ({@link Action});
+ *   da 7 a 13 una modifica (WP-147), con i dati di {@link Edit}.</li>
  * </ul>
  * Gli id sono fissati qui, mai {@code ordinal()}. I byte in più in fondo si ignorano. La decodifica controlla solo la
  * forma e i bordi del mondo; i limiti di giri, distanze e area sono di chi esegue ({@code nav.RemoteCommands}). Java puro.
@@ -51,20 +51,94 @@ public sealed interface GoalMessage {
 	record Command(long id, Order order) implements GoalMessage {
 	}
 
+	/** Che cosa chiede un comando: un'azione nuova ({@link Add}) o una modifica delle code che ci sono ({@link Edit}). */
+	sealed interface Order {
+	}
+
 	/**
 	 * Un'azione del Goal Manager per un'altra istanza (WP-146): il comando, non il percorso. Coda, conversioni e percorsi
 	 * li calcola chi riceve.
 	 *
-	 * @param view  la vista in cui si è scelto il punto o l'area
-	 * @param start riprende la navigazione se è in pausa
-	 * @param at    dove entra l'azione nella coda; <i>Segui la trail</i> va sempre in fondo
+	 * @param view la vista in cui si è scelto il punto o l'area
+	 * @param at   dove entra l'azione nella coda; <i>Segui la trail</i> va sempre in fondo
 	 */
-	record Order(Space view, boolean start, Place at, Action action) {
-		public Order {
+	record Add(Space view, Place at, Action action) implements Order {
+		public Add {
 			Objects.requireNonNull(view, "view");
 			Objects.requireNonNull(at, "at");
 			Objects.requireNonNull(action, "action");
 		}
+	}
+
+	/**
+	 * Una modifica delle code di un'altra istanza (WP-147). Le azioni si indicano per id, perché mentre il comando viaggia
+	 * la coda può avanzare.
+	 * <ul>
+	 *   <li>7 togli un goal: azione {@code 2 × i64}, indice, X e Z {@code i32};</li>
+	 *   <li>8 annulla un'azione: {@code 2 × i64};</li>
+	 *   <li>9 sposta un'azione: {@code 2 × i64}, indicatori {@code u8} (1 = c'è la precedente, 2 = c'è la seguente), poi
+	 *   l'id di ognuna {@code 2 × i64};</li>
+	 *   <li>10 svuota una coda: dimensione {@code u8} (gli id di {@link Space}, mai l'overlay);</li>
+	 *   <li>11 cancella i goal di un'area: vista {@code u8}, forma come in {@link Action};</li>
+	 *   <li>12 pausa, 13 riprendi: niente. Sono due e non un'alternanza, perché chi comanda può vedere uno stato vecchio.</li>
+	 * </ul>
+	 */
+	sealed interface Edit extends Order {
+	}
+
+	/**
+	 * @param index l'indice del goal nell'azione, com'era per chi comanda
+	 * @param x     le coordinate del goal, in blocchi della dimensione della coda: vincono sull'indice
+	 */
+	record RemoveGoal(UUID task, int index, int x, int z) implements Edit {
+		public RemoveGoal {
+			Objects.requireNonNull(task, "task");
+			checkBlock(x, z);
+			if (index < 0) {
+				throw new IllegalArgumentException("indice negativo: " + index);
+			}
+		}
+	}
+
+	record CancelTask(UUID task) implements Edit {
+		public CancelTask {
+			Objects.requireNonNull(task, "task");
+		}
+	}
+
+	/**
+	 * @param prev l'azione che la deve precedere, {@code null} se va all'inizio
+	 * @param next l'azione che la deve seguire, {@code null} se va in fondo; almeno una delle due c'è
+	 */
+	record MoveTask(UUID task, @Nullable UUID prev, @Nullable UUID next) implements Edit {
+		public MoveTask {
+			Objects.requireNonNull(task, "task");
+			if (prev == null && next == null || task.equals(prev) || task.equals(next) || Objects.equals(prev, next)) {
+				throw new IllegalArgumentException("posto non valido per " + task + ": " + prev + ", " + next);
+			}
+		}
+	}
+
+	record ClearQueue(DimKey dim) implements Edit {
+		public ClearQueue {
+			if (Space.of(dim) == null) {
+				throw new IllegalArgumentException("nessuna coda per " + dim.id());
+			}
+		}
+	}
+
+	/** @param shape in chunk della vista */
+	record DeleteArea(Space view, ChunkShape shape) implements Edit {
+		public DeleteArea {
+			Objects.requireNonNull(view, "view");
+			checkShape(shape);
+		}
+	}
+
+	record Pause() implements Edit {
+	}
+
+	record Resume() implements Edit {
 	}
 
 	/**
@@ -239,6 +313,12 @@ public sealed interface GoalMessage {
 		NO_TRAIL(9),
 		/** <i>Segui la trail</i> è già in coda. */
 		ALREADY_FOLLOWING(10),
+		/** La modifica è fatta (WP-147), anche se non c'era niente da cambiare. */
+		DONE(11),
+		/** Il goal o l'azione da modificare non c'è più: raggiunto, finita o già tolta. */
+		MISSING(12),
+		/** <i>Riprendi</i> con la coda della dimensione del giocatore vuota, o senza una coda. */
+		EMPTY(13),
 		/** Solo dalla console: il giocatore non è più collegato. */
 		GONE(0),
 		/** Solo dalla console: nessuna risposta; il goal può essere in coda lo stesso. */
@@ -289,8 +369,16 @@ public sealed interface GoalMessage {
 	 * @param queue          la coda in cui è finito il goal, {@code null} se non è in coda (o non si dice)
 	 * @param position       la posizione nella coda, da 1; 0 senza coda
 	 * @param followerStopped il goal ha interrotto <i>Segui la trail</i>
+	 * @param goals           i goal tolti da una modifica (WP-147)
+	 * @param tasks           le azioni che ne hanno perso almeno uno
 	 */
-	record Outcome(Result result, @Nullable DimKey queue, int position, @Nullable When when, boolean followerStopped) {
+	record Outcome(Result result, @Nullable DimKey queue, int position, @Nullable When when, boolean followerStopped,
+			int goals, int tasks) {
+		public Outcome(Result result, @Nullable DimKey queue, int position, @Nullable When when,
+				boolean followerStopped) {
+			this(result, queue, position, when, followerStopped, 0, 0);
+		}
+
 		/** Un esito senza altro. */
 		public static Outcome of(Result result) {
 			return new Outcome(result, null, 0, null, false);
@@ -309,16 +397,23 @@ public sealed interface GoalMessage {
 			case Reply r -> {
 				Outcome o = r.outcome();
 				Space queue = o.queue() == null ? null : Space.of(o.queue());
+				boolean counts = o.goals() != 0 || o.tasks() != 0;
 				b.put((byte) 2).putLong(r.id()).put((byte) o.result().id).put((byte) (queue == null ? 0 : queue.id))
 						.putInt(o.position()).put((byte) (o.when() == null ? 0 : o.when().id))
-						.put((byte) ((o.followerStopped() ? 1 : 0) | (r.task() == null ? 0 : 2)));
+						.put((byte) ((o.followerStopped() ? 1 : 0) | (r.task() == null ? 0 : 2) | (counts ? 4 : 0)));
 				if (r.task() != null) {
 					putUuid(b, r.task());
+				}
+				if (counts) {
+					b.putInt(o.goals()).putInt(o.tasks());
 				}
 			}
 			case Command c -> {
 				b.put((byte) 3).putLong(c.id());
-				putOrder(b, c.order());
+				switch (c.order()) {
+					case Add a -> putAdd(b, a);
+					case Edit e -> putEdit(b, e);
+				}
 			}
 		}
 		byte[] out = new byte[b.position()];
@@ -326,7 +421,7 @@ public sealed interface GoalMessage {
 		return out;
 	}
 
-	private static void putOrder(ByteBuffer b, Order o) {
+	private static void putAdd(ByteBuffer b, Add o) {
 		b.put((byte) switch (o.action()) {
 			case GoTo g -> 1;
 			case Finish f -> 2;
@@ -335,7 +430,7 @@ public sealed interface GoalMessage {
 			case ScanArea a -> 5;
 			case ScanTrails t -> 6;
 		});
-		b.put((byte) o.view().id).put((byte) (o.start() ? 1 : 0));
+		b.put((byte) o.view().id);
 		UUID after = o.at().after();
 		b.put((byte) (after != null ? 2 : o.at().first() ? 1 : 0));
 		if (after != null) {
@@ -348,6 +443,30 @@ public sealed interface GoalMessage {
 			case Follow f -> b.putInt(f.x()).putInt(f.z());
 			case ScanArea a -> putShape(b.putShort((short) a.gap()), a.shape());
 			case ScanTrails t -> putShape(b.putShort((short) t.gap()), t.shape());
+		}
+	}
+
+	private static void putEdit(ByteBuffer b, Edit e) {
+		switch (e) {
+			case RemoveGoal r -> {
+				putUuid(b.put((byte) 7), r.task());
+				b.putInt(r.index()).putInt(r.x()).putInt(r.z());
+			}
+			case CancelTask c -> putUuid(b.put((byte) 8), c.task());
+			case MoveTask m -> {
+				putUuid(b.put((byte) 9), m.task());
+				b.put((byte) ((m.prev() == null ? 0 : 1) | (m.next() == null ? 0 : 2)));
+				if (m.prev() != null) {
+					putUuid(b, m.prev());
+				}
+				if (m.next() != null) {
+					putUuid(b, m.next());
+				}
+			}
+			case ClearQueue c -> b.put((byte) 10).put((byte) Space.of(c.dim()).id);
+			case DeleteArea d -> putShape(b.put((byte) 11).put((byte) d.view().id), d.shape());
+			case Pause p -> b.put((byte) 12);
+			case Resume r -> b.put((byte) 13);
 		}
 	}
 
@@ -368,21 +487,53 @@ public sealed interface GoalMessage {
 		b.putLong(id.getMostSignificantBits()).putLong(id.getLeastSignificantBits());
 	}
 
-	private static Order order(ByteBuffer b) {
-		int action = b.get();
+	private static UUID uuid(ByteBuffer b) {
+		return new UUID(b.getLong(), b.getLong());
+	}
+
+	private static Space view(ByteBuffer b) {
 		Space view = Space.byId(b.get());
 		if (view == null) {
 			throw new IllegalArgumentException("vista sconosciuta");
 		}
-		boolean start = (b.get() & 1) != 0;
+		return view;
+	}
+
+	private static Order order(ByteBuffer b) {
+		int what = b.get();
+		return switch (what) {
+			case 7 -> new RemoveGoal(uuid(b), b.getInt(), b.getInt(), b.getInt());
+			case 8 -> new CancelTask(uuid(b));
+			case 9 -> {
+				UUID task = uuid(b);
+				int flags = b.get();
+				UUID prev = (flags & 1) != 0 ? uuid(b) : null;
+				yield new MoveTask(task, prev, (flags & 2) != 0 ? uuid(b) : null);
+			}
+			case 10 -> {
+				Space queue = view(b);
+				if (queue == Space.OVERLAY) {
+					throw new IllegalArgumentException("l'overlay non è una coda");
+				}
+				yield new ClearQueue(queue.dim());
+			}
+			case 11 -> new DeleteArea(view(b), shape(b));
+			case 12 -> new Pause();
+			case 13 -> new Resume();
+			default -> add(what, b);
+		};
+	}
+
+	private static Add add(int action, ByteBuffer b) {
+		Space view = view(b);
 		int where = b.get();
 		Place at = switch (where) {
 			case 0 -> Place.END;
 			case 1 -> Place.START;
-			case 2 -> Place.after(new UUID(b.getLong(), b.getLong()));
+			case 2 -> Place.after(uuid(b));
 			default -> throw new IllegalArgumentException("posto sconosciuto: " + where);
 		};
-		return new Order(view, start, at, switch (action) {
+		return new Add(view, at, switch (action) {
 			case 1 -> new GoTo(b.getInt(), b.getInt());
 			case 2 -> new Finish(b.getInt(), b.getInt());
 			case 3 -> new Spiral(b.getInt(), b.getInt(), u16(b), u16(b));
@@ -448,9 +599,12 @@ public sealed interface GoalMessage {
 					int position = b.getInt();
 					When when = When.byId(b.get());
 					int flags = b.get();
-					UUID task = (flags & 2) != 0 ? new UUID(b.getLong(), b.getLong()) : null;
+					UUID task = (flags & 2) != 0 ? uuid(b) : null;
+					boolean counts = (flags & 4) != 0;
+					int goals = counts ? Math.max(0, b.getInt()) : 0;
+					int tasks = counts ? Math.max(0, b.getInt()) : 0;
 					yield new Reply(id, new Outcome(result, queue == null ? null : queue.dim(), Math.max(0, position), when,
-							(flags & 1) != 0), task);
+							(flags & 1) != 0, goals, tasks), task);
 				}
 				case 3 -> new Command(id, order(b));
 				default -> null;

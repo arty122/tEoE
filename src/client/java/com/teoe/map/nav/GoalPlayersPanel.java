@@ -18,8 +18,7 @@ import java.util.function.LongSupplier;
 
 /**
  * Il riquadro dei giocatori del Goal Manager (WP-146), sopra {@link GoalListPanel}: una riga per giocatore e, con un altro
- * scelto, il suo nome in evidenza e la casella <i>Avvia la navigazione</i>. Senza altre istanze non c'è. Solo render
- * thread.
+ * scelto, il suo nome in evidenza. Senza altre istanze non c'è. Solo render thread.
  */
 final class GoalPlayersPanel {
 	/** Righe di giocatori visibili insieme al massimo: le altre scorrono. */
@@ -36,16 +35,15 @@ final class GoalPlayersPanel {
 	 * @param visible quante righe di giocatori si vedono
 	 * @param first   la prima visibile
 	 * @param title   c'è la riga col nome del giocatore scelto
-	 * @param start   c'è la casella
 	 */
-	record Layout(int x, int y, int w, int players, int visible, int first, boolean title, boolean start) {
+	record Layout(int x, int y, int w, int players, int visible, int first, boolean title) {
 		static Layout compute(boolean left, int screenW, int screenH, int bottomReserved, int players, boolean title,
-				boolean start, int first) {
+				int first) {
 			int w = GoalListLayout.width(screenW);
 			int lines = (screenH - bottomReserved - 2 * GoalListLayout.MARGIN) / ROW;
 			int visible = Math.min(players, Math.clamp(lines / 3, 2, MAX_VISIBLE)); // il resto è dell'elenco
 			return new Layout(left ? GoalListLayout.MARGIN : screenW - GoalListLayout.MARGIN - w, GoalListLayout.MARGIN, w,
-					players, visible, Math.clamp(first, 0, players - visible), title, start);
+					players, visible, Math.clamp(first, 0, players - visible), title);
 		}
 
 		int right() {
@@ -53,7 +51,7 @@ final class GoalPlayersPanel {
 		}
 
 		int bottom() {
-			return y + 2 * PAD + ROW * (visible + (title ? 1 : 0) + (start ? 1 : 0));
+			return y + 2 * PAD + ROW * (visible + (title ? 1 : 0));
 		}
 
 		boolean contains(double px, double py) {
@@ -72,14 +70,6 @@ final class GoalPlayersPanel {
 
 		int lineY(int line) {
 			return y + PAD + line * ROW;
-		}
-
-		int startLine() {
-			return visible + (title ? 1 : 0);
-		}
-
-		boolean onStart(double px, double py) {
-			return start && line(px, py) == startLine();
 		}
 	}
 
@@ -117,7 +107,7 @@ final class GoalPlayersPanel {
 			return GoalListLayout.MARGIN;
 		}
 		layout = Layout.compute(left, screenW, screenH, bottomReserved, n, players.chosen() != null,
-				players.hasStartBox(), (int) Math.round(first));
+				(int) Math.round(first));
 		first = Math.clamp(first, 0.0, (double) (n - layout.visible()));
 		return layout.bottom() + GoalListLayout.MARGIN;
 	}
@@ -131,13 +121,6 @@ final class GoalPlayersPanel {
 	}
 
 	void press(double x, double y) {
-		if (layout == null) {
-			return;
-		}
-		if (layout.onStart(x, y)) {
-			players.toggleStart();
-			return;
-		}
 		Row row = rowAt(x, y);
 		if (row == null) {
 			return;
@@ -200,26 +183,9 @@ final class GoalPlayersPanel {
 					Component.translatable("teoe_map.goals.other.title", chosen.name()).getString(), width), x,
 					l.lineY(l.visible()) + 2, MapTheme.OTHER_PLAYER, false);
 		}
-		boolean onStart = tooltips && l.onStart(mx, my);
-		if (l.start()) {
-			checkBox(g, font, x, l.lineY(l.startLine()), width, players.startChecked(), onStart);
-		}
 		if (hovered != null) {
 			NavLayer.drawTooltip(g, font, List.of(tooltip(hovered).getString()), mx, my, screenW, screenH);
-		} else if (onStart && chosen != null) {
-			NavLayer.drawTooltip(g, font, List.of(Component.translatable("teoe_map.goals.other.start.tooltip",
-					chosen.name()).getString()), mx, my, screenW, screenH);
 		}
-	}
-
-	private static void checkBox(GuiCanvas g, Font font, int x, int y, int width, boolean checked, boolean hover) {
-		g.fill(x, y + 2, x + 7, y + 9, hover ? MapTheme.TEXT : MapTheme.TEXT_DIM);
-		g.fill(x + 1, y + 3, x + 6, y + 8, MapTheme.TOOLTIP);
-		if (checked) {
-			g.fill(x + 2, y + 4, x + 5, y + 7, MapTheme.ACCENT);
-		}
-		g.drawString(font, GoalListPanel.fit(font, Component.translatable("teoe_map.goals.other.start").getString(),
-				width - 10), x + 10, y + 2, MapTheme.TEXT, false);
 	}
 
 	/** Il segno dello stato: play in esecuzione, play spento in attesa, due barre in pausa, un punto senza azioni. */
