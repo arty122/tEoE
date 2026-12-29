@@ -50,7 +50,7 @@ public sealed interface GoalMessage {
 	enum Space {
 		OVERWORLD(1, DimKey.OVERWORLD), NETHER(2, DimKey.NETHER), END(3, DimKey.END), OVERLAY(4, DimKey.OVERWORLD);
 
-		private final int id;
+		final int id;
 		private final DimKey dim;
 
 		Space(int id, DimKey dim) {
@@ -73,7 +73,7 @@ public sealed interface GoalMessage {
 			return null;
 		}
 
-		private static @Nullable Space byId(int id) {
+		static @Nullable Space byId(int id) {
 			for (Space s : values()) {
 				if (s.id == id) {
 					return s;

@@ -300,9 +300,10 @@ up on the map of the others in less than a second, and an instance that joins th
 others collected in the meantime. Every instance keeps its own full copy of the map, so nothing is lost when one of
 them closes. Only these are shared: chunks (old, new, pre-1.12 and the Nether's recently loaded ones), player
 positions and what each player is doing (the current navigation action with its goal, the goals left, distance and
-estimated time; the [web console](#web-console) shows it). Whoever has the token can therefore see where your players
-are and where they are going. Checkpoints, pins, drawings, hidden areas and the full navigation queues stay on each
-instance.
+estimated time; the [web console](#web-console) shows it), and the complete navigation queues, with every goal of every
+action. Whoever has the token can therefore see where your players are and all the destinations they have in their
+queues, even the ones inside hidden areas. Checkpoints, pins, drawings and hidden areas stay on each instance. An
+instance never adds the queues of the others to its own.
 
 **Other players.** The players of the other instances on the same server show up on the map and on the minimap as
 orange arrows with their name, a few times per second (your alts while they fly, for example). An arrow appears only

@@ -99,6 +99,8 @@ public final class LinkPeer implements AutoCloseable {
 	private boolean droppedCells;
 	private byte @Nullable [] pendingPosition;
 	private final List<LinkProtocol.Direct> pendingDirect = new ArrayList<>();
+	/** Al più un completo, poi un avanzamento per dimensione ({@link #sendQueues}). */
+	private final List<QueueShare> pendingQueues = new ArrayList<>();
 
 	/** Solo thread di rete: {@code joinToken} della stanza che ha già il warning della dimensione non ammessa (WP-136). */
 	private int warnedJoin;
@@ -186,6 +188,23 @@ public final class LinkPeer implements AutoCloseable {
 	}
 
 	/**
+	 * Manda le code di navigazione (WP-145) alla stanza; codifica e compressione sul thread di rete. Un completo
+	 * sostituisce tutto quello che non è ancora partito, un avanzamento solo quello della stessa dimensione. Senza
+	 * connessione o senza stanza non parte, e quello che aspetta si perde se la connessione cade o cambia la stanza.
+	 */
+	public void sendQueues(QueueShare share) {
+		synchronized (lock) {
+			if (active == null || room == null) {
+				return;
+			}
+			pendingQueues.removeIf(p -> share instanceof QueueShare.Full
+					|| share instanceof QueueShare.Advance n && p instanceof QueueShare.Advance o && o.dim().equals(n.dim()));
+			pendingQueues.add(share);
+			wakeLocked();
+		}
+	}
+
+	/**
 	 * Manda un messaggio a un solo membro della stanza (WP-139). Senza connessione, senza stanza o con già
 	 * {@value #MAX_PENDING_DIRECT} in attesa non parte; quelli in attesa si perdono se la connessione cade o cambia la
 	 * stanza, e nessuno li rimanda: un comando non deve arrivare minuti dopo.
@@ -226,6 +245,7 @@ public final class LinkPeer implements AutoCloseable {
 		pendingCellCount = 0;
 		pendingPosition = null;
 		pendingDirect.clear();
+		pendingQueues.clear();
 	}
 
 	private void wakeLocked() {
@@ -525,6 +545,7 @@ public final class LinkPeer implements AutoCloseable {
 			Map<DimKey, CellBuffer> cells;
 			byte[] position;
 			List<LinkProtocol.Direct> direct;
+			List<QueueShare> queues;
 			synchronized (lock) {
 				r = room;
 				if (pendingCells.isEmpty()) {
@@ -538,6 +559,8 @@ public final class LinkPeer implements AutoCloseable {
 				pendingPosition = null;
 				direct = List.copyOf(pendingDirect);
 				pendingDirect.clear();
+				queues = List.copyOf(pendingQueues);
+				pendingQueues.clear();
 			}
 			if (r != sentRoom) {
 				changeRoom(r);
@@ -561,6 +584,14 @@ public final class LinkPeer implements AutoCloseable {
 			}
 			for (LinkProtocol.Direct d : direct) {
 				send(d);
+			}
+			for (QueueShare q : queues) {
+				byte[] payload = q.encode();
+				if (payload.length <= LinkProtocol.MAX_QUEUES) {
+					send(new LinkProtocol.Queues(0, payload));
+				} else {
+					LOG.warn("Condivisione: code di navigazione troppo grandi, non mandate ({} byte)", payload.length);
+				}
 			}
 		}
 
@@ -614,6 +645,7 @@ public final class LinkPeer implements AutoCloseable {
 					}
 				}
 				case LinkProtocol.Position p -> safely(() -> listener.position(p.senderId(), p.payload()));
+				case LinkProtocol.Queues q -> safely(() -> listener.queues(q.senderId(), q.payload()));
 				case LinkProtocol.Direct d -> safely(() -> listener.direct(r.worldId(), d.otherId(), d.payload()));
 				case LinkProtocol.SyncStart s -> startSync(r, s);
 				case LinkProtocol.Digests d -> {
