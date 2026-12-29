@@ -76,6 +76,7 @@ With the map open you can use these buttons:
 - **Navigation**: pause and resume the navigation, like `C`.
 - **Options** (gear): opens the settings; closing them brings the map back.
 - **Map editing mode** (pencil): [drawings](#drawings) and [mapped areas](#mapped-areas).
+- **Goal Manager** (flag): reorder, add and delete the goals of your queues (see [Goal Manager](#goal-manager)).
 
 ### Mouse on the map
 
@@ -146,6 +147,18 @@ their name above.
   - In the **Nether** goals are flown by the **elytra pilot**, with path finding ported from Baritone, automatic
     takeoff, fireworks, elytra swap and emergency landing.
   - In the **Overworld** and the **End** the mod turns your view towards the goal and you do the flying.
+- <a name="goal-manager"></a>**Goal Manager** (flag button): a mode to edit the queues of the view you are in.
+  - The **list** shows the actions in order. Drag a row to move it; the `×`, or `Delete` over the row, cancels it; a
+    double click centers the map on its goal. Click a row to choose where new actions go: right after it. Click it again
+    to go back to the end of the queue, or click *At the start* to put them before everything.
+  - The **tools** are the actions of the right-click menu. With *Go here*, *Finish here*, *Spiral* and *Follow the trail*
+    a preview follows the cursor and each left click places one; with the spiral, `Ctrl` + wheel changes the number of
+    turns. *Load the area*, *Load the Nether trails in the OW* and *Delete goals* start as soon as you select an area
+    (`Shift + drag` or `Ctrl + click`).
+  - *Delete goals* removes only the goals inside the area, not whole actions, from the queues shown by the view. It can't
+    be undone.
+  - *Follow the trail* is always the last action: anything added or moved after it removes it.
+  - `Esc` goes back one step at a time: tool, Goal Manager, map.
 - **Highways**: thin lines on the map and minimap for the axes and the diagonals of every
   dimension, plus your own lines from `config/teoe_map_highways.json` (see [Highways file](#highways-file)).
 - <a name="drawings"></a>**Drawings** (*Map editing mode* button): segments, infinite lines, rectangles and circles on the

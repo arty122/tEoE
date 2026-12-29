@@ -153,6 +153,7 @@ public final class MapController {
 		showView(viewOnOpen(dim), true);
 		holdDrawMode = false;
 		input.exitDrawMode(); // WP-95: riaprendo la mappa la modalità mappa è spenta
+		input.exitGoalMode(); // WP-144
 		open = true;
 		mc.mouseHandler.releaseMouse();
 		return true;
@@ -241,6 +242,7 @@ public final class MapController {
 		if (!holdDrawMode) {
 			input.exitDrawMode(); // WP-95
 		}
+		input.exitGoalMode(); // WP-144
 		if (currentView != null) {
 			shared.capture(currentView.spaceDim(), camera); // WP-112: la minimappa legge lo zoom da qui
 		}
@@ -341,6 +343,12 @@ public final class MapController {
 		}
 	}
 
+	/** Porta la camera su {@code (chunkX, chunkZ)} dello spazio della vista, fermando uno spostamento animato (WP-144). */
+	public void centerOn(double chunkX, double chunkZ) {
+		glide.cancel();
+		camera.centerOn(chunkX, chunkZ);
+	}
+
 	/** L'unica camera della mappa (WP-112), nello spazio della vista attuale. */
 	public Camera camera() {
 		return camera;
@@ -353,6 +361,14 @@ public final class MapController {
 	 */
 	public double pixelsPerChunkFor(MapView v) {
 		return shared.pixelsPerChunkFor(v.spaceDim());
+	}
+
+	/**
+	 * {@code true} se il cursore è sulla mappa: nessun popup aperto e fuori da colonna ed elenco del Goal Manager
+	 * (WP-144). Solo allora i layer mostrano il tooltip del marker sotto il cursore.
+	 */
+	public boolean hoversMap() {
+		return (popup == null || !popup.isOpen()) && !input.onGoalPanels(input.mouseX(), input.mouseY());
 	}
 
 	/** Installa il popup disegnato sopra la mappa (WP08: il menu contestuale); {@code null} lo rimuove. */
@@ -520,6 +536,7 @@ public final class MapController {
 		close(false);
 		holdDrawMode = false;
 		input.exitDrawMode(); // WP-95
+		input.exitGoalMode(); // WP-144
 		glide.cancel();
 		benchSwitchAt = 0;
 		shared.clear();

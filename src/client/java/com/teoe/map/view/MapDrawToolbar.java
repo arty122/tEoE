@@ -234,7 +234,8 @@ record MapDrawToolbar(Rect panel, List<Rect> tools, List<Rect> areaTools, Rect e
 		MapCameraLock.drawIcon(g, exit, PENCIL, MapTheme.ACCENT);
 	}
 
-	private static void renderTool(GuiCanvas g, Rect r, String[] icon, boolean selected, double mx, double my) {
+	/** Un bottone di uno strumento disponibile (anche per {@link GoalToolbar}). */
+	static void renderTool(GuiCanvas g, Rect r, String[] icon, boolean selected, double mx, double my) {
 		if (selected) {
 			MapTheme.panel(g, r.x(), r.y(), r.right(), r.bottom(), MapTheme.alpha(MapTheme.ACCENT, 0x70),
 					MapTheme.ACCENT);

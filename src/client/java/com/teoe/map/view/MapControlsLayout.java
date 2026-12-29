@@ -11,7 +11,7 @@ import java.util.Objects;
  * Il blocco dei controlli della mappa aperta (WP-68): la riga dei bottoni (lucchetto della camera,
  * {@link MapCameraLock}, a destra il bottone delle viste, {@link MapViewButton}, e ancora a destra quello di pausa e
  * ripresa della navigazione, {@link MapNavButton}, WP-72, poi quello delle opzioni, {@link MapConfigButton},
- * WP-76, e in fondo <i>Modalità mappa</i>, WP-95 e WP-126) dentro il suo riquadro (WP-96: pannello del tema con {@value #PAD} px di
+ * WP-76, <i>Modalità mappa</i>, WP-95 e WP-126, e in fondo il Goal Manager, WP-144) dentro il suo riquadro (WP-96: pannello del tema con {@value #PAD} px di
  * margine interno) e, staccata di {@value #GAP} px sotto il riquadro, la legenda. Il blocco sta nella posizione scelta
  * per la minimappa ({@code minimapPosition}): con la mappa aperta la minimappa è nascosta, quindi non si sovrappongono.
  * Java puro, coordinate in pixel della GUI.
@@ -40,8 +40,10 @@ import java.util.Objects;
  * @param buttonsPanel il riquadro attorno ai bottoni (WP-96): un click dentro, fuori dai bottoni, non fa nulla
  * @param buttons i rettangoli dei bottoni, nell'ordine di {@link Button} (WP-125)
  * @param toolbar la colonna della modalità mappa (WP-95)
+ * @param goalToolbar la colonna del Goal Manager (WP-144), nello stesso posto: le due modalità non sono mai accese insieme
  */
-record MapControlsLayout(Rect legend, Rect buttonsPanel, List<Rect> buttons, MapDrawToolbar toolbar) {
+record MapControlsLayout(Rect legend, Rect buttonsPanel, List<Rect> buttons, MapDrawToolbar toolbar,
+		GoalToolbar goalToolbar) {
 	/** I bottoni del riquadro, nell'ordine in cui compaiono (WP-125). */
 	enum Button {
 		/** Il lucchetto della camera. */
@@ -53,7 +55,9 @@ record MapControlsLayout(Rect legend, Rect buttonsPanel, List<Rect> buttons, Map
 		/** Le opzioni (WP-76). */
 		CONFIG,
 		/** <i>Modalità mappa</i> (WP-95). */
-		DRAW
+		DRAW,
+		/** Il Goal Manager (WP-144). */
+		GOALS
 	}
 
 	/** Distanza del blocco dai bordi dello schermo (e dalle barre in basso). */
@@ -74,6 +78,7 @@ record MapControlsLayout(Rect legend, Rect buttonsPanel, List<Rect> buttons, Map
 		Objects.requireNonNull(buttonsPanel);
 		buttons = List.copyOf(buttons);
 		Objects.requireNonNull(toolbar);
+		Objects.requireNonNull(goalToolbar);
 	}
 
 	/** Un rettangolo con l'angolo in alto a sinistra in {@code (x, y)}. */
@@ -122,6 +127,11 @@ record MapControlsLayout(Rect legend, Rect buttonsPanel, List<Rect> buttons, Map
 		return button(Button.DRAW);
 	}
 
+	/** Il bottone del Goal Manager (WP-144). */
+	Rect goalsBtn() {
+		return button(Button.GOALS);
+	}
+
 	/** Come l'altro metodo, con la larghezza della legenda come larghezza disponibile per i bottoni. */
 	static MapControlsLayout compute(MinimapPosition position, int legendW, int legendH, int screenW, int screenH,
 			int bottomReserved) {
@@ -161,7 +171,8 @@ record MapControlsLayout(Rect legend, Rect buttonsPanel, List<Rect> buttons, Map
 		}
 		return new MapControlsLayout(
 				new Rect(horizontalPosition(position, legendW, screenW), panel.bottom() + GAP, legendW, legendH),
-				panel, buttons, MapDrawToolbar.layout(position, screenW, screenH, bottomReserved));
+				panel, buttons, MapDrawToolbar.layout(position, screenW, screenH, bottomReserved),
+				GoalToolbar.layout(position, screenW, screenH, bottomReserved));
 	}
 
 	/** Quanti bottoni per riga, da 1 a {@code count}, in un riquadro largo al più {@code availableW} (WP-125). */
@@ -171,7 +182,7 @@ record MapControlsLayout(Rect legend, Rect buttonsPanel, List<Rect> buttons, Map
 
 	/**
 	 * Il lato del riquadro con {@code n} bottoni in fila su quell'asse: i bottoni, i distacchi e il margine interno
-	 * (82 px con cinque bottoni, 18 con uno).
+	 * (98 px con sei bottoni, 18 con uno).
 	 */
 	static int panelSize(int n) {
 		return n * BUTTON + (n - 1) * BUTTON_GAP + 2 * PAD;

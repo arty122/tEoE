@@ -1,5 +1,6 @@
 package com.teoe.map.view;
 
+import com.teoe.map.config.TeoeMapConfig;
 import com.teoe.map.core.ChunkRect;
 import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.DimKey;
@@ -142,6 +143,61 @@ public final class MapInputController {
 		void onArea(DimKey dim, ChunkShape shape);
 	}
 
+	/**
+	 * Quello che il Goal Manager (WP-144) chiede alla navigazione ({@code nav.GoalTools}): se uno strumento è
+	 * disponibile, l'azione di un click o di un'area e l'elenco delle code. Di default niente.
+	 */
+	public interface GoalHandler {
+		/** I giri della spirale con cui si accende la modalità (la config). */
+		default int spiralTurns() {
+			return TeoeMapConfig.DEFAULT_NAV_SPIRAL_TURNS;
+		}
+
+		/** La chiave del motivo per cui {@code tool} non si può usare nella vista di adesso; {@code null} se si può. */
+		default @Nullable String unavailableKey(GoalMode.Tool tool) {
+			return null;
+		}
+
+		/** Un click con uno strumento a punto, in {@code (chunkX, chunkZ)} dello spazio della vista. */
+		default void onPoint(GoalMode.Tool tool, double chunkX, double chunkZ, int turns) {
+		}
+
+		/** Un'area finita con uno strumento d'area, in chunk dello spazio della vista. */
+		default void onArea(GoalMode.Tool tool, ChunkShape shape) {
+		}
+
+		/** La modalità si è spenta. */
+		default void onExit() {
+		}
+
+		/** {@code true} se il punto è sul riquadro dell'elenco disegnato nell'ultimo frame. */
+		default boolean listContains(double x, double y) {
+			return false;
+		}
+
+		/** Il tasto sinistro premuto sull'elenco. */
+		default void listPress(double x, double y) {
+		}
+
+		/** Il rilascio dopo {@link #listPress}, ovunque sia il cursore. */
+		default void listRelease(double x, double y) {
+		}
+
+		/** Annulla la pressione o il trascinamento nell'elenco. @return {@code true} se si stava trascinando */
+		default boolean cancelListDrag() {
+			return false;
+		}
+
+		/** La rotellina sull'elenco. */
+		default void listScroll(double amount) {
+		}
+
+		/** {@code Canc}: annulla l'azione della riga in {@code (x, y)}. @return {@code true} se c'era una riga */
+		default boolean listDelete(double x, double y) {
+			return false;
+		}
+	}
+
 	private final Supplier<Camera> camera;
 	private final Supplier<@Nullable MapPopup> popup;
 	private final BooleanSupplier cameraLocked;
@@ -154,6 +210,7 @@ public final class MapInputController {
 	private final EdgePan edgePan = new EdgePan();
 	private final PolygonSelection polygon = new PolygonSelection();
 	private final DrawMode draw = new DrawMode();
+	private final GoalMode goal = new GoalMode(TeoeMapConfig.MIN_NAV_SPIRAL_TURNS, TeoeMapConfig.MAX_NAV_SPIRAL_TURNS);
 	private final ZoomGlide zoom = new ZoomGlide();
 	private RightClickHandler rightClickHandler = (x, y) -> {
 	};
@@ -170,6 +227,8 @@ public final class MapInputController {
 	private MappedAreaHandler mappedAreaHandler = (dim, shape) -> {
 	};
 	private RightClickHandler mappedAreaRightClickHandler = (x, y) -> {
+	};
+	private GoalHandler goalHandler = new GoalHandler() {
 	};
 
 	private boolean panning;
@@ -199,6 +258,16 @@ public final class MapInputController {
 	/** La cella della vista sotto il cursore alla pressione. */
 	private long drawCellX;
 	private long drawCellZ;
+	/** Un click sinistro premuto con uno strumento a punto del Goal Manager (WP-144): al rilascio, se non è un pan, un goal. */
+	private boolean goalPress;
+	private boolean goalMoved;
+	private double goalPressX;
+	private double goalPressY;
+	/** Il punto sotto il cursore alla pressione, in chunk della vista. */
+	private double goalChunkX;
+	private double goalChunkZ;
+	/** Il tasto sinistro premuto sull'elenco del Goal Manager. */
+	private boolean listPress;
 
 	/**
 	 * @param camera           la camera della vista attuale
@@ -274,9 +343,24 @@ public final class MapInputController {
 		mappedAreaRightClickHandler = Objects.requireNonNull(handler);
 	}
 
+	/** Il Goal Manager (WP-144); di default gli strumenti non fanno nulla e l'elenco non c'è. */
+	public void setGoalHandler(GoalHandler handler) {
+		goalHandler = Objects.requireNonNull(handler);
+	}
+
 	/** Click destro: chiama il gestore del WP08. */
 	public void onRightClick(double screenX, double screenY) {
 		rightClickHandler.onRightClick(screenX, screenY);
+	}
+
+	/** Un'area finita: con uno strumento d'area del Goal Manager la sua azione (WP-144), altrimenti il menu. */
+	private void finishArea(ChunkShape shape) {
+		GoalMode.Tool tool = goal.tool();
+		if (tool != null && tool.isArea()) {
+			goalHandler.onArea(tool, shape);
+		} else {
+			onAreaSelected(shape);
+		}
 	}
 
 	/** Fine di uno Shift+trascinamento o poligono chiuso (WP-84): chiama il gestore del WP10. */
@@ -301,7 +385,11 @@ public final class MapInputController {
 				MapControlsLayout c = controls.get();
 				DrawingKind tool = c != null && draw.active() ? c.toolbar().toolAt(x, y) : null;
 				DrawMode.AreaTool areaTool = c != null && draw.active() ? c.toolbar().areaToolAt(x, y) : null;
-				if (areaTool != null) {
+				if (goal.active() && goalPanelPress(c, x, y)) {
+					// WP-144: colonna o elenco del Goal Manager
+				} else if (goal.pointTool()) {
+					goalPress(x, y); // WP-144: un goal o il pan, anche con Shift o Ctrl
+				} else if (areaTool != null) {
 					if (areaToolsAvailable()) { // WP-126: spento, non tocca nemmeno la costruzione
 						draw.selectAreaTool(areaTool, drawTarget.get());
 						edgePan.stop();
@@ -315,18 +403,8 @@ public final class MapInputController {
 					// WP-96: il riquadro della colonna fuori dai bottoni non fa nulla
 				} else if (draw.active()) {
 					drawPress(x, y); // WP-95: niente bottoni, selezioni né poligoni, anche con Shift o Ctrl
-				} else if (c != null && c.lock().contains(x, y)) {
-					toggleCameraLock.run();
-				} else if (c != null && c.viewBtn().contains(x, y)) {
-					cycleView.run();
-				} else if (c != null && c.navBtn().contains(x, y)) {
-					toggleNavigation.run();
-				} else if (c != null && c.configBtn().contains(x, y)) {
-					configButtonHandler.run();
-				} else if (c != null && c.drawBtn().contains(x, y)) {
-					enterDrawMode();
-				} else if (c != null && c.buttonsPanel().contains(x, y)) {
-					// WP-96: il riquadro dei bottoni fuori dai bottoni (margine e distacchi) non fa nulla
+				} else if (!goal.active() && controlPress(c, x, y)) {
+					// un bottone della riga; col Goal Manager la riga non c'è (WP-144)
 				} else if ((modifiers & GLFW.GLFW_MOD_SHIFT) != 0) {
 					cancelPolygon(); // WP-84: lo Shift + trascinamento sostituisce il poligono in costruzione
 					selecting = true;
@@ -345,7 +423,7 @@ public final class MapInputController {
 					ctrlVertexZ = corner(cam.screenToChunkZ(y));
 				} else {
 					// WP-84: durante la costruzione del poligono la camera è libera, quindi il pan c'è anche col lucchetto
-					panning = !cameraLocked.getAsBoolean() || polygon.active();
+					panning = !cameraLocked.getAsBoolean() || polygon.active() || goal.active();
 					if (panning) {
 						inertia.startDrag(clock.getAsLong());
 					}
@@ -368,7 +446,7 @@ public final class MapInputController {
 					selecting = false;
 					edgePan.stop();
 					if (large) {
-						onAreaSelected(ChunkShape.rect(selectionRect(x, y)));
+						finishArea(ChunkShape.rect(selectionRect(x, y)));
 					}
 				}
 				if (ctrlPress) {
@@ -384,7 +462,21 @@ public final class MapInputController {
 						drawClick();
 					}
 				}
+				if (goalPress) {
+					goalPress = false;
+					GoalMode.Tool tool = goal.tool();
+					if (!goalMoved && tool != null) {
+						inertia.cancel();
+						goalHandler.onPoint(tool, goalChunkX, goalChunkZ, goal.turns());
+					}
+				}
+				if (listPress) {
+					listPress = false;
+					goalHandler.listRelease(x, y);
+				}
 			}
+		} else if (onGoalPanels(x, y)) {
+			// WP-144: destro e rotellina su colonna ed elenco non fanno nulla
 		} else if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && press) {
 			if (draw.active()) {
 				if (!cancelDrawing() && !drawRightClickHandler.onRightClick(x, y)) {
@@ -404,10 +496,23 @@ public final class MapInputController {
 	}
 
 	void onScroll(double amount, double x, double y) {
+		onScroll(amount, false, x, y);
+	}
+
+	/** @param ctrl {@code Ctrl} premuto: con lo strumento spirale del Goal Manager cambia i giri (WP-144) */
+	void onScroll(double amount, boolean ctrl, double x, double y) {
 		if (amount != 0 && Double.isFinite(amount)) {
 			MapPopup p = popup.get();
 			if (p != null && p.isOpen()) {
 				p.close();
+			}
+			if (goal.active() && goalHandler.listContains(x, y)) {
+				goalHandler.listScroll(amount);
+				return;
+			}
+			if (ctrl && goal.tool() == GoalMode.Tool.SPIRAL) {
+				goal.scrollTurns(amount);
+				return;
 			}
 			// WP-62: col lucchetto lo zoom resta sul giocatore, al centro del viewport; durante una selezione (WP-78) la
 			// camera non segue e lo zoom è sul cursore, così l'angolo sotto il cursore resta dov'è. WP-100: lo scatto
@@ -423,6 +528,9 @@ public final class MapInputController {
 	void onFrame(double x, double y) {
 		if (drawPress && (Math.abs(x - drawPressX) > CLICK_SLOP_PX || Math.abs(y - drawPressY) > CLICK_SLOP_PX)) {
 			drawMoved = true; // WP-95: un trascinamento, non un click
+		}
+		if (goalPress && (Math.abs(x - goalPressX) > CLICK_SLOP_PX || Math.abs(y - goalPressY) > CLICK_SLOP_PX)) {
+			goalMoved = true; // WP-144
 		}
 		if (selecting) {
 			edgeStep(x, y);
@@ -480,7 +588,7 @@ public final class MapInputController {
 				edgePan.stop();
 				ChunkShape.Polygon p = polygon.closed();
 				if (p != null && p.chunkCount() > 0) {
-					onAreaSelected(p);
+					finishArea(p);
 				}
 			}
 			case IGNORED -> {
@@ -504,6 +612,170 @@ public final class MapInputController {
 			panning = true;
 			inertia.startDrag(clock.getAsLong());
 		}
+	}
+
+	/** Un click su un bottone della riga dei controlli, o sul suo riquadro. @return {@code false} se il punto è fuori */
+	private boolean controlPress(@Nullable MapControlsLayout c, double x, double y) {
+		if (c == null) {
+			return false;
+		}
+		if (c.lock().contains(x, y)) {
+			toggleCameraLock.run();
+		} else if (c.viewBtn().contains(x, y)) {
+			cycleView.run();
+		} else if (c.navBtn().contains(x, y)) {
+			toggleNavigation.run();
+		} else if (c.configBtn().contains(x, y)) {
+			configButtonHandler.run();
+		} else if (c.drawBtn().contains(x, y)) {
+			enterDrawMode();
+		} else if (c.goalsBtn().contains(x, y)) {
+			enterGoalMode();
+		} else {
+			return c.buttonsPanel().contains(x, y); // WP-96: margine e distacchi non fanno nulla
+		}
+		return true;
+	}
+
+	// ------------------------------------------------------------------ Goal Manager (WP-144)
+
+	/** Il tasto sinistro su colonna o elenco del Goal Manager. @return {@code false} se il punto è fuori */
+	private boolean goalPanelPress(@Nullable MapControlsLayout c, double x, double y) {
+		if (goalHandler.listContains(x, y)) {
+			listPress = true;
+			goalHandler.listPress(x, y);
+			return true;
+		}
+		if (c == null || !c.goalToolbar().contains(x, y)) {
+			return false;
+		}
+		GoalMode.Tool tool = c.goalToolbar().toolAt(x, y);
+		if (tool != null) {
+			if (goalHandler.unavailableKey(tool) == null) {
+				cancelPolygon();
+				goal.select(tool);
+			}
+		} else if (c.goalToolbar().exit().contains(x, y)) {
+			exitGoalMode();
+		}
+		return true;
+	}
+
+	/** Il tasto sinistro premuto sulla mappa con uno strumento a punto: inizia il pan e ricorda il punto per il click. */
+	private void goalPress(double x, double y) {
+		Camera cam = camera.get();
+		goalPress = true;
+		goalMoved = false;
+		goalPressX = x;
+		goalPressY = y;
+		goalChunkX = cam.screenToChunkX(x);
+		goalChunkZ = cam.screenToChunkZ(y);
+		panning = true;
+		inertia.startDrag(clock.getAsLong());
+	}
+
+	/** Lo stato del Goal Manager. */
+	public GoalMode goalMode() {
+		return goal;
+	}
+
+	/** Il motivo per cui lo strumento è spento, {@code null} se si può usare. */
+	@Nullable String goalUnavailableKey(GoalMode.Tool tool) {
+		return goalHandler.unavailableKey(tool);
+	}
+
+	/** {@code true} se il punto è sulla colonna o sull'elenco del Goal Manager acceso. */
+	public boolean onGoalPanels(double x, double y) {
+		if (!goal.active()) {
+			return false;
+		}
+		MapControlsLayout c = controls.get();
+		return c != null && c.goalToolbar().contains(x, y) || goalHandler.listContains(x, y);
+	}
+
+	/**
+	 * Dove un click di adesso metterebbe il goal, in chunk della vista: il punto della pressione se il tasto è premuto,
+	 * altrimenti quello sotto il cursore; {@code null} senza strumento a punto, su colonna ed elenco e durante un pan.
+	 */
+	public double @Nullable [] goalPoint() {
+		if (!goal.pointTool()) {
+			return null;
+		}
+		if (goalPress) {
+			return goalMoved ? null : new double[] {goalChunkX, goalChunkZ};
+		}
+		if (panning || onGoalPanels(mouseX, mouseY)) {
+			return null;
+		}
+		Camera cam = camera.get();
+		return new double[] {cam.screenToChunkX(mouseX), cam.screenToChunkZ(mouseY)};
+	}
+
+	/** Accende il Goal Manager: spegne la modalità mappa e annulla una selezione in corso. */
+	void enterGoalMode() {
+		exitDrawMode();
+		cancelPolygon();
+		selecting = false;
+		edgePan.stop();
+		goal.enter(goalHandler.spiralTurns());
+	}
+
+	/** Spegne il Goal Manager, con lo strumento e i gesti in corso. @return {@code true} se era acceso */
+	boolean exitGoalMode() {
+		if (!goal.exit()) {
+			return false;
+		}
+		goalPress = false;
+		cancelSelection();
+		cancelListDrag();
+		goalHandler.onExit();
+		return true;
+	}
+
+	private boolean cancelListDrag() {
+		listPress = false;
+		return goalHandler.cancelListDrag();
+	}
+
+	/** Annulla lo {@code Shift} + trascinamento o il poligono in costruzione. @return {@code true} se c'erano */
+	private boolean cancelSelection() {
+		boolean was = selecting;
+		if (selecting) {
+			selecting = false;
+			edgePan.stop();
+		}
+		return cancelPolygon() || was;
+	}
+
+	/**
+	 * {@code ESC}, un livello per volta: il popup; con la modalità mappa la forma in costruzione e poi la modalità; col
+	 * Goal Manager (WP-144) il trascinamento nell'elenco, la selezione in corso, lo strumento e poi la modalità; senza
+	 * modalità il poligono in costruzione.
+	 *
+	 * @return {@code false} se non c'era niente da annullare: si chiude la mappa
+	 */
+	boolean onEscape() {
+		MapPopup p = popup.get();
+		if (p != null && p.isOpen()) {
+			p.close();
+			return true;
+		}
+		if (goal.active()) {
+			if (!cancelListDrag() && !cancelSelection()) {
+				goalPress = false;
+				if (!goal.clearTool()) {
+					exitGoalMode();
+				}
+			}
+			return true;
+		}
+		return cancelDrawing() || exitDrawMode() || cancelPolygon();
+	}
+
+	/** {@code Canc}: col Goal Manager annulla l'azione della riga sotto il cursore. @return {@code true} se c'era */
+	boolean onDelete() {
+		MapPopup p = popup.get();
+		return goal.active() && (p == null || !p.isOpen()) && goalHandler.listDelete(mouseX, mouseY);
 	}
 
 	/** Un click della modalità mappa, sulla cella della pressione. */
@@ -530,6 +802,7 @@ public final class MapInputController {
 		}
 		drawPress = false;
 		draw.viewChanged(drawTarget.get());
+		goal.viewChanged(t -> goalHandler.unavailableKey(t) == null);
 	}
 
 	/** {@code true} se nella vista di adesso si possono fare le aree mappate (WP-126). */
@@ -558,6 +831,7 @@ public final class MapInputController {
 
 	/** Accende la modalità mappa (WP-95): annulla un poligono in costruzione. */
 	void enterDrawMode() {
+		exitGoalMode();
 		cancelPolygon();
 		selecting = false;
 		edgePan.stop();
@@ -685,6 +959,8 @@ public final class MapInputController {
 		ctrlPress = false;
 		draw.cancel();
 		drawPress = false;
+		goalPress = false;
+		cancelListDrag();
 	}
 
 	/** {@code true} mentre lo zoom fluido va verso il bersaglio (WP-100). */
@@ -703,11 +979,11 @@ public final class MapInputController {
 	}
 
 	/**
-	 * {@code true} durante una selezione (WP-78), la costruzione di un poligono (WP-84) o con la modalità mappa accesa
-	 * (WP-95): la camera è libera anche col lucchetto, che riprende alla fine.
+	 * {@code true} durante una selezione (WP-78), la costruzione di un poligono (WP-84) o con la modalità mappa (WP-95) o
+	 * il Goal Manager (WP-144) accesi: la camera è libera anche col lucchetto, che riprende alla fine.
 	 */
 	boolean freesCamera() {
-		return selecting || polygon.active() || draw.active();
+		return selecting || polygon.active() || draw.active() || goal.active();
 	}
 
 	/**

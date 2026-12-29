@@ -13,7 +13,6 @@ import com.teoe.map.render.MapLayer;
 import com.teoe.map.render.MapTheme;
 import com.teoe.map.view.Camera;
 import com.teoe.map.view.MapController;
-import com.teoe.map.view.MapPopup;
 import com.teoe.map.view.MapView;
 import com.teoe.map.view.ViewManager;
 
@@ -32,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * I goal delle code di navigazione sulla mappa (WP-16, SPEC §15.3), sopra i checkpoint e sotto il giocatore, in tutte
@@ -127,6 +127,8 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	private static final int BORDER = 0xFF000000;
 	/** Il bordo dei goal dell'azione nera (WP-74), che col bordo nero non si vedrebbe. */
 	private static final int BLACK_BORDER = MapTheme.TEXT_DIM;
+	/** Il quadrato dietro un goal evidenziato (WP-144). */
+	private static final int HIGHLIGHT = 0xD0FFFFFF;
 	private static final int CURRENT_BORDER = 0xFFFFFFFF;
 	private static final int TEXT = MapTheme.TEXT;
 	private static final int TEXT_SECONDARY = MapTheme.TEXT_DIM;
@@ -187,23 +189,28 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 
 	/** Il bordo esterno dei goal dell'azione {@code t}: nero, grigio per l'azione nera (WP-74). */
 	static int borderOf(NavTask t) {
-		return t.color() == BLACK ? BLACK_BORDER : BORDER;
+		return borderOf(t.color());
+	}
+
+	/** Il bordo dei goal del colore {@code color} di {@link #PALETTE}. */
+	static int borderOf(int color) {
+		return color == BLACK ? BLACK_BORDER : BORDER;
 	}
 
 	@Override
 	public void render(GuiCanvas g, LayerRenderContext ctx) {
 		NavQueues queues = Navigation.queues();
-		if (queues == null || !draw(g, ctx, queues)) {
+		if (queues == null || !draw(g, ctx, queues, GoalTools.get().highlight(ctx.view()))) {
 			return;
 		}
 		MapController controller = MapController.get();
-		MapPopup popup = controller.popup();
-		if (popup == null || !popup.isOpen()) {
+		if (controller.hoversMap()) {
 			double mx = controller.input().mouseX();
 			double my = controller.input().mouseY();
 			// WP-77: anche i goal tenuti non disegnati di un'azione compatta, solo i blocchi vicini al cursore
 			Marker hovered = NavDrawPlan.hitTest(queues, dims, ctx.view(), ctx.camera(), mx, my, geometry);
 			if (hovered != null) {
+				GoalTools.get().hoverGoal(hovered.ref().task()); // WP-144: evidenzia la sua riga nell'elenco
 				double remaining = tooltipRemaining(hovered, queues, ctx.session().activeDim(), playerPos());
 				drawTooltip(g, Minecraft.getInstance().font, tooltipLines(hovered, MapMessages.coordsHidden(), remaining),
 						mx, my, ctx.width(), ctx.height());
@@ -215,7 +222,7 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	public void renderMarkers(GuiCanvas g, LayerRenderContext ctx) {
 		NavQueues queues = Navigation.queues();
 		if (queues != null) {
-			draw(g, ctx, queues);
+			draw(g, ctx, queues, null);
 		}
 	}
 
@@ -486,9 +493,11 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	/**
 	 * Disegna linea, marker e numeri dal piano del frame ({@link NavDrawPlan}).
 	 *
+	 * @param highlight i goal da evidenziare (WP-144), provato solo su quelli disegnati; {@code null} = nessuno
 	 * @return {@code false} se le code della vista sono vuote (niente tooltip da cercare)
 	 */
-	private boolean draw(GuiCanvas g, LayerRenderContext ctx, NavQueues queues) {
+	private boolean draw(GuiCanvas g, LayerRenderContext ctx, NavQueues queues,
+			@Nullable Predicate<Marker> highlight) {
 		boolean any = false;
 		for (NavQueue q : queues.all()) {
 			any |= dims.contains(q.dim()) && !q.isEmpty();
@@ -516,6 +525,9 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 			int sy = (int) Math.round(m.y);
 			int color = colorOf(m.ref.task());
 			int border = borderOf(m.ref.task());
+			if (highlight != null && highlight.test(m)) {
+				square(g, sx, sy, m.radius() + 4, HIGHLIGHT);
+			}
 			if (!m.isFollow()) {
 				// WP-70: ombra di 1 px in basso a destra sotto quadrati e "Finisci qui" (la freccia ha già il bordo)
 				square(g, sx + 1, sy + 1, m.radius() + 1, MapTheme.SHADOW);
@@ -631,7 +643,7 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 	 * {@code angle}, col bordo {@code outline} (nero, {@link #borderOf}; bianco e nero, e più grande, se è il goal corrente
 	 * della testa).
 	 */
-	private static void arrow(GuiCanvas g, double cx, double cy, double angle, boolean current, int color,
+	static void arrow(GuiCanvas g, double cx, double cy, double angle, boolean current, int color,
 			int outline) {
 		int[][] rows = current ? ARROW_ROWS : SMALL_ARROW_ROWS;
 		Matrix3x2fStack pose = g.pose();
@@ -794,7 +806,7 @@ public final class NavLayer implements MapLayer, MarkerHitTester {
 		return true;
 	}
 
-	private static void drawTooltip(GuiCanvas g, Font font, List<String> lines, double mx, double my, int screenW,
+	static void drawTooltip(GuiCanvas g, Font font, List<String> lines, double mx, double my, int screenW,
 			int screenH) {
 		int tw = 0;
 		for (String l : lines) {

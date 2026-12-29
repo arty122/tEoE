@@ -2,8 +2,10 @@ package com.teoe.map.action;
 
 import com.teoe.map.TeoeMapClient;
 import com.teoe.map.checkpoint.Checkpoint;
+import com.teoe.map.core.CellState;
 import com.teoe.map.core.ChunkShape;
 import com.teoe.map.core.CoordText;
+import com.teoe.map.core.WorldId;
 import com.teoe.map.pin.Pin;
 import com.teoe.map.pin.PinLayer;
 import com.teoe.map.render.MapLayer;
@@ -80,6 +82,16 @@ public final class MapActions {
 		return new PointContext(session.worldId(), view.spaceDim(), view.dataDims(), chunkCenter(cx), chunkCenter(cz),
 				controller.cachedStateAt(view.spaceDim(), cx, cz), marker.checkpoint(), marker.pin(),
 				cursorBlock(chunkX), cursorBlock(chunkZ));
+	}
+
+	/**
+	 * Il {@link PointContext} del punto {@code (chunkX, chunkZ)} dello spazio di {@code view}, con le stesse coordinate di
+	 * {@link #pointContextAt} ma senza stato del chunk né marker (WP-144: gli strumenti del Goal Manager). Java puro.
+	 */
+	public static PointContext pointContext(WorldId world, MapView view, double chunkX, double chunkZ) {
+		return new PointContext(world, view.spaceDim(), view.dataDims(), chunkCenter((int) Math.floor(chunkX)),
+				chunkCenter((int) Math.floor(chunkZ)), CellState.EMPTY, null, null, cursorBlock(chunkX),
+				cursorBlock(chunkZ));
 	}
 
 	/** Il blocco sotto il cursore dalla sua posizione in chunk: {@code floor(chunk * 16)}, la formula della barra (WP-69). */

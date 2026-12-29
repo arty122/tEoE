@@ -97,10 +97,15 @@ final class TrailScanJob {
 	private final @Nullable DimensionStore overworld;
 	/** Dall'API (WP-49): l'esito, senza messaggi; {@code null} dal menu. */
 	private final @Nullable CompletableFuture<UUID> result;
+	/** Dove entra il percorso nella coda Overworld (WP-144): letto alla selezione, applicato alla fine. */
+	private final InsertPoint at;
+	/** Dal menu e dal Goal Manager: riceve l'azione accodata (la conferma). */
+	private final Consumer<NavActions.Queued> queued;
 	private long lastProgress;
 
 	private TrailScanJob(IoExecutor io, TrailGridReader reader, int gapChunks, BlockXZ start, int fillRadius,
-			TrailGapFiller.Mode fillMode, @Nullable DimensionStore overworld, @Nullable CompletableFuture<UUID> result) {
+			TrailGapFiller.Mode fillMode, @Nullable DimensionStore overworld, InsertPoint at,
+			Consumer<NavActions.Queued> queued, @Nullable CompletableFuture<UUID> result) {
 		this.io = io;
 		this.reader = reader;
 		this.gapChunks = gapChunks;
@@ -108,6 +113,8 @@ final class TrailScanJob {
 		this.fillRadius = fillRadius;
 		this.fillMode = fillMode;
 		this.overworld = overworld;
+		this.at = at;
+		this.queued = queued;
 		this.result = result;
 	}
 
@@ -131,7 +138,7 @@ final class TrailScanJob {
 			List<CellState> states, int edgeChunks, BlockXZ start, boolean fill, int fillRadius,
 			TrailGapFiller.Mode fillMode) {
 		start(nether, io, netherRect, null, gapChunks, states, edgeChunks, start, fill, fillRadius, fillMode, null,
-				null);
+				InsertPoint.END, NavActions::confirm, null);
 	}
 
 	/**
@@ -141,10 +148,12 @@ final class TrailScanJob {
 	 * {@link IllegalStateException}, un'area troppo grande lancia {@link IllegalArgumentException}. Con
 	 * {@code overworld} (WP-66) il percorso salta le zone già caricate in Overworld, con il raggio di
 	 * {@link TrailLoadedFilter#radiusFor}. Con {@code mask} (WP-84) le celle fuori dal poligono contano vuote.
+	 * Il percorso entra nella coda Overworld in {@code at} (WP-144); senza {@code result} l'azione va a {@code queued}.
 	 */
 	static void start(DimensionStore nether, IoExecutor io, ChunkRect netherRect, TrailGridReader.@Nullable Mask mask,
 			int gapChunks, List<CellState> states, int edgeChunks, BlockXZ start, boolean fill, int fillRadius,
-			TrailGapFiller.Mode fillMode, @Nullable DimensionStore overworld, @Nullable CompletableFuture<UUID> result) {
+			TrailGapFiller.Mode fillMode, @Nullable DimensionStore overworld, InsertPoint at,
+			Consumer<NavActions.Queued> queued, @Nullable CompletableFuture<UUID> result) {
 		if (RUNNING.get()) {
 			reject(result, Component.translatable("teoe_map.nav.trails.busy"),
 					Component.translatable("teoe_map.nav.trails.busy.detail"));
@@ -171,7 +180,8 @@ final class TrailScanJob {
 				reader.tiles(), gapChunks, edgeChunks,
 				reader.edgeCells(), fill ? "sì (raggio " + fillRadius + " chunk, " + fillMode + ")" : "no",
 				overworld != null ? "saltate (raggio " + TrailLoadedFilter.radiusFor(gapChunks) + " chunk)" : "no");
-		TrailScanJob job = new TrailScanJob(io, reader, gapChunks, start, fillRadius, fillMode, overworld, result);
+		TrailScanJob job = new TrailScanJob(io, reader, gapChunks, start, fillRadius, fillMode, overworld, at, queued,
+				result);
 		job.progressMessage(Component.translatable("teoe_map.nav.trails.progress", 0), job.sizeMessage());
 		job.scheduleNext();
 	}
@@ -561,9 +571,9 @@ final class TrailScanJob {
 		RUNNING.set(false);
 		TrailLinePlanner.Plan plan = scan.plan();
 		TeoeMapClient.LOGGER.info("Trail del Nether: {}", summary(plan));
-		Component error = result(scan, Navigation.queues(), reader.rect(), q -> {
+		Component error = result(scan, Navigation.queues(), reader.rect(), at, q -> {
 			if (result == null) {
-				NavActions.confirm(q);
+				queued.accept(q);
 			}
 			register(Navigation.trailFills(), q.task(), reader.rect(), scan.fill());
 			if (result != null) {
@@ -583,25 +593,37 @@ final class TrailScanJob {
 		}
 	}
 
+	/** L'altro {@code result} con il percorso in fondo alla coda. */
+	static @Nullable Component result(Scan scan, @Nullable NavQueues queues, ChunkRect netherRect,
+			Consumer<NavActions.Queued> queued) {
+		return result(scan, queues, netherRect, InsertPoint.END, queued);
+	}
+
 	/**
 	 * L'esito di una scansione, senza Minecraft (per i test): con tutti i tratti tagliati dal filtro delle zone già
 	 * caricate (WP-66) il messaggio {@code all_loaded} e niente in coda; altrimenti quello del piano.
 	 */
-	static @Nullable Component result(Scan scan, @Nullable NavQueues queues, ChunkRect netherRect,
+	static @Nullable Component result(Scan scan, @Nullable NavQueues queues, ChunkRect netherRect, InsertPoint at,
 			Consumer<NavActions.Queued> queued) {
 		if (scan.cut() != null && scan.cut().allLoaded()) {
 			return Component.translatable("teoe_map.nav.trails.all_loaded");
 		}
-		return result(scan.plan(), queues, netherRect, queued);
+		return result(scan.plan(), queues, netherRect, at, queued);
+	}
+
+	/** L'altro {@code result} con il percorso in fondo alla coda. */
+	static @Nullable Component result(TrailLinePlanner.Plan plan, @Nullable NavQueues queues, ChunkRect netherRect,
+			Consumer<NavActions.Queued> queued) {
+		return result(plan, queues, netherRect, InsertPoint.END, queued);
 	}
 
 	/**
 	 * L'esito di un piano, senza Minecraft (per i test): nessuna trail, percorso oltre {@link #MAX_WAYPOINTS} goal o
 	 * nessuna sessione → il messaggio d'errore e niente in coda; altrimenti accoda nella coda Overworld di
-	 * {@code queues}, passa l'azione a {@code queued} e restituisce {@code null}.
+	 * {@code queues}, nel punto {@code at} (WP-144), passa l'azione a {@code queued} e restituisce {@code null}.
 	 */
 	static @Nullable Component result(TrailLinePlanner.Plan plan, @Nullable NavQueues queues, ChunkRect netherRect,
-			Consumer<NavActions.Queued> queued) {
+			InsertPoint at, Consumer<NavActions.Queued> queued) {
 		if (plan.isEmpty()) {
 			return Component.translatable("teoe_map.nav.trails.none");
 		}
@@ -611,7 +633,7 @@ final class TrailScanJob {
 		if (queues == null) {
 			return Component.translatable("teoe_map.nav.no_session");
 		}
-		queued.accept(TrailScanAction.enqueue(queues, netherRect, plan));
+		queued.accept(TrailScanAction.enqueue(queues, netherRect, plan, at));
 		return null;
 	}
 
