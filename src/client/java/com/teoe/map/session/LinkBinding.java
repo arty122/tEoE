@@ -12,6 +12,7 @@ import com.teoe.map.link.LinkClient;
 import com.teoe.map.link.LinkStatus;
 import com.teoe.map.link.OtherPlayers;
 import com.teoe.map.link.PlayerActivity;
+import com.teoe.map.link.QueueShare;
 import com.teoe.map.nav.NavActivity;
 import com.teoe.map.nav.NavQueueStore;
 import com.teoe.map.nav.NavTask;
@@ -28,6 +29,7 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -43,6 +45,8 @@ import java.util.concurrent.CompletableFuture;
  *   ({@link #statusLine()});</li>
  *   <li>WP-118: posizione del giocatore a ogni tick ({@link LinkClient#tickPosition}) e quelle degli altri membri
  *   per la mappa ({@link #otherPlayers()});</li>
+ *   <li>WP-145: le code di navigazione a ogni tick in cui serve ({@link LinkClient#tickQueues}) e quelle delle altre istanze
+ *   ({@link #otherQueues()});</li>
  *   <li>WP-139: i goal mandati da una console web, a questa istanza ({@link #addGoal}) o a un'altra
  *   ({@link #sendGoal}).</li>
  * </ul>
@@ -84,6 +88,8 @@ public final class LinkBinding {
 	private static @Nullable LinkClient client;
 	/** La sessione con una stanza (multiplayer), {@code null} fuori da un server. */
 	private static @Nullable MapSession roomSession;
+	/** Le code con il listener che avvisa della loro modifica (WP-145). */
+	private static @Nullable NavQueueStore watchedQueues;
 	private static boolean started;
 	private static boolean startFailed;
 	/** Per i goal della console di questa istanza; quelli delle altre li conta {@link LinkClient} sul thread di rete. */
@@ -109,6 +115,7 @@ public final class LinkBinding {
 			if (lc != null) {
 				lc.tick();
 				tickPosition(lc, c.player);
+				tickQueues(lc);
 			}
 		});
 	}
@@ -209,6 +216,41 @@ public final class LinkBinding {
 	/** Main thread: che cosa sta facendo il giocatore in {@code dim} (WP-135), dalle code del mondo corrente. */
 	static PlayerActivity activity(DimKey dim, LocalPlayer player) {
 		return ACTIVITY.of(Navigation.queues(), dim, player.getX(), player.getZ(), Navigation.eta().speed());
+	}
+
+	/** Ogni tick: le code di navigazione alla stanza (WP-145), solo quelle caricate del mondo della stanza. */
+	private static void tickQueues(LinkClient lc) {
+		MapSession s = serverSession();
+		if (s == null || MapSession.current().orElse(null) != s) {
+			return;
+		}
+		NavQueueStore store = Navigation.current();
+		if (store == null || !store.isLoaded()) {
+			return;
+		}
+		if (store != watchedQueues) {
+			watchedQueues = store;
+			store.queues().addListener(LinkBinding::queuesChanged);
+			queuesChanged();
+		}
+		lc.tickQueues(() -> SharedQueues.of(store.queues()));
+	}
+
+	private static void queuesChanged() {
+		LinkClient c = client;
+		if (c != null) {
+			c.queuesChanged();
+		}
+	}
+
+	/**
+	 * Le code di navigazione delle altre istanze della stanza (WP-145): id dell'istanza ({@link OtherPlayers.Player#id()}) →
+	 * code, tutto immutabile. Manca chi non le ha ancora mandate o ha una versione precedente; vuota con la condivisione
+	 * spenta o fuori da un server. Le code ricevute non entrano mai nelle proprie, su disco o nell'API. Main e render thread.
+	 */
+	public static Map<Long, QueueShare.Queues> otherQueues() {
+		LinkClient c = client;
+		return c == null ? Map.of() : c.otherQueues();
 	}
 
 	/**

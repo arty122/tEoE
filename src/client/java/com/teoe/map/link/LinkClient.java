@@ -20,6 +20,7 @@ import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
 
 /**
@@ -39,6 +40,9 @@ import java.util.random.RandomGenerator;
  *   <li><b>Posizioni</b> (WP-118): {@link #tickPosition} a ogni tick manda la posizione del giocatore quando serve
  *   ({@link PositionSender}); quelle degli altri membri vanno, dal thread di rete, in {@link OtherPlayers}
  *   ({@link #otherPlayers()}).</li>
+ *   <li><b>Code di navigazione</b> (WP-145): {@link #queuesChanged} segna una modifica e {@link #tickQueues} manda
+ *   quello che serve ({@link QueueSender}); quelle degli altri membri vanno, dal thread di rete, in {@link OtherQueues}
+ *   ({@link #otherQueues()}).</li>
  *   <li><b>Goal dalla console</b> (WP-139): {@link #sendGoal} chiede a un'altra istanza di accodarne uno e dà l'esito; le
  *   richieste delle altre passano da {@link GoalLimit} sul thread di rete e poi da {@link Host#goal}.</li>
  *   <li><b>Messaggi</b> ({@link Notice}): solo ai cambi di stato e solo dentro un server (fuori finiscono nel log);
@@ -156,15 +160,18 @@ public final class LinkClient implements AutoCloseable {
 	private final LinkPeer peer;
 	/** Le posizioni degli altri membri (WP-118): scritte dal thread di rete e dal main thread, lette dal render thread. */
 	private final OtherPlayers others = new OtherPlayers();
+	/** Le code degli altri membri (WP-145), stesse regole di thread. */
+	private final OtherQueues otherQueues = new OtherQueues();
 	/**
 	 * La stanza per il thread di rete (copia di {@link #room}): i {@code MEMBERS} di un'altra stanza ancora in viaggio
-	 * non toccano {@link #others}.
+	 * non toccano {@link #others} e {@link #otherQueues}.
 	 */
 	private volatile @Nullable String netRoom;
 	private final GoalLimit goalLimit = new GoalLimit();
 
 	// Solo main thread.
 	private final PositionSender positionSender = new PositionSender();
+	private final QueueSender queueSender = new QueueSender();
 	private final Map<Long, PendingGoal> pendingGoals = new HashMap<>();
 	private HubElection.Status electionStatus = new HubElection.Status(HubElection.State.SEARCHING, null, null, null);
 	private boolean started;
@@ -310,6 +317,7 @@ public final class LinkClient implements AutoCloseable {
 		closed = true;
 		netRoom = null;
 		others.clear();
+		otherQueues.clear();
 		dropGoals();
 		peer.close();
 		election.close();
@@ -368,10 +376,11 @@ public final class LinkClient implements AutoCloseable {
 		peer.leave();
 	}
 
-	/** La stanza per il thread di rete; le posizioni della stanza di prima spariscono. */
+	/** La stanza per il thread di rete; le posizioni e le code della stanza di prima spariscono. */
 	private void enterNetRoom(@Nullable String worldId) {
 		netRoom = worldId;
 		others.clear();
+		otherQueues.clear();
 		positionSender.reset();
 		dropGoals();
 	}
@@ -423,6 +432,36 @@ public final class LinkClient implements AutoCloseable {
 	 */
 	public List<OtherPlayers.Player> otherPlayers() {
 		return others.players(clock.getAsLong());
+	}
+
+	/** Le code di navigazione di questa istanza sono cambiate (WP-145): il prossimo {@link #tickQueues} decide che cosa mandare. */
+	public void queuesChanged() {
+		queueSender.changed();
+	}
+
+	/**
+	 * Ogni tick con le code caricate (WP-145): le manda alla stanza quando serve ({@link QueueSender}). Da soli nella
+	 * stanza nulla: all'ingresso di un'altra istanza parte un completo.
+	 *
+	 * @param queues le code di adesso; si chiama solo se c'è qualcosa da mandare
+	 */
+	public void tickQueues(Supplier<QueueShare.Queues> queues) {
+		List<Member> list = members;
+		if (closed || room == null || !connected || list == null || list.size() < 2) {
+			return;
+		}
+		QueueShare s = queueSender.next(queues, clock.getAsLong());
+		if (s != null) {
+			peer.sendQueues(s);
+		}
+	}
+
+	/**
+	 * Le code delle altre istanze della stanza (WP-145), id dell'istanza → code; manca chi non le ha ancora mandate (o ha
+	 * una versione precedente). Mappa e contenuto sono immutabili. Da qualunque thread, senza lock.
+	 */
+	public Map<Long, QueueShare.Queues> otherQueues() {
+		return otherQueues.all();
 	}
 
 	/**
@@ -612,6 +651,7 @@ public final class LinkClient implements AutoCloseable {
 		}
 		members = list;
 		positionSender.reset(); // chi è appena entrato vede subito anche chi sta fermo
+		queueSender.reset(); // e riceve le code intere (WP-145)
 		if (reported == null) {
 			reported = list;
 			emit(roomNotice(list.size()));
@@ -704,13 +744,16 @@ public final class LinkClient implements AutoCloseable {
 		@Override
 		public void disconnected(Reason reason, String detail) {
 			others.clear(); // fuori dalla stanza finché non si rientra
+			otherQueues.clear();
 			host.execute(() -> onDisconnected(reason, detail));
 		}
 
 		@Override
 		public void members(String worldId, List<Member> list) {
 			if (worldId.equals(netRoom)) {
-				others.members(ids(list));
+				Set<Long> ids = ids(list);
+				others.members(ids);
+				otherQueues.members(ids);
 			}
 			host.execute(() -> onMembers(worldId, list));
 		}
@@ -723,6 +766,17 @@ public final class LinkClient implements AutoCloseable {
 				LOG.debug("Condivisione: posizione illeggibile da {}", Long.toHexString(senderId));
 			} else if (netRoom != null) {
 				others.update(senderId, p, clock.getAsLong());
+			}
+		}
+
+		/** Come {@link #position}. */
+		@Override
+		public void queues(long senderId, byte[] payload) {
+			QueueShare s = QueueShare.decode(payload);
+			if (s == null) {
+				LOG.debug("Condivisione: code di navigazione illeggibili da {}", Long.toHexString(senderId));
+			} else if (netRoom != null) {
+				otherQueues.update(senderId, s);
 			}
 		}
 

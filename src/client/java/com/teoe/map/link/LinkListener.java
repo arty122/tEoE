@@ -30,6 +30,10 @@ public interface LinkListener {
 	default void position(long senderId, byte[] payload) {
 	}
 
+	/** Un {@code QUEUES} di un altro membro della stanza (WP-145, contenuto di {@link QueueShare}). */
+	default void queues(long senderId, byte[] payload) {
+	}
+
 	/** Un {@code DIRECT} di un altro membro della stanza {@code worldId} (WP-139). */
 	default void direct(String worldId, long senderId, byte[] payload) {
 	}
