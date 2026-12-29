@@ -6,8 +6,10 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 
 /**
- * Gli indirizzi della rete locale da cui la mod accetta connessioni (WP-142, guida §7.1 e §7.2): solo IPv4. La console
- * web usa {@link #isLocal}, la condivisione tra istanze {@link #isLocalOrShared}. Java puro.
+ * Gli indirizzi della rete locale da cui la mod accetta connessioni (WP-142, guida §7.1 e §7.2): solo IPv4. La regola è
+ * {@link #isLocal}, la stessa per la condivisione tra istanze e per la console web, che ammette in più {@code ::1}.
+ * {@code 100.64.0.0/10} è fuori (WP-143): lo usano Tailscale, che non trasporta il multicast con cui si trova l'hub, e
+ * le reti di alcuni operatori, dove gli altri clienti non sono la rete locale. Java puro.
  */
 public final class LanAddresses {
 	private LanAddresses() {
@@ -30,12 +32,6 @@ public final class LanAddresses {
 			case 169 -> second == 254;
 			default -> false;
 		};
-	}
-
-	/** Come {@link #isLocal}, più {@code 100.64.0.0/10} (Tailscale e altre VPN, ma anche le reti di alcuni operatori). */
-	public static boolean isLocalOrShared(InetAddress address) {
-		byte[] b = ipv4(address);
-		return b != null && b[0] == 100 && (b[1] & 0xC0) == 64 || isLocal(address);
 	}
 
 	/** I 4 byte di un IPv4, anche scritto come IPv6; {@code null} per un IPv6 vero. */

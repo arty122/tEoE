@@ -42,8 +42,8 @@ import java.util.random.RandomGenerator;
  *   {@link Timing#probeMillis}; intanto lo stato non cambia e gli altri annunci si ignorano. Un hub che non la supera, o
  *   che poi rifiuta il peer ({@link #hubRejected}), si ignora per {@value #IGNORE_FIRST_MILLIS} ms la prima volta e per
  *   {@value #IGNORE_NEXT_MILLIS} dalla seconda di fila.</li>
- *   <li><b>Indirizzi</b> (WP-142): un annuncio che non viene dalla rete locale o da {@code 100.64.0.0/10}
- *   ({@link LanAddresses#isLocalOrShared}) si ignora prima della verifica.</li>
+ *   <li><b>Indirizzi</b> (WP-142): un annuncio che non viene dalla rete locale ({@link LanAddresses#isLocal}) si
+ *   ignora prima della verifica.</li>
  *   <li><b>Hub di questa istanza:</b> si avvia con {@link HubStarter} dal {@link ServerSocket} già aperto e ci si
  *   collega a sé come peer ({@link #currentHub()} = {@code 127.0.0.1:<porta>}).</li>
  *   <li><b>Errori</b> (multicast non disponibile, nessuna interfaccia, errore del socket, hub che non parte, porta
@@ -589,7 +589,7 @@ public final class HubElection implements HubLocator, AutoCloseable {
 		if (a.hubId() == instanceId) {
 			return; // il proprio annuncio (loopback del multicast)
 		}
-		if (!LanAddresses.isLocalOrShared(r.from())) {
+		if (!LanAddresses.isLocal(r.from())) {
 			if (warnedAddress) {
 				LOG.debug("Condivisione: ignorato un annuncio da {}", r.from());
 			} else {
