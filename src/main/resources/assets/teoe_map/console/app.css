@@ -25,7 +25,7 @@ button {
 	cursor: pointer;
 }
 button:hover { border-color: var(--dim); }
-button:disabled { opacity: 0.5; cursor: default; }
+button:disabled, button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
@@ -60,6 +60,7 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 	user-select: none;
 }
 #map:focus-visible { outline-offset: -2px; }
+#map.placing { cursor: crosshair; }
 #map.dragging { cursor: grabbing; }
 
 header {
@@ -105,7 +106,7 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 #queues p:empty { display: none; }
 #queues-more { margin-top: 6px; }
 #queue-list ol { list-style: none; padding: 0; display: grid; gap: 2px; }
-#queue-list button {
+#queue-list .task {
 	width: 100%;
 	display: grid;
 	grid-template-columns: 10px 1fr auto;
@@ -117,26 +118,98 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 	background: transparent;
 	border-color: transparent;
 }
-#queue-list button:hover { border-color: var(--dim); }
-#queue-list button[aria-current] { border-color: var(--border); font-weight: 600; }
+#queue-list .task:hover { border-color: var(--dim); }
+#queue-list .task[aria-current] { border-color: var(--border); font-weight: 600; }
 #queue-list .swatch { width: 10px; height: 10px; border: 1px solid var(--dim); border-radius: 2px; }
 #queue-list .name { overflow-wrap: anywhere; }
 #queue-list .detail { color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
 
-#goal {
+/* comandi (WP-150) */
+#queues section { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+#queues ol { grid-column: 1 / -1; }
+#queue-list .clear { padding: 2px 8px; font-size: 12px; }
+#pause { width: 100%; padding: 6px; margin: 2px 0 6px; }
+#queue-list li { position: relative; display: grid; grid-template-columns: 20px 1fr 30px; align-items: center; }
+#queue-list li .handle {
+	order: -1;
+	align-self: stretch;
+	display: grid;
+	place-items: center;
+	color: var(--dim);
+	cursor: grab;
+	touch-action: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+#queue-list .cancel { padding: 3px 0; background: transparent; border-color: transparent; color: var(--dim); }
+#queue-list .cancel:hover { color: var(--error); border-color: var(--border); }
+.row-tools { display: none; grid-column: 1 / -1; gap: 4px; padding: 2px 0 6px 20px; }
+.open .row-tools { display: flex; }
+.row-tools button { padding: 5px 10px; font-size: 13px; }
+.row-tools .after { flex: 1; }
+#queue-list .busy, #queue-list .dragged { opacity: 0.45; }
+#queue-list .busy button[aria-disabled="true"] { opacity: 1; }
+/* dove entra la riga trascinata, e dove entrano le azioni nuove */
+#queue-list .drop-before::before, #queue-list .drop-after::after, #queue-list .insert::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	height: 2px;
+	background: var(--accent);
+}
+#queue-list .drop-before::before { top: -2px; }
+#queue-list .drop-after::after, #queue-list .insert::after { bottom: -2px; }
+
+#left {
 	position: absolute;
 	top: 60px;
 	left: 10px;
 	width: 270px;
 	max-height: calc(100% - 110px);
 	overflow: auto;
+	display: grid;
+	gap: 8px;
+	pointer-events: none;
+}
+#left > * { pointer-events: auto; }
+#tools { display: flex; flex-wrap: wrap; gap: 6px; }
+#tools button { padding: 6px 10px; font-size: 13px; }
+#tool-options {
+	display: grid;
+	gap: 8px;
+	padding: 10px;
 	background: var(--panel);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+#tool-place-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
+#tool-place { min-width: 0; }
+.warning { color: var(--accent); font-size: 13px; }
+
+#menu {
+	position: fixed;
+	z-index: 2;
+	display: grid;
+	gap: 4px;
+	max-width: calc(100% - 16px);
+	padding: 8px;
+	background: #18181e;
+	border: 1px solid var(--border);
 	border-radius: 8px;
 }
+#menu p { overflow-wrap: anywhere; }
+#menu button { text-align: left; background: transparent; }
+
+#goal { background: var(--panel); border-radius: 8px; }
 #goal-form { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
 #goal-form h2 { font-size: 15px; }
 #goal-form label { font-size: 13px; }
-#goal-form select, #goal-form input[type="number"] {
+#goal-form:focus-visible { outline-offset: -2px; }
+#goal-for { overflow-wrap: anywhere; }
+#tool-options select, #tool-options input, #goal-form input {
 	width: 100%;
 	padding: 7px 8px;
 	font: inherit;
@@ -146,10 +219,7 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 	border: 1px solid var(--border);
 	border-radius: 6px;
 }
-#goal-form .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-#goal-form .check { display: flex; align-items: center; gap: 8px; min-height: 28px; }
-#goal-form .check input { width: 18px; height: 18px; accent-color: var(--accent); }
-#goal-form .warning { color: var(--accent); font-size: 13px; }
+#left .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #goal-form .pair button { padding: 8px 4px; }
 #goal-add { border-color: var(--accent); }
 /* sempre nella pagina, anche vuota: solo così gli screen reader annunciano il testo che arriva */
@@ -189,19 +259,30 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 	.closed #toggle::after { content: "▴"; }
 	#lists { padding: 0 10px 10px; }
 	.closed #lists { display: none; }
+	#left { top: 104px; right: 10px; width: auto; max-height: calc(60% - 118px); }
+	#tools { flex-wrap: nowrap; overflow-x: auto; }
+	#tools button { flex: none; padding: 8px 10px; }
+	#tool-options { padding: 8px; }
 	/* in basso, sopra l'elenco: la metà alta della mappa, col punto scelto, resta libera */
-	#goal {
-		top: auto;
+	#goal:has(form:not([hidden])) {
+		position: fixed;
 		bottom: 10px;
+		left: 10px;
 		right: 10px;
 		z-index: 1;
 		display: flex;
 		flex-direction: column-reverse;
-		width: auto;
 		max-height: calc(100% - 114px);
+		overflow: auto;
 		background: #18181e;
 	}
-	#goal:has(form[hidden]) { top: 104px; bottom: auto; } /* l'esito da solo non copre l'elenco */
 	#coords { display: none; }
-	#banner { bottom: auto; top: 104px; } /* sotto le due righe di bottoni */
+	#banner { bottom: auto; top: 150px; } /* sotto le tre righe di bottoni */
+}
+
+/* bottoni più grandi per le dita, anche su un tablet o col telefono in orizzontale */
+@media (max-width: 640px), (pointer: coarse) {
+	#queue-list li { grid-template-columns: 34px 1fr 40px; }
+	#queue-list .cancel, .row-tools button, #queue-list .clear { min-height: 36px; }
+	.row-tools { padding-left: 34px; }
 }

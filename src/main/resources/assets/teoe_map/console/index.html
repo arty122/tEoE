@@ -33,24 +33,34 @@
 			<ul id="players"></ul>
 			<section id="queues" aria-labelledby="queues-title" hidden>
 				<h2 id="queues-title"></h2>
+				<button id="pause" type="button" hidden></button>
 				<p id="queues-note" class="hint"></p>
 				<div id="queue-list"></div>
 				<p id="queues-more" class="hint"></p>
 			</section>
 		</div>
 	</aside>
+	<div id="left">
+	<div id="tools" role="toolbar" data-label="page.goals.tools"></div>
+	<div id="tool-options" hidden>
+		<p id="tool-hint" class="hint"></p>
+		<label id="tool-place-row"><span data-text="page.goals.place"></span> <select id="tool-place"></select></label>
+		<div id="tool-spiral" class="pair">
+			<label><span data-text="page.goals.turns"></span> <input id="tool-turns" type="number" step="1" min="1" max="100" required></label>
+			<label><span data-text="page.goals.gap"></span> <input id="tool-gap" type="number" step="1" min="1" max="64" required></label>
+		</div>
+		<p id="tool-finish" class="warning"></p>
+		<p id="tool-follower" class="warning" data-text="page.send.follower"></p>
+	</div>
 	<div id="goal">
-		<form id="goal-form" role="dialog" aria-labelledby="goal-title" autocomplete="off" hidden>
+		<form id="goal-form" role="dialog" aria-labelledby="goal-title goal-for" autocomplete="off" tabindex="-1" hidden>
 			<h2 id="goal-title" data-text="page.send.title"></h2>
-			<label for="goal-player" data-text="page.send.player"></label>
-			<select id="goal-player" required></select>
+			<p id="goal-for"></p>
 			<p id="goal-space" class="hint"></p>
 			<div class="pair">
 				<label>X <input id="goal-x" type="number" step="1" min="-30000000" max="30000000" required></label>
 				<label>Z <input id="goal-z" type="number" step="1" min="-30000000" max="30000000" required></label>
 			</div>
-			<label id="goal-start-row" class="check"><input id="goal-start" type="checkbox"><span
-				data-text="page.send.start"></span></label>
 			<p id="goal-follower" class="warning" data-text="page.send.follower" hidden></p>
 			<div class="pair">
 				<button id="goal-add" type="submit" data-text="page.send.add"></button>
@@ -58,6 +68,12 @@
 			</div>
 		</form>
 		<p id="goal-result" role="status"></p>
+	</div>
+	</div>
+	<div id="menu" role="menu" aria-labelledby="menu-title" hidden>
+		<p id="menu-title" class="hint"></p>
+		<button id="menu-skip" type="button" role="menuitem"></button>
+		<button id="menu-cancel" type="button" role="menuitem"></button>
 	</div>
 	<p id="coords" aria-hidden="true"></p>
 	<p id="banner" role="status" hidden></p>

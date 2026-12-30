@@ -2,7 +2,6 @@ package com.teoe.map.console;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.google.gson.JsonPrimitive;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpsConfigurator;
@@ -48,9 +47,9 @@ import javax.net.ssl.SSLContext;
  * <p>
  * <b>Percorsi:</b> senza accesso la pagina con i suoi file, {@code /api/strings}, {@code /api/challenge} e
  * {@code POST /api/login}; con una sessione ({@link ConsoleAuth}) {@code /api/state}, {@code /api/queues}, {@code /api/tile/…},
- * {@code POST /api/goal} e {@code POST /api/logout}. Tutto il resto dei dati è 401.
+ * {@code POST /api/command} e {@code POST /api/logout}. Tutto il resto dei dati è 401.
  * <p>
- * <b>Goal</b> (WP-139, {@link #goal}): l'unica richiesta che cambia qualcosa nel gioco. Il cookie {@code SameSite=Strict}
+ * <b>Comandi</b> (WP-139, WP-150, {@link #command}): l'unica richiesta che cambia qualcosa nel gioco. Il cookie {@code SameSite=Strict}
  * non basta: per il browser un altro servizio sullo stesso indirizzo, con un'altra porta, è lo stesso sito; per questo
  * si controlla anche {@code Origin}.
  * <p>
@@ -82,7 +81,7 @@ public final class ConsoleServer implements AutoCloseable {
 	static final int REQUEST_MILLIS = 15_000;
 	static final long TILE_TIMEOUT_MILLIS = 5_000;
 	static final long GOAL_TIMEOUT_MILLIS = 5_000;
-	/** Goal in attesa dell'esito al massimo: gli altri thread servono alla mappa. */
+	/** Comandi in attesa dell'esito al massimo: gli altri thread servono alla mappa. */
 	static final int GOALS_AT_ONCE = 4;
 	/** Tile cambiati controllati al massimo per richiesta dello stato (gli altri alla prossima). */
 	private static final int DRAIN = 256;
@@ -350,13 +349,6 @@ public final class ConsoleServer implements AutoCloseable {
 				method(x, "GET");
 				strings(x);
 			}
-			case "/api/goal" -> {
-				if (!auth.valid(session(x))) {
-					throw new StatusException(401);
-				}
-				method(x, "POST");
-				goal(x);
-			}
 			case "/api/command" -> {
 				if (!auth.valid(session(x))) {
 					throw new StatusException(401);
@@ -423,47 +415,7 @@ public final class ConsoleServer implements AutoCloseable {
 		}
 	}
 
-	/** Un goal per un giocatore: aspetta l'esito al più {@value #GOAL_TIMEOUT_MILLIS} ms. */
-	private void goal(HttpExchange x) throws IOException, StatusException {
-		byte[] body = order(x);
-		String player;
-		GoalMessage.Goal goal;
-		try {
-			JsonObject o = JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
-			player = string(o, "player");
-			JsonPrimitive start = o.getAsJsonPrimitive("start");
-			if (!start.isBoolean()) {
-				throw new IllegalArgumentException("start");
-			}
-			goal = new GoalMessage.Goal(space(string(o, "space")), integer(o, "x"), integer(o, "z"), start.getAsBoolean());
-		} catch (RuntimeException e) {
-			throw new StatusException(400);
-		}
-		ConsoleState before = source.state();
-		if (before == null || !before.ready()) {
-			throw new StatusException(503);
-		}
-		if (before.player(player) == null) {
-			json(x, ConsoleState.json(GoalMessage.Outcome.of(GoalMessage.Result.GONE), true));
-			return;
-		}
-		if (!goalSlots.tryAcquire()) {
-			throw new StatusException(429);
-		}
-		GoalMessage.Outcome outcome;
-		try {
-			outcome = outcome(source.goal(player, goal));
-		} finally {
-			goalSlots.release();
-		}
-		// Prima e dopo: intanto il giocatore può essere entrato in un'area nascosta, o uscito.
-		ConsoleState now = source.state();
-		boolean overlay = goal.space() == GoalMessage.Space.OVERLAY;
-		json(x, ConsoleState.json(outcome, before.hides(player, overlay, outcome) || now == null
-				|| !now.ready() || now.hides(player, overlay, outcome)));
-	}
-
-	/** Un comando per un giocatore (WP-150): come {@link #goal}. */
+	/** Un comando per un giocatore (WP-150): aspetta l'esito al più {@value #GOAL_TIMEOUT_MILLIS} ms. */
 	private void command(HttpExchange x) throws IOException, StatusException {
 		byte[] body = order(x);
 		ConsoleCommand c;
@@ -490,10 +442,10 @@ public final class ConsoleServer implements AutoCloseable {
 		} finally {
 			goalSlots.release();
 		}
+		// Prima e dopo: intanto il giocatore può essere entrato in un'area nascosta, o uscito.
 		ConsoleState now = source.state();
-		boolean overlay = c.order() instanceof GoalMessage.Add add && add.view() == GoalMessage.Space.OVERLAY;
-		json(x, ConsoleState.json(outcome, before.hides(c.player(), overlay, outcome) || now == null || !now.ready()
-				|| now.hides(c.player(), overlay, outcome)));
+		json(x, ConsoleState.json(outcome, before.hides(c.player(), c.order(), outcome) || now == null || !now.ready()
+				|| now.hides(c.player(), c.order(), outcome)));
 	}
 
 	/** Il corpo di una richiesta che cambia qualcosa nel gioco, dopo i controlli su chi la manda. */
@@ -527,34 +479,9 @@ public final class ConsoleServer implements AutoCloseable {
 			Thread.currentThread().interrupt();
 			throw new StatusException(503); // la console si chiude
 		} catch (ExecutionException e) {
-			LOG.warn("Console: goal non riuscito", e);
+			LOG.warn("Console: comando non riuscito", e);
 			throw new StatusException(500);
 		}
-	}
-
-	private static String string(JsonObject o, String key) {
-		JsonPrimitive p = o.getAsJsonPrimitive(key);
-		if (!p.isString()) {
-			throw new IllegalArgumentException(key);
-		}
-		return p.getAsString();
-	}
-
-	private static int integer(JsonObject o, String key) {
-		JsonPrimitive p = o.getAsJsonPrimitive(key);
-		if (!p.isNumber()) {
-			throw new IllegalArgumentException(key);
-		}
-		return p.getAsBigDecimal().intValueExact();
-	}
-
-	/** {@code overlay} o l'id di una dimensione mostrata. */
-	private static GoalMessage.Space space(String id) {
-		GoalMessage.Space s = id.equals("overlay") ? GoalMessage.Space.OVERLAY : GoalMessage.Space.of(new DimKey(id));
-		if (s == null) {
-			throw new IllegalArgumentException("vista sconosciuta");
-		}
-		return s;
 	}
 
 	/** I testi della pagina; dice anche se chi chiede ha già un accesso, così la pagina non deve provare e fallire. */

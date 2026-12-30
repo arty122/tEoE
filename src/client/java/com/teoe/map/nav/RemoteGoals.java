@@ -4,12 +4,10 @@ import com.teoe.map.action.PointContext;
 import com.teoe.map.core.CellState;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.core.WorldId;
-import com.teoe.map.link.GoalMessage.Goal;
 import com.teoe.map.link.GoalMessage.Outcome;
 import com.teoe.map.link.GoalMessage.Result;
 import com.teoe.map.link.GoalMessage.Space;
 import com.teoe.map.link.GoalMessage.When;
-import com.teoe.map.nav.NavActions.GotoAction;
 import com.teoe.map.nav.NavActions.Queued;
 
 import org.jetbrains.annotations.Nullable;
@@ -18,38 +16,11 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Un goal arrivato dalla console web → la coda di questa istanza (WP-139, guida §16.5), con le regole di <i>Vai qui</i>:
- * stessa coda ({@link NavActions#destination}), stessa conversione, stessa azione. Java puro, main thread.
+ * Le parti di {@link RemoteCommands} che non dipendono dal comando: il punto scelto nella vista di un'altra istanza e
+ * l'esito di un'azione appena accodata (WP-139, guida §16.5). Java puro, main thread.
  */
-public final class RemoteGoals {
-	/** @param task l'azione accodata, {@code null} con un rifiuto */
-	public record Added(Outcome outcome, @Nullable NavTask task) {
-	}
-
+final class RemoteGoals {
 	private RemoteGoals() {
-	}
-
-	/**
-	 * Con {@code goal.start()} riprende anche la navigazione, se la coda della dimensione del giocatore non è vuota
-	 * ({@link NavQueues#resume}).
-	 *
-	 * @param queues    le code del mondo, {@code null} senza sessione o finché non sono caricate
-	 * @param playerDim la dimensione del giocatore, {@code null} finché il mondo non è caricato
-	 */
-	public static Added add(WorldId world, @Nullable NavQueues queues, @Nullable DimKey playerDim, Goal goal) {
-		if (queues == null || playerDim == null) {
-			return refused(Result.NOT_READY);
-		}
-		PointContext point = point(world, goal.space(), goal.x(), goal.z());
-		DimKey dim = NavActions.destination(point, playerDim).dim();
-		if (dim == null) {
-			return refused(Result.WRONG_DIM);
-		}
-		Queued q = GotoAction.enqueue(point, queues, dim);
-		if (goal.start()) {
-			queues.resume(playerDim);
-		}
-		return new Added(added(q, queues, playerDim), q.task());
 	}
 
 	/** Il punto {@code (x, z)} scelto nella vista {@code view} di un'altra istanza, in blocchi delle sue coordinate. */
@@ -93,9 +64,5 @@ public final class RemoteGoals {
 			}
 		}
 		return new Dropped(any, before);
-	}
-
-	private static Added refused(Result result) {
-		return new Added(Outcome.of(result), null);
 	}
 }

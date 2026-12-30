@@ -19,9 +19,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
-import java.util.function.LongFunction;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
@@ -46,10 +44,9 @@ import java.util.random.RandomGenerator;
  *   <li><b>Code di navigazione</b> (WP-145): {@link #queuesChanged} segna una modifica e {@link #tickQueues} manda
  *   quello che serve ({@link QueueSender}); quelle degli altri membri vanno, dal thread di rete, in {@link OtherQueues}
  *   ({@link #otherQueues()}).</li>
- *   <li><b>Goal dalla console</b> (WP-139): {@link #sendGoal} chiede a un'altra istanza di accodarne uno e dà l'esito; le
- *   richieste delle altre passano da {@link GoalLimit} sul thread di rete e poi da {@link Host#goal}.</li>
- *   <li><b>Comandi del Goal Manager</b> (WP-146): lo stesso con {@link #sendCommand} e {@link Host#command}; un comando
- *   che richiede un calcolo ha due esiti, {@code PLANNING} e poi quello definitivo.</li>
+ *   <li><b>Comandi del Goal Manager</b> (WP-146), anche dalla console web (WP-150): {@link #sendCommand} ne manda uno a
+ *   un'altra istanza e dà l'esito; quelli delle altre passano da {@link GoalLimit} sul thread di rete e poi da
+ *   {@link Host#command}. Un comando che richiede un calcolo ha due esiti, {@code PLANNING} e poi quello definitivo.</li>
  *   <li><b>Messaggi</b> ({@link Notice}): solo ai cambi di stato e solo dentro un server (fuori finiscono nel log);
  *   all'ingresso in un server un problema in corso (token, versione, rete) si ripete una volta. Le entrate e le uscite
  *   dalla stanza si annunciano quando i membri restano fermi per {@value #MEMBERS_SETTLE_MILLIS} ms: un'istanza che
@@ -82,7 +79,7 @@ public final class LinkClient implements AutoCloseable {
 	 * riprova ogni {@link HubElection#IGNORE_NEXT_MILLIS}, più l'attesa di un annuncio e la durata della verifica.
 	 */
 	static final long UNREACHABLE_ONGOING_MILLIS = HubElection.IGNORE_NEXT_MILLIS + 15_000;
-	/** Quanto si aspetta l'esito di un goal mandato a un'altra istanza (WP-139). */
+	/** Quanto si aspetta l'esito di un comando mandato a un'altra istanza (WP-139). */
 	public static final long GOAL_TIMEOUT_MILLIS = 5_000;
 	/** Quanto si aspetta il secondo esito di un comando dopo {@code PLANNING} (WP-146). */
 	public static final long PLANNING_TIMEOUT_MILLIS = 120_000;
@@ -119,15 +116,9 @@ public final class LinkClient implements AutoCloseable {
 		void notice(Notice notice);
 
 		/**
-		 * Un goal mandato dalla console di un'altra istanza della stanza (WP-139); chiamato sul main thread.
-		 *
-		 * @param from il nome del suo giocatore nella stanza
-		 */
-		GoalMessage.Outcome goal(String from, GoalMessage.Goal goal);
-
-		/**
 		 * Un comando del Goal Manager di un'altra istanza della stanza (WP-146); chiamato sul main thread.
 		 *
+		 * @param from  il nome del suo giocatore nella stanza
 		 * @param reply riceve l'esito, sul main thread: uno, oppure {@code PLANNING} e più tardi quello definitivo
 		 */
 		void command(String from, GoalMessage.Order order, Consumer<Answer> reply);
@@ -145,12 +136,11 @@ public final class LinkClient implements AutoCloseable {
 	}
 
 	/**
-	 * Un goal o un comando mandato all'istanza {@code target}, in attesa dell'esito.
+	 * Un comando mandato all'istanza {@code target}, in attesa dell'esito.
 	 *
-	 * @param command è un comando: può avere due esiti
 	 * @param planning è già arrivato {@code PLANNING}
 	 */
-	private record Pending(long target, long deadline, boolean command, boolean planning, Consumer<Answer> outcome) {
+	private record Pending(long target, long deadline, boolean planning, Consumer<Answer> outcome) {
 	}
 
 	/** Il tono di un messaggio in chat: {@code ERROR} va anche nel log. */
@@ -496,34 +486,22 @@ public final class LinkClient implements AutoCloseable {
 	}
 
 	/**
-	 * Chiede all'istanza {@code target} della stanza di accodare {@code goal} (WP-139). {@code outcome} si completa sul main
-	 * thread, al più dopo {@value #GOAL_TIMEOUT_MILLIS} ms: {@code TIMEOUT} se non arriva risposta, se si esce dalla stanza
-	 * o se cade la connessione. Nessun nuovo tentativo.
-	 */
-	public void sendGoal(long target, GoalMessage.Goal goal, CompletableFuture<GoalMessage.Outcome> outcome) {
-		send(target, id -> new GoalMessage.Request(id, goal), false, a -> outcome.complete(a.outcome()));
-	}
-
-	/**
 	 * Chiede all'istanza {@code target} della stanza di eseguire {@code order} (WP-146). {@code outcome} riceve
-	 * l'esito sul main thread, come in {@link #sendGoal}; se è {@code PLANNING} ne riceve poi un altro, al più dopo
-	 * {@value #PLANNING_TIMEOUT_MILLIS} ms.
+	 * l'esito sul main thread, al più dopo {@value #GOAL_TIMEOUT_MILLIS} ms: {@code TIMEOUT} se non arriva risposta, se si
+	 * esce dalla stanza o se cade la connessione. Se è {@code PLANNING} ne riceve poi un altro, al più dopo
+	 * {@value #PLANNING_TIMEOUT_MILLIS} ms. Nessun nuovo tentativo.
 	 */
 	public void sendCommand(long target, GoalMessage.Order order, Consumer<Answer> outcome) {
-		send(target, id -> new GoalMessage.Command(id, order), true, outcome);
-	}
-
-	private void send(long target, LongFunction<GoalMessage> message, boolean command, Consumer<Answer> outcome) {
 		if (otherMembers().stream().noneMatch(m -> m.id() == target)) {
 			outcome.accept(Answer.of(GoalMessage.Result.GONE));
 			return;
 		}
 		long id = LinkCrypto.randomLong();
-		if (!peer.sendDirect(target, GoalMessage.encode(message.apply(id)))) {
+		if (!peer.sendDirect(target, GoalMessage.encode(new GoalMessage.Command(id, order)))) {
 			outcome.accept(Answer.of(peer.isConnected() ? GoalMessage.Result.TOO_MANY : GoalMessage.Result.GONE));
 			return;
 		}
-		pendingGoals.put(id, new Pending(target, clock.getAsLong() + GOAL_TIMEOUT_MILLIS, command, false, outcome));
+		pendingGoals.put(id, new Pending(target, clock.getAsLong() + GOAL_TIMEOUT_MILLIS, false, outcome));
 	}
 
 	/** Le altre istanze della stanza (WP-146), anche senza posizione né code; vuota se non si è collegati. Main thread. */
@@ -544,7 +522,7 @@ public final class LinkClient implements AutoCloseable {
 		p.outcome().accept(Answer.of(GoalMessage.Result.TIMEOUT));
 	}
 
-	/** Ogni tick: annuncia entrate e uscite dalla stanza quando i membri restano fermi e fa scadere i goal senza esito. */
+	/** Ogni tick: annuncia entrate e uscite dalla stanza quando i membri restano fermi e fa scadere i comandi senza esito. */
 	public void tick() {
 		if (!pendingGoals.isEmpty()) {
 			long time = clock.getAsLong();
@@ -708,15 +686,6 @@ public final class LinkClient implements AutoCloseable {
 		}
 	}
 
-	void onGoalRequest(String worldId, long sender, GoalMessage.Request r) {
-		List<Member> list = members;
-		if (closed || !worldId.equals(room) || list == null) {
-			return; // usciti dalla stanza: la risposta non arriverebbe
-		}
-		list.stream().filter(m -> m.id() == sender).findFirst().ifPresent(from ->
-				reply(sender, r.id(), new Answer(host.goal(LinkPeer.printable(from.playerName()), r.goal()), null)));
-	}
-
 	void onCommand(String worldId, long sender, GoalMessage.Command c) {
 		if (!worldId.equals(room)) {
 			return;
@@ -734,16 +703,15 @@ public final class LinkClient implements AutoCloseable {
 	void onGoalReply(long sender, GoalMessage.Reply r) {
 		Pending p = pendingGoals.get(r.id());
 		if (p == null || p.target() != sender) {
-			LOG.debug("Condivisione: esito di un goal non atteso da {}", Long.toHexString(sender));
+			LOG.debug("Condivisione: esito di un comando non atteso da {}", Long.toHexString(sender));
 			return;
 		}
 		boolean planning = r.outcome().result() == GoalMessage.Result.PLANNING;
 		if (planning && p.planning()) {
 			return; // l'attesa non si allunga
 		}
-		if (planning && p.command()) {
-			pendingGoals.put(r.id(), new Pending(p.target(), clock.getAsLong() + PLANNING_TIMEOUT_MILLIS, true, true,
-					p.outcome()));
+		if (planning) {
+			pendingGoals.put(r.id(), new Pending(p.target(), clock.getAsLong() + PLANNING_TIMEOUT_MILLIS, true, p.outcome()));
 		} else {
 			pendingGoals.remove(r.id());
 		}
@@ -854,11 +822,6 @@ public final class LinkClient implements AutoCloseable {
 		public void direct(String worldId, long senderId, byte[] payload) {
 			switch (GoalMessage.decode(payload)) {
 				case null -> LOG.debug("Condivisione: messaggio diretto illeggibile da {}", Long.toHexString(senderId));
-				case GoalMessage.Request r -> {
-					if (admit(goalLimit, senderId, r)) {
-						host.execute(() -> onGoalRequest(worldId, senderId, r));
-					}
-				}
 				case GoalMessage.Command c -> {
 					if (admit(c.order() instanceof GoalMessage.Edit ? editLimit : goalLimit, senderId, c)) {
 						host.execute(() -> onCommand(worldId, senderId, c));

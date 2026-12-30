@@ -97,6 +97,11 @@ public record ConsoleQueues(long version, QueueShare.Queues queues) {
 				&& a.label().equals(b.label()) && (a.index() == b.index() || head && b.index() > a.index());
 	}
 
+	/** La coda di {@code dim} ha azioni. */
+	boolean has(DimKey dim) {
+		return queues.queues().stream().anyMatch(q -> q.dim().equals(dim) && !q.tasks().isEmpty());
+	}
+
 	/** Per {@code /api/state}: versione, navigazione attiva e, per ogni coda non vuota, azione in testa e goal corrente. */
 	JsonObject progress() {
 		JsonObject heads = new JsonObject();

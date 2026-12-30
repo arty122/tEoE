@@ -205,8 +205,8 @@ their name above.
   [Import from XaeroPlus](#import-from-xaeroplus)).
 - **Sharing between instances**: several instances of the mod on the same server, on one PC or on the LAN, see each
   other's chunks and players in real time (see [Sharing between instances](#sharing-between-instances)).
-- **Web console**: the map and the linked players in a browser, also from a phone on the LAN, with new navigation goals
-  for your players (see [Web console](#web-console)).
+- **Web console**: the map and the linked players in a browser, also from a phone on the LAN, to
+  command the navigation queues of your players (see [Web console](#web-console)).
 - **API** for other client mods (see [For developers](#api)).
 
 ## Configuration
@@ -335,7 +335,7 @@ arrows are not hidden by hidden areas and are not in the screenshots of the mod.
 *Sharing* tab, on by default) hides them; your instance keeps sending its own position to the others.
 
 <a name="goals-other-instances"></a>**Goals for the other instances.** With sharing on, every linked instance can control
-the navigation queues of the others from the [Goal Manager](#goal-manager), and add goals to them from the
+the navigation queues of the others from the [Goal Manager](#goal-manager) and from the
 [web console](#web-console). There is no option to refuse it: **whoever has the token can make your player move**. They
 can add any action, including *Finish here*, which disconnects you from the server when it is reached. They can also
 move and cancel your actions, empty your queues, and pause your navigation, even in flight, or resume it. They can't use
@@ -396,8 +396,8 @@ address (`2b2t.org` and `connect.2b2t.org` are two different rooms). The token i
 ### Web console
 
 The map of the server you are on and the players of the linked instances, live in a browser on the same computer or on
-another device of the LAN (a phone, for example). From the page you can also send a navigation goal to the players;
-nothing else can be changed. It needs *Share between instances* turned on, and it is open only while the
+another device of the LAN (a phone, for example). From the page you can also change the navigation queues of the players;
+nothing else in the game can be changed. It needs *Share between instances* turned on, and it is open only while the
 instance is on a server.
 
 In the *Sharing* tab of the settings, open the *Web console* group:
@@ -429,27 +429,42 @@ its player by a dashed line. *Unknown activity* means that the other instance ha
 closes the login of that browser; *Close all logins* in the settings closes all of them at once (whoever knows the token
 can log in again: change it to keep someone out). A login expires after 12 hours without use.
 
-**New goals.** Right-click the map, or touch and hold for half a second, to send a goal to one of the players in the
-list, the one of this instance included. In the form you choose the player and can correct X and Z (from far away a
-pixel is hundreds of blocks). From the keyboard, press Enter with the map focused. The goal goes to the end of the
-queue of the dimension you are looking at, as with *Go here* in the game; from the overlay it goes to the queue of the
-dimension the player is in, and the coordinates are divided by 8 in the Nether. *Start navigation* also starts a paused
-navigation: it is already checked for a player with no actions. A new goal stops *Follow the trail* in the same queue;
-the page warns you before sending.
+**New goals.** Every command goes to the player selected in the list, the one of this instance included. Pick a tool, then
+click or tap the map; the tool stays selected until you press it again or press Esc, and dragging still moves the map.
 
-- Goals are always accepted: whoever has the token can send them (see
-  [Goals for the other instances](#goals-other-instances)). The game shows a chat message for every goal received.
-- The page tells whether the goal was queued and when it starts, or why it was refused. After *No answer* the goal may
-  be queued anyway: check the number of goals of that player in the list before trying again.
-- Update **all the instances**: if the player's instance or the hub runs an older version of the mod, goals get no
-  answer. Everything else keeps working.
+- **Go here**, **Finish here** (the player disconnects from the server when they arrive) and **Follow the trail** do the
+  same as in the game. **Spiral** starts from the turns and the spacing in the settings of the instance that answers; you
+  can change them next to the tool.
+- **Where** says where the new action goes in the queue: at the end, at the start or after an action (click the action in
+  the list, then *Insert after*). After every new action it goes back to the end. *Follow the trail* always goes at the
+  end, and an action after it stops it: the page warns you before you click.
+- The action goes to the queue of the dimension you are looking at; from the overlay it goes to the queue of the
+  dimension the player is in, and the coordinates are divided by 8 in the Nether.
+- To type exact coordinates, right-click the map, touch and hold for half a second, or press Enter with the map focused:
+  a form opens with X and Z to correct (from far away a pixel is hundreds of blocks). A goal added from the form always
+  goes at the end.
+
+**Changing the queues.** Nothing asks for confirmation, and there is no undo.
+
+- With no tool selected, click or tap a goal on the map for *Skip this goal* and *Cancel this action*.
+- In the list, `×` (or the Delete key with the action focused) cancels an action. Drag the handle on its left to move
+  it, or click the action and use the `▲` and `▼` buttons. *Clear the queue* empties the queue of that dimension.
+- *Pause* and *Resume* stop and restart the navigation of the player. A new goal never starts a paused navigation:
+  the page tells you that it is paused, and you press *Resume*.
+
+The page tells the result of every command, or why it was refused; the game of that player shows a chat message for every
+change. An action with a command still running is dimmed and takes no other command for a few seconds. After *No answer*
+the command may have been carried out anyway: look at the queues before trying again. Commands are always accepted:
+whoever has the token can send them (see [Goals for the other instances](#goals-other-instances)). Update **all the
+instances**: if the player's instance or the hub runs an older version of the mod, commands get no answer. Everything
+else keeps working.
 
 **Hidden areas** of the instance that answers are removed before anything is sent: no chunks and, unlike in the game,
 no players either (they stay in the list as *position hidden*, without goal, distance or time). A goal inside a hidden
 area is shown only as *goal hidden*. Hidden areas are not shared, so every instance hides
 only its own. An empty rectangle among explored chunks, or an arrow that disappears, can still tell that something is
-there. A goal sent to a hidden player only tells whether it was queued, not where the player is. A goal inside a hidden
-area is accepted without saying so, but once it is the current one the page shows *goal hidden*: whoever sends goals by
+there. For a hidden player only the form for a new goal and *Pause* / *Resume* are left, and the page only tells whether
+the command was accepted, not where the player is. A goal inside a hidden area is accepted without saying so, but once it is the current one the page shows *goal hidden*: whoever sends goals by
 trial and error can find the borders of the area.
 
 **Several instances on one computer** use the same port: the first one on the server opens the console, and when it

@@ -1,4 +1,4 @@
-// Console web di tEoE Map (WP-134), nessuna libreria. Mostra le code del giocatore scelto (WP-149). Un solo comando: un goal per un giocatore (WP-139). I dati vengono solo dall'istanza che serve la pagina.
+// Console web di tEoE Map (WP-134), nessuna libreria. Mostra le code del giocatore scelto (WP-149) e gli manda i comandi del Goal Manager (WP-150). I dati vengono solo dall'istanza che serve la pagina.
 // Nomi ed etichette arrivano da altre istanze: si scrivono solo con textContent o fillText, mai come HTML.
 'use strict';
 
@@ -20,7 +20,7 @@
 	const NETHER_SCALE = 8; // blocchi dell'Overworld per blocco del Nether
 	const MIN_CELL = 3; // pixel veri: sotto, le tracce dell'overlay sono opache (tile_inset.fsh)
 	const LONG_PRESS = 500; // ms di tocco fermo che aprono il modulo del goal
-	const PRESS_SLOP = 8; // pixel oltre cui il dito trascina
+	const PRESS_SLOP = 8; // pixel oltre cui mouse e dito trascinano: entro, è un click
 	const RESULT_TIME = 15000; // ms per cui un esito resta sullo schermo a modulo chiuso
 	const PREPARE_BUDGET = 8; // ms per disegno per preparare le immagini dell'overlay
 
@@ -56,6 +56,7 @@
 	let queuesBusy = false;
 	let centered = false;
 	let overlay = {alpha: 1, inset: 1}; // aspetto della vista overlay, dalla config del gioco
+	let defaults = {turns: 5, spiralGap: 8, rowGap: 16}; // da dove partono i campi degli strumenti, dalla config del gioco
 	const view = {kind: VIEWS[0], x: 0, z: 0, scale: 0.25}; // centro in blocchi di kind.space, pixel CSS per blocco
 
 	let tiles = new Map(); // chiave → {bitmap, overlay, loaded, loading, stale, retryAt, drawn}, dal meno usato
@@ -163,6 +164,8 @@
 		server = '';
 		failures = 0;
 		closeGoal();
+		tool = null;
+		pending.clear();
 		say('');
 		sending = false;
 		renderPlayers();
@@ -222,6 +225,7 @@
 		server = s.server;
 		ready = s.ready;
 		overlay = s.overlay;
+		defaults = s.defaults;
 		if (ready) {
 			// Prima di essere pronta l'istanza non dice i tile cambiati: il numero si tiene solo da qui in poi.
 			if (s.reload) {
@@ -236,7 +240,6 @@
 			}
 			updatePlayers(s.players);
 			updateQueues();
-			renderGoal();
 			if (!centered) {
 				centered = true;
 				const self = s.players.find(p => p.self && !p.hidden);
@@ -280,6 +283,7 @@
 		}
 		if (!players.has(selected)) {
 			if (selected !== null) {
+				closeGoal(); // era per lui: non si passa da soli a un altro
 				say(page('queues.gone', selectedName), true);
 			}
 			selected = list.find(p => p.self)?.id ?? list[0]?.id ?? null;
@@ -502,6 +506,7 @@
 
 	/** Aggiorna le righe senza rifarle, come l'elenco dei giocatori. */
 	function renderQueues() {
+		renderCommands();
 		const p = players.get(selected);
 		$('queues').hidden = !p;
 		if (!p) {
@@ -519,13 +524,14 @@
 			if (!s) {
 				s = document.createElement('section');
 				s.dataset.dim = q.dim;
-				s.append(document.createElement('h3'), document.createElement('ol'));
+				s.append(document.createElement('h3'), clearButton(q.dim), document.createElement('ol'));
 			}
 			sections.delete(q.dim);
 			if (box.children[i] !== s) {
 				box.insertBefore(s, box.children[i] ?? null);
 			}
 			set(s.firstElementChild, dimName(q.dim));
+			able(s.children[1], !blocked(q.dim));
 			fillQueue(s.lastElementChild, q, p.dim === q.dim);
 		});
 		sections.forEach(s => s.remove());
@@ -533,6 +539,8 @@
 	}
 
 	function fillQueue(ol, q, here) {
+		const focused = ol.contains(document.activeElement) ? document.activeElement : null;
+		const focusedAt = focused ? [...ol.children].findIndex(li => li.contains(focused)) : 0;
 		const rows = new Map([...ol.children].map(li => [li.dataset.id, li]));
 		q.tasks.forEach((t, i) => {
 			const li = rows.get(t.id) ?? taskRow(q.dim, t.id);
@@ -550,8 +558,13 @@
 			set(b.querySelector('.name'), taskName(t));
 			const left = t.first + t.xs.length - t.current;
 			set(b.querySelector('.detail'), t.kind === 'trail_follow' ? '' : goalCount(left));
+			fillRowTools(li, q, i);
 		});
 		rows.forEach(li => li.remove());
+		if (focused && document.activeElement !== focused) { // la riga è stata spostata o tolta
+			(focused.isConnected ? focused : ol.children[Math.min(focusedAt, ol.children.length - 1)]?.firstElementChild)
+				?.focus({preventScroll: true});
+		}
 	}
 
 	function taskRow(dim, id) {
@@ -559,9 +572,12 @@
 		li.dataset.id = id;
 		const b = document.createElement('button');
 		b.type = 'button';
+		b.className = 'task';
 		b.title = page('queues.show');
 		b.append(span('swatch'), span('name'), span('detail'));
 		b.addEventListener('click', () => {
+			openRow = openRow === id ? null : id;
+			renderQueues();
 			const t = queues?.list.find(q => q.dim === dim)?.tasks.find(e => e.id === id);
 			const i = t ? t.xs.findIndex((x, n) => n >= t.current - t.first && !Number.isNaN(x)) : -1;
 			if (i < 0) {
@@ -579,6 +595,7 @@
 			}
 		});
 		li.append(b);
+		addRowTools(li, dim, id);
 		return li;
 	}
 
@@ -1237,7 +1254,6 @@
 
 	let goalKind = null; // la vista in cui si è aperto il modulo: le coordinate restano sue; null = chiuso
 	let goalForm = 0; // cambia a ogni apertura: un esito in ritardo non chiude il modulo di un altro goal
-	let startTouched = false; // la casella l'ha cambiata chi guarda: non segue più lo stato del giocatore
 	let sending = false;
 	let resultTimer = 0;
 
@@ -1248,20 +1264,16 @@
 		}
 		goalKind = view.kind;
 		goalForm++;
-		startTouched = false;
+		closeMenu();
 		$('goal-x').value = Math.floor(at.x);
 		$('goal-z').value = Math.floor(at.z);
 		$('goal-space').textContent = goalKind.shows.length > 1 ? page('send.overlay') : dimName(goalKind.space);
-		const select = $('goal-player');
-		select.replaceChildren();
-		renderGoal();
-		select.value = selected ?? '';
 		if (!sending) {
 			say('');
 		}
 		$('goal-form').hidden = false;
 		renderGoal();
-		select.focus();
+		$('goal-form').focus(); // non un campo (sul telefono apre la tastiera) né il bottone (Invio tenuto giù lo premerebbe)
 		redraw();
 	}
 
@@ -1269,45 +1281,18 @@
 		if (goalKind) {
 			goalKind = null;
 			$('goal-form').hidden = true;
-			$('goal-player').replaceChildren();
 			canvas.focus();
 			redraw();
 		}
 	}
 
-	/** Riallinea il modulo aperto ai giocatori di adesso, senza toccare quello che è già stato scelto o scritto. */
+	/** Riallinea il modulo aperto al giocatore scelto, senza toccare quello che è già stato scritto. */
 	function renderGoal() {
 		if (!goalKind) {
 			return;
 		}
-		const select = $('goal-player');
-		const options = new Map([...select.options].map(o => [o.value, o]));
-		if (!options.has('')) {
-			select.append(new Option(page('send.choose'), ''));
-		}
-		for (const p of players.values()) {
-			let o = options.get(p.id);
-			if (!o) {
-				o = new Option('', p.id);
-				select.append(o);
-			}
-			set(o, p.self ? page('you', p.name) : p.name);
-			options.delete(p.id);
-		}
-		options.forEach((o, id) => { // quello scelto resta anche se è uscito: non si passa da soli a un altro
-			if (id !== '' && id !== select.value) {
-				o.remove();
-			}
-		});
-		const p = players.get(select.value);
-		const state = p?.activity?.state;
-		// running e waiting: la navigazione è già attiva
-		$('goal-start-row').hidden = !p || state === 'running' || state === 'waiting';
-		if (!startTouched) {
-			$('goal-start').checked = state === 'idle';
-		}
-		const sameQueue = p && (p.hidden || goalKind.shows.length > 1 || p.dim === goalKind.space);
-		$('goal-follower').hidden = !(sameQueue && p.activity?.kind === 'trail_follow');
+		set($('goal-for'), page('send.for', players.get(selected)?.name ?? ''));
+		$('goal-follower').hidden = !stopsFollowing(goalKind, 'end');
 		$('goal-add').disabled = sending;
 	}
 
@@ -1317,8 +1302,8 @@
 		const r = $('goal-result');
 		r.textContent = message;
 		r.classList.toggle('error', error);
-		if (message && !goalKind && !sending) {
-			resultTimer = setTimeout(() => say(''), RESULT_TIME);
+		if (message) {
+			resultTimer = setTimeout(() => goalKind || say(''), RESULT_TIME);
 		}
 	}
 
@@ -1327,83 +1312,31 @@
 		if (sending) {
 			return;
 		}
-		const id = $('goal-player').value;
-		const name = players.get(id)?.name ?? $('goal-player').selectedOptions[0].textContent;
 		const body = {
-			player: id,
-			space: goalKind.shows.length > 1 ? 'overlay' : goalKind.space,
+			action: 'goto',
+			space: spaceOf(goalKind),
 			x: $('goal-x').valueAsNumber,
 			z: $('goal-z').valueAsNumber,
-			start: !$('goal-start-row').hidden && $('goal-start').checked,
+			at: 'end', // come il menu del gioco: non guarda il punto d'inserimento
 		};
 		const mine = epoch;
 		const form = goalForm;
 		const pressed = document.activeElement === $('goal-add'); // spegnendolo perde il fuoco
 		sending = true;
 		renderGoal();
-		say(page('send.wait'));
-		let message;
-		let added = false;
-		try {
-			const r = await fetch('/api/goal', {
-				method: 'POST',
-				headers: {'Content-Type': 'application/json'},
-				body: JSON.stringify(body),
-			});
-			if (mine !== epoch) {
-				return;
-			}
-			if (r.status === 401) {
-				leave();
-				return;
-			}
-			const answer = r.ok ? await r.json() : null;
-			if (mine !== epoch) {
-				return;
-			}
-			added = answer?.result === 'added';
-			message = answer ? resultText(name, answer) : r.status === 429 ? page('result.toomany')
-				: r.status === 503 ? page('error.network') : page('result.refused', name);
-		} catch {
-			if (mine !== epoch) {
-				return;
-			}
-			message = page('result.timeout', name); // caduta la connessione: non si sa se il goal è arrivato
+		const answer = await command(body);
+		if (mine !== epoch) {
+			return;
 		}
 		sending = false;
-		if (added && form === goalForm) {
+		if (answer?.result === 'added' && form === goalForm) {
 			closeGoal();
 		}
 		renderGoal();
 		if (pressed && goalKind && document.activeElement === document.body) {
 			$('goal-add').focus();
 		}
-		say(message, !added);
 	});
-
-	function resultText(name, a) {
-		switch (a.result) {
-			case 'added': {
-				const parts = [page('result.added', name)];
-				if (a.queue) { // di un giocatore nascosto si sa solo che è in coda
-					parts.push(page('result.queue', a.position, dimName(a.queue)));
-					parts.push(a.when === 'now' ? (a.position > 1 ? page('result.after') : page('result.now'))
-						: a.when === 'on_enter' ? page('result.enter') : page('result.paused'));
-					if (a.followerStopped) {
-						parts.push(page('result.follower'));
-					}
-				}
-				return parts.join(' · ');
-			}
-			case 'disabled': return page('result.disabled', name);
-			case 'not_ready': return page('result.notready', name);
-			case 'wrong_dim': return page('result.wrongdim', name);
-			case 'too_many': return page('result.toomany');
-			case 'gone': return page('result.gone', name);
-			case 'timeout': return page('result.timeout', name);
-			default: return page('result.refused', name);
-		}
-	}
 
 	$('goal-cancel').addEventListener('click', () => {
 		closeGoal();
@@ -1411,18 +1344,21 @@
 			say('');
 		}
 	});
-	document.addEventListener('keydown', e => {
-		if (e.key === 'Escape' && goalKind) {
-			e.preventDefault();
-			$('goal-cancel').click();
+	document.addEventListener('keydown', e => { // un livello per volta
+		if (e.key !== 'Escape' || !(drag || menu || goalKind || tool)) {
+			return;
 		}
-	});
-	$('goal-player').addEventListener('change', () => {
-		startTouched = false;
-		renderGoal();
-	});
-	$('goal-start').addEventListener('change', () => {
-		startTouched = true;
+		e.preventDefault();
+		if (drag) {
+			endDrag();
+		} else if (menu) {
+			closeMenu();
+			canvas.focus();
+		} else if (goalKind) {
+			$('goal-cancel').click();
+		} else {
+			selectTool(null);
+		}
 	});
 	for (const id of ['goal-x', 'goal-z']) {
 		$(id).addEventListener('input', redraw);
@@ -1433,6 +1369,588 @@
 			openGoal({x: view.x, z: view.z});
 		}
 	});
+
+	// ---------------------------------------------------------------- comandi (WP-150)
+
+	const BUSY = 5000; // ms per cui un comando blocca al massimo quello su cui agisce, come GoalTarget.Other
+	const END_PLACE = {at: 'end'};
+
+	/** Gli strumenti: `name` è la chiave del testo, `point` = si usano con un click o un tocco. */
+	const TOOLS = [
+		{id: 'goto', name: 'action.nav_goto', point: true},
+		{id: 'finish', name: 'action.nav_finish', point: true},
+		{id: 'spiral', name: 'goals.tool.spiral', point: true},
+		{id: 'follow', name: 'action.nav_follow', point: true},
+	];
+	let tool = null; // quello scelto, che resta scelto dopo ogni uso
+
+	/** Dove entrano le azioni degli strumenti: `end`, `start`, o `after` la riga `id` della coda `dim`. */
+	let place = END_PLACE;
+	let openRow = null; // la riga con i suoi bottoni aperti
+	let commandsFor = null; // il giocatore per cui valgono `place` e `openRow`
+	let menu = null; // il goal del menu aperto: {dim, task, index, x, z}
+	let drag = null; // la riga trascinata: {dim, li, id, from, y, moved, to}
+
+	const spaceOf = kind => kind.shows.length > 1 ? 'overlay' : kind.space;
+	const tasksOf = dim => queues?.list.find(q => q.dim === dim)?.tasks ?? [];
+
+	/** La coda in cui finisce un punto scelto nella vista `kind`, null se non si sa o non c'è. */
+	function queueDim(kind, p) {
+		return kind.shows.length === 1 ? kind.space : p?.dim === OVERWORLD || p?.dim === NETHER ? p.dim : null;
+	}
+
+	/** Un'azione nel punto `at` della coda interrompe *Segui la trail*, che resta solo se è l'ultima? */
+	function stopsFollowing(kind, at) {
+		const p = players.get(selected);
+		if (!p) {
+			return false;
+		}
+		if (p.hidden || !queues) {
+			return (p.hidden || queueDim(kind, p) === p.dim) && p.activity?.kind === 'trail_follow';
+		}
+		const tasks = tasksOf(queueDim(kind, p));
+		const i = tasks.findIndex(t => t.kind === 'trail_follow');
+		return i >= 0 && (at === 'end' || at !== 'start' && tasks.findIndex(t => t.id === at) >= i);
+	}
+
+	/** Il campo `at` di un'azione messa nella vista `kind`: una riga vale solo per la sua coda. */
+	function placeIn(kind) {
+		return place.at !== 'after' ? place.at : place.dim === queueDim(kind, players.get(selected)) ? place.id : 'end';
+	}
+
+	// ---- invio
+
+	let adding = Promise.resolve();
+
+	/**
+	 * Manda un comando al giocatore scelto e ne mostra l'esito; dà la risposta, o null se non è arrivata. Le azioni nuove
+	 * (quelle con una vista) partono una alla volta: su due connessioni potrebbero arrivare nell'ordine sbagliato.
+	 */
+	async function command(body) {
+		const player = selected;
+		const mine = epoch;
+		const send = () => mine === epoch ? sendCommand(player, body) : null;
+		if (!body.space) {
+			return send();
+		}
+		adding = adding.then(send);
+		return adding;
+	}
+
+	async function sendCommand(player, body) {
+		const mine = epoch;
+		const name = players.get(player)?.name ?? selectedName;
+		const done = doneText(body); // adesso: dopo, l'azione può non esserci più
+		say(page('send.wait'));
+		let answer = null;
+		let message;
+		try {
+			const r = await fetch('/api/command', {
+				method: 'POST',
+				headers: {'Content-Type': 'application/json'},
+				body: JSON.stringify({player, ...body}),
+			});
+			if (mine === epoch && r.status === 401) {
+				leave();
+			}
+			answer = r.ok ? await r.json() : null;
+			message = answer ? resultText(name, done, answer) : r.status === 503 ? page('error.network')
+				: text(r.status === 429 ? 'goals.remote.too_many' : 'goals.remote.refused', name);
+		} catch {
+			message = text('goals.remote.timeout', name); // caduta la connessione: non si sa se è arrivato
+		}
+		if (mine !== epoch) {
+			return null;
+		}
+		const ok = ['added', 'done', 'planning'].includes(answer?.result);
+		say(message, !ok);
+		if (ok && !pollBusy) { // le code nuove prima del prossimo secondo
+			clearTimeout(pollTimer);
+			pollTimer = setTimeout(poll, 300);
+		}
+		return answer;
+	}
+
+	/** La conferma di una modifica, senza nome né conti. */
+	function doneText({action, task, dim, x, z}) {
+		const label = () => {
+			const t = queues?.list.flatMap(q => q.tasks).find(e => e.id === task);
+			return t ? taskName(t) : page('kind.other');
+		};
+		switch (action) {
+			case 'remove_goal': return text('nav.skipped', group(x), group(z));
+			case 'cancel': return text('nav.cancelled', label());
+			case 'move': return text('goals.moved', label());
+			case 'clear': return text('nav.cleared', dimName(dim));
+			case 'pause': return text('nav.paused');
+			case 'resume': return page('goals.resumed');
+			default: return '';
+		}
+	}
+
+	/** Di un giocatore nascosto la risposta ha solo `result`. */
+	function resultText(name, done, a) {
+		const parts = [];
+		if (a.result === 'added') {
+			parts.push(page('result.added', name));
+		} else if (a.result === 'done') {
+			parts.push(name, done);
+			if (a.goals > 1 || a.tasks > 1) {
+				parts.push(text('goals.deleted', group(a.goals), group(a.tasks)));
+			}
+		} else {
+			const key = 'goals.remote.' + a.result;
+			return text(strings['teoe_map.' + key] ? key : 'goals.remote.refused', name);
+		}
+		if (a.position) {
+			parts.push(page('result.queue', a.position, dimName(a.queue)));
+		}
+		if (a.when) {
+			parts.push(a.when === 'now' ? (a.position > 1 ? page('result.after') : page('result.now'))
+				: a.when === 'on_enter' ? page('result.enter') : page('result.paused'));
+		}
+		if (a.followerStopped) {
+			parts.push(page('result.follower'));
+		}
+		return parts.join(' · ');
+	}
+
+	// ---- modifiche in corso: le regole di GoalTarget.Other
+
+	/** Giocatore e id di azione o di goal, dimensione (tutta la coda) o `pause` → {until, state, confirmed}. */
+	const pending = new Map();
+
+	/** Un comando su `key` è ancora in corso: finisce con un rifiuto, quando dopo la conferma cambia `state` o dopo 5 s. */
+	function blocked(key) {
+		const id = selected + ' ' + key;
+		const p = pending.get(id);
+		if (p && (performance.now() >= p.until || p.confirmed !== undefined && p.confirmed !== p.state())) {
+			pending.delete(id);
+		}
+		return pending.has(id);
+	}
+
+	const busy = (dim, task) => blocked(task) || blocked(dim);
+
+	/** Quello che cambia quando arriva la coda aggiornata: la versione, o l'azione in testa col suo goal corrente. */
+	const queueState = dim => () => `${queues?.version} ${players.get(selected)?.queues?.heads[dim]}`;
+
+	async function edit(key, state, body) {
+		const id = selected + ' ' + key;
+		const p = {until: performance.now() + BUSY, state, confirmed: undefined};
+		pending.set(id, p);
+		const mine = epoch;
+		renderQueues();
+		setTimeout(() => mine === epoch && renderQueues(), BUSY + 50);
+		const answer = await command(body);
+		if (mine !== epoch) {
+			return;
+		}
+		if (answer?.result === 'done') {
+			p.confirmed = state();
+		} else if (pending.get(id) === p) {
+			pending.delete(id);
+		}
+		renderQueues();
+	}
+
+	function cancelTask(dim, task) {
+		if (!busy(dim, task)) {
+			edit(task, queueState(dim), {action: 'cancel', task});
+		}
+	}
+
+	const goalKey = ({task, index}) => task + '/' + index;
+
+	function removeGoal(goal) {
+		const {dim, task, index, x, z} = goal;
+		if (!busy(dim, task) && !blocked(goalKey(goal))) {
+			edit(goalKey(goal), queueState(dim), {action: 'remove_goal', task, index, x, z});
+		}
+	}
+
+	/** Sposta un'azione al posto `to`, contato senza di lei. Il posto si dice con le vicine: intanto la coda può avanzare. */
+	function moveTask(dim, task, to) {
+		const tasks = tasksOf(dim).map(t => t.id);
+		const from = tasks.indexOf(task);
+		const rest = tasks.filter(id => id !== task);
+		if (from < 0 || to < 0 || to > rest.length || to === from || busy(dim, task)) {
+			return;
+		}
+		edit(task, queueState(dim), {action: 'move', task, prev: rest[to - 1] ?? null, next: rest[to] ?? null});
+	}
+
+	/** Di un giocatore nascosto si conosce solo lo stato dell'attività. */
+	function isRunning() {
+		const p = players.get(selected);
+		return p?.queues ? p.queues.running : ['running', 'waiting'].includes(p?.activity?.state);
+	}
+
+	$('pause').addEventListener('click', () => {
+		if (!blocked('pause')) {
+			edit('pause', () => String(isRunning()), {action: isRunning() ? 'pause' : 'resume'});
+		}
+	});
+
+	// ---- strumenti
+
+	/** Sceglie lo strumento `id`; null = nessuno. */
+	function selectTool(id) {
+		tool = TOOLS.find(t => t.id === id) ?? null;
+		if (tool) {
+			closeMenu();
+		}
+		renderCommands();
+	}
+
+	/** Riallinea strumenti, punto d'inserimento, menu e bottone di pausa al giocatore scelto e alle sue code. */
+	function renderCommands() {
+		const p = players.get(selected);
+		if (commandsFor !== selected) {
+			commandsFor = selected;
+			place = END_PLACE;
+			openRow = null;
+			closeMenu();
+			endDrag();
+		}
+		const ready = Boolean(p?.queues); // di un giocatore nascosto non ci sono
+		if (!ready) {
+			tool = null;
+			closeMenu();
+		}
+		keepPlace();
+		if (menu) {
+			const t = tasksOf(menu.dim).find(e => e.id === menu.task);
+			if (!t || t.current > menu.index || t.xs[menu.index - t.first] !== menu.x || t.zs[menu.index - t.first] !== menu.z) {
+				closeMenu(); // raggiunto o tolto
+			} else {
+				able($('menu-cancel'), !busy(menu.dim, menu.task));
+				able($('menu-skip'), !busy(menu.dim, menu.task) && !blocked(goalKey(menu)));
+			}
+		}
+		if (!$('tools').children.length) {
+			$('tools').append(...TOOLS.map(t => {
+				const b = button('', () => selectTool(tool === t ? null : t.id));
+				b.dataset.tool = t.id;
+				return b;
+			}));
+		}
+		for (const b of $('tools').children) {
+			set(b, text(TOOLS.find(t => t.id === b.dataset.tool).name));
+			b.setAttribute('aria-pressed', String(tool?.id === b.dataset.tool));
+			b.disabled = !ready;
+			b.title = ready || !p ? '' : page(p.hidden ? 'queues.hidden' : 'queues.unknown');
+		}
+		canvas.classList.toggle('placing', tool !== null);
+		$('tool-options').hidden = !tool?.point;
+		if (tool?.point) {
+			renderToolOptions(p);
+		}
+		$('pause').hidden = !(ready || p?.hidden && p.activity);
+		set($('pause'), text(isRunning() ? 'goals.pause' : 'goals.resume'));
+		able($('pause'), !blocked('pause'));
+		renderGoal();
+	}
+
+	function renderToolOptions(p) {
+		set($('tool-hint'), page('goals.hint', p.name));
+		$('tool-place-row').hidden = tool.id === 'follow'; // va sempre in fondo
+		const select = $('tool-place');
+		if (!select.options.length) {
+			select.append(new Option(page('goals.place.end'), 'end'), new Option(page('goals.place.start'), 'start'));
+		}
+		const after = select.options[2];
+		if (place.at !== 'after') {
+			after?.remove();
+		} else {
+			const t = tasksOf(place.dim).find(e => e.id === place.id);
+			if (!after) {
+				select.append(new Option('', 'after'));
+			}
+			set(select.options[2], page('goals.place.after', t ? taskName(t) : ''));
+		}
+		select.value = place.at;
+		$('tool-spiral').hidden = tool.id !== 'spiral';
+		for (const [id, value] of [['tool-turns', defaults.turns], ['tool-gap', defaults.spiralGap]]) {
+			if (!$(id).dataset.changed && $(id).value !== String(value)) {
+				$(id).value = value;
+			}
+		}
+		$('tool-finish').hidden = tool.id !== 'finish';
+		set($('tool-finish'), page('goals.finish', p.name));
+		$('tool-follower').hidden = tool.id === 'follow' || !stopsFollowing(view.kind, placeIn(view.kind));
+	}
+
+	/** Se la riga scelta non c'è più vale quella prima; se non ne resta nessuna, l'inizio (GoalListPanel.survivor). */
+	function keepPlace() {
+		if (place.at !== 'after' || !queues) {
+			return;
+		}
+		const ids = tasksOf(place.dim).map(t => t.id);
+		const there = new Set(ids);
+		const id = there.has(place.id) ? place.id : place.before.findLast(e => there.has(e));
+		place = id ? {at: 'after', dim: place.dim, id, before: ids.slice(0, ids.indexOf(id))}
+			: ids.length ? {at: 'start'} : END_PLACE;
+	}
+
+	$('tool-place').addEventListener('change', () => {
+		if ($('tool-place').value !== 'after') {
+			place = {at: $('tool-place').value};
+			renderQueues();
+		}
+	});
+	for (const id of ['tool-turns', 'tool-gap']) {
+		$(id).addEventListener('input', () => {
+			$(id).dataset.changed = 'true';
+		});
+	}
+
+	/** Usa lo strumento a punto scelto in `at` (blocchi della vista). */
+	async function useTool(at) {
+		const body = {action: tool.id, space: spaceOf(view.kind), x: Math.floor(at.x), z: Math.floor(at.z)};
+		if (tool.id === 'spiral') {
+			if (!$('tool-turns').checkValidity() || !$('tool-gap').checkValidity()) {
+				say(text('nav.spiral.invalid'), true);
+				return;
+			}
+			body.turns = $('tool-turns').valueAsNumber;
+			body.gap = $('tool-gap').valueAsNumber;
+		}
+		if (tool.id === 'follow') {
+			command(body);
+			return;
+		}
+		body.at = placeIn(view.kind);
+		const used = place;
+		place = END_PLACE; // subito: un secondo click non aspetta l'esito del primo
+		renderQueues();
+		const answer = await command(body);
+		if (answer && !['added', 'timeout'].includes(answer.result) && place === END_PLACE) {
+			place = used; // rifiutata: il punto non è stato usato
+			renderQueues();
+		}
+	}
+
+	/** Un click o un tocco fermo sulla mappa. */
+	function tapped(e) {
+		if (tool) {
+			if (tool.point) {
+				useTool(blockAt(e.clientX, e.clientY));
+			}
+			return;
+		}
+		const goal = goalAt(e.clientX, e.clientY, e.pointerType === 'mouse' ? 10 : 22);
+		if (goal) {
+			openMenu(goal, e.clientX, e.clientY);
+		}
+	}
+
+	// ---- menu di un goal
+
+	/** Il goal disegnato più vicino a un pixel della pagina, entro `reach` pixel. */
+	function goalAt(cx, cy, reach) {
+		const at = blockAt(cx, cy);
+		let best = reach / view.scale;
+		let found = null;
+		for (const {dim, tasks} of queues?.list ?? []) {
+			const scale = scaleOf(dim);
+			if (!scale) {
+				continue;
+			}
+			for (const t of tasks) {
+				for (let i = t.current - t.first; i < t.xs.length; i++) {
+					const d = Math.hypot((t.xs[i] + 0.5) * scale - at.x, (t.zs[i] + 0.5) * scale - at.z);
+					if (d < best) { // mai con NaN, un goal nascosto
+						best = d;
+						found = {dim, task: t.id, index: t.first + i, x: t.xs[i], z: t.zs[i], name: taskName(t)};
+					}
+				}
+			}
+		}
+		return found;
+	}
+
+	function openMenu(goal, cx, cy) {
+		menu = goal;
+		set($('menu-title'), `${goal.name} · ${coords(goal.x, goal.z)}`);
+		set($('menu-skip'), text('action.nav_skip'));
+		set($('menu-cancel'), text('action.nav_cancel_task'));
+		const box = $('menu');
+		box.hidden = false;
+		box.style.left = Math.max(8, Math.min(cx, window.innerWidth - box.offsetWidth - 8)) + 'px';
+		box.style.top = Math.max(8, Math.min(cy, window.innerHeight - box.offsetHeight - 8)) + 'px';
+		renderCommands();
+		$('menu-skip').focus();
+	}
+
+	function closeMenu() {
+		menu = null;
+		$('menu').hidden = true;
+	}
+
+	for (const [id, action] of [['menu-skip', removeGoal], ['menu-cancel', goal => cancelTask(goal.dim, goal.task)]]) {
+		$(id).addEventListener('click', () => {
+			if ($(id).getAttribute('aria-disabled') !== 'true') {
+				const goal = menu;
+				closeMenu();
+				canvas.focus();
+				action(goal);
+			}
+		});
+	}
+	$('menu').addEventListener('keydown', e => {
+		if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+			e.preventDefault();
+			$(document.activeElement === $('menu-skip') ? 'menu-cancel' : 'menu-skip').focus();
+		}
+	});
+	document.addEventListener('pointerdown', e => {
+		if (menu && !$('menu').contains(e.target)) {
+			closeMenu();
+		}
+	});
+
+	// ---- righe dell'elenco
+
+	function button(label, click, cls = '') {
+		const b = document.createElement('button');
+		b.type = 'button';
+		b.className = cls;
+		b.textContent = label;
+		b.addEventListener('click', click);
+		return b;
+	}
+
+	/** Spegne un bottone lasciandogli il fuoco: `disabled` lo farebbe perdere a chi usa la tastiera. */
+	function able(b, on) {
+		b.setAttribute('aria-disabled', String(!on));
+	}
+
+	function clearButton(dim) {
+		return button(text('action.nav_clear'), () => {
+			if (!blocked(dim)) {
+				edit(dim, queueState(dim), {action: 'clear', dim});
+			}
+		}, 'clear');
+	}
+
+	function addRowTools(li, dim, id) {
+		const position = () => tasksOf(dim).findIndex(t => t.id === id);
+		const cancel = button('×', () => cancelTask(dim, id), 'cancel');
+		cancel.title = text('action.nav_cancel_task');
+		cancel.setAttribute('aria-label', cancel.title);
+		const handle = span('handle');
+		handle.title = page('goals.drag');
+		handle.textContent = '⠿';
+		const tools = document.createElement('div');
+		tools.className = 'row-tools';
+		const up = button('▲', () => moveTask(dim, id, position() - 1), 'up');
+		up.title = page('goals.up');
+		up.setAttribute('aria-label', up.title);
+		const down = button('▼', () => moveTask(dim, id, position() + 1), 'down');
+		down.title = page('goals.down');
+		down.setAttribute('aria-label', down.title);
+		tools.append(button(page('goals.after'), () => {
+			place = place.id === id ? END_PLACE : {at: 'after', dim, id, before: []};
+			renderQueues();
+		}, 'after'), up, down);
+		li.append(cancel, handle, tools);
+		li.addEventListener('keydown', e => {
+			if (e.key === 'Delete') {
+				e.preventDefault();
+				cancelTask(dim, id);
+			}
+		});
+
+		handle.addEventListener('pointerdown', e => {
+			if (e.button !== 0 || drag || busy(dim, id)) {
+				return;
+			}
+			e.preventDefault();
+			handle.setPointerCapture(e.pointerId);
+			drag = {dim, li, id, from: e.clientY, y: e.clientY, moved: false, to: null};
+			li.classList.add('dragged');
+			requestAnimationFrame(scrollDrag);
+		});
+		handle.addEventListener('pointermove', e => {
+			if (drag?.li === li) {
+				drag.moved ||= Math.abs(e.clientY - drag.y) > 3;
+				if (drag.moved) {
+					drag.y = e.clientY;
+					markDrop();
+				}
+			}
+		});
+		handle.addEventListener('pointerup', () => {
+			if (drag?.li === li) {
+				if (drag.moved) {
+					markDrop(); // intanto le righe possono essere cambiate
+				}
+				const to = drag.to;
+				endDrag();
+				if (to !== null) {
+					moveTask(dim, id, to);
+				}
+			}
+		});
+		handle.addEventListener('lostpointercapture', () => drag?.li === li && endDrag());
+	}
+
+	function fillRowTools(li, q, i) {
+		const {id} = q.tasks[i];
+		const off = busy(q.dim, id);
+		li.classList.toggle('busy', off);
+		li.classList.toggle('open', openRow === id);
+		li.classList.toggle('insert', place.id === id);
+		li.firstElementChild.setAttribute('aria-expanded', String(openRow === id));
+		li.querySelector('.after').setAttribute('aria-pressed', String(place.id === id));
+		able(li.querySelector('.cancel'), !off);
+		able(li.querySelector('.up'), !off && i > 0);
+		able(li.querySelector('.down'), !off && i < q.tasks.length - 1);
+	}
+
+	/** Segna dove cadrebbe la riga trascinata: `to` è il posto contato senza di lei. */
+	function markDrop() {
+		const ol = drag.li.parentElement;
+		if (!ol) {
+			endDrag(); // finita o tolta intanto
+			return;
+		}
+		const rest = [...ol.children].filter(li => li !== drag.li);
+		drag.to = rest.filter(li => {
+			const r = li.getBoundingClientRect();
+			return r.top + r.height / 2 < drag.y;
+		}).length;
+		rest.forEach((li, i) => {
+			li.classList.toggle('drop-before', i === drag.to);
+			li.classList.toggle('drop-after', i === rest.length - 1 && drag.to === rest.length);
+		});
+	}
+
+	/** Vicino a un bordo dell'elenco lo scorre, ma solo dalla parte verso cui si trascina: una riga può partire da lì. */
+	function scrollDrag() {
+		if (!drag) {
+			return;
+		}
+		const r = $('panel').getBoundingClientRect();
+		const step = !drag.moved ? 0 : drag.y < Math.min(drag.from, r.top + 40) ? -8
+			: drag.y > Math.max(drag.from, r.bottom - 40) ? 8 : 0;
+		if (step) {
+			$('panel').scrollTop += step;
+			markDrop();
+		}
+		requestAnimationFrame(scrollDrag);
+	}
+
+	function endDrag() {
+		if (drag) {
+			drag.li.classList.remove('dragged');
+			for (const li of document.querySelectorAll('.drop-before, .drop-after')) {
+				li.classList.remove('drop-before', 'drop-after');
+			}
+			drag = null;
+		}
+	}
 
 	// ---------------------------------------------------------------- mouse e dita
 
@@ -1482,6 +2000,7 @@
 	function finishPress() {
 		const {x, y} = press;
 		cancelPress();
+		pointers.forEach(p => p.tap = false); // il rilascio non è più un tocco
 		openGoal(blockAt(x, y));
 	}
 
@@ -1500,11 +2019,14 @@
 			return; // apre il modulo, non trascina
 		}
 		cancelPress();
+		closeMenu();
 		if (e.pointerType !== 'mouse' && pointers.size === 0) {
 			press = {id: e.pointerId, x: e.clientX, y: e.clientY, timer: setTimeout(finishPress, LONG_PRESS)};
 		}
 		canvas.setPointerCapture(e.pointerId);
-		pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+		pointers.forEach(p => p.tap = false);
+		pointers.set(e.pointerId, {x: e.clientX, y: e.clientY, moved: false,
+			tap: pointers.size === 0 && (e.pointerType !== 'mouse' || e.button === 0)});
 		canvas.classList.add('dragging');
 	});
 
@@ -1516,7 +2038,11 @@
 		if (!p) {
 			return;
 		}
-		if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= PRESS_SLOP) {
+		if (!p.moved) { // p è ancora dove si è premuto: superata la soglia la mappa recupera anche quei pixel
+			if (pointers.size === 1 && Math.hypot(e.clientX - p.x, e.clientY - p.y) < PRESS_SLOP) {
+				return;
+			}
+			p.moved = true;
 			cancelPress();
 		}
 		const old = [...pointers.values()].map(q => ({...q}));
@@ -1551,7 +2077,13 @@
 		pointers.delete(e.pointerId);
 		canvas.classList.toggle('dragging', pointers.size > 0);
 	};
-	canvas.addEventListener('pointerup', release);
+	canvas.addEventListener('pointerup', e => {
+		const p = pointers.get(e.pointerId);
+		release(e);
+		if (p?.tap && !p.moved) {
+			tapped(e);
+		}
+	});
 	canvas.addEventListener('pointercancel', release);
 	canvas.addEventListener('pointerleave', () => {
 		$('coords').textContent = '';
