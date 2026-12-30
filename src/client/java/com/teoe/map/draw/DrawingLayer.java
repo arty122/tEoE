@@ -66,7 +66,7 @@ public final class DrawingLayer implements MapLayer {
 
 	/**
 	 * L'evidenziazione della forma sotto il cursore nella modalità mappa (WP-97, disegnata da {@code MapHud} sopra i
-	 * layer): il bordo di rettangolo e cerchio nel colore d'accento ({@link MapTheme#ACCENT}, gli stessi pixel del
+	 * layer): il bordo di rettangolo e cerchio nel colore d'accento ({@link MapTheme#accent()}, gli stessi pixel del
 	 * bordo); per segmento e retta un contorno d'accento di 1 px attorno alla linea ({@link DrawingGeometry#outline}).
 	 */
 	public static void renderHighlight(GuiCanvas g, Drawing d, MapView view, Camera cam, int w, int h) {
@@ -77,13 +77,13 @@ public final class DrawingLayer implements MapLayer {
 		if (d.kind().isLine()) {
 			for (DrawingGeometry.Line l : DrawingGeometry.outline(d.kind(), k, d.x1(), d.z1(), d.x2(), d.z2(),
 					d.width(), cam, w, h)) {
-				MapTheme.line(g, l.x0(), l.y0(), l.x1(), l.y1(), MapTheme.ACCENT);
+				MapTheme.line(g, l.x0(), l.y0(), l.x1(), l.y1(), MapTheme.accent());
 			}
 			return;
 		}
 		DrawingGeometry.Area area = area(d.kind(), k, d.x1(), d.z1(), d.x2(), d.z2(), cam, w, h);
 		if (area != null) {
-			fill(g, area.border(), MapTheme.ACCENT);
+			fill(g, area.border(), MapTheme.accent());
 		}
 	}
 

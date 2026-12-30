@@ -38,15 +38,20 @@ import org.joml.Matrix3x2fStack;
  * l'etichetta con i chunk dentro ({@link #countLabel}).
  */
 public final class AreaSelection {
-	private static final int FILL = MapTheme.alpha(MapTheme.ACCENT, 0x28);
-	private static final int BORDER = MapTheme.alpha(MapTheme.ACCENT, 0xE0);
-	private static final int CORNER = MapTheme.ACCENT;
 	private static final int LABEL_TEXT = MapTheme.TEXT;
 
 	private static @Nullable ChunkShape held;
 	private static @Nullable String heldViewId;
 
 	private AreaSelection() {
+	}
+
+	private static int fillColor() {
+		return MapTheme.alpha(MapTheme.accent(), 0x28);
+	}
+
+	private static int borderColor() {
+		return MapTheme.alpha(MapTheme.accent(), 0xE0);
 	}
 
 	/** Tiene visibile {@code shape} della vista {@code view} mentre si apre il menu dell'area. */
@@ -87,7 +92,7 @@ public final class AreaSelection {
 
 	/** Disegna il rettangolo di chunk {@code rect} con le sue dimensioni, in uno schermo di {@code w × h} pixel della GUI. */
 	public static void render(GuiCanvas g, Font font, Camera cam, ChunkRect rect, int w, int h) {
-		int[] b = renderRect(g, cam, rect, w, h, FILL, BORDER, CORNER);
+		int[] b = renderRect(g, cam, rect, w, h, fillColor(), borderColor(), MapTheme.accent());
 		if (b != null) {
 			label(g, font, sizeLabel(rect), b[0], b[1], b[2], b[3], w, h);
 		}
@@ -130,7 +135,7 @@ public final class AreaSelection {
 
 	/** Il poligono chiuso (WP-84): riempimento dei chunk dentro, lati, vertici ed etichetta col conteggio. */
 	private static void renderPolygon(GuiCanvas g, Font font, Camera cam, ChunkShape.Polygon p, int w, int h) {
-		int[] b = renderPolygon(g, cam, p, w, h, FILL, BORDER, CORNER);
+		int[] b = renderPolygon(g, cam, p, w, h, fillColor(), borderColor(), MapTheme.accent());
 		if (b != null) {
 			label(g, font, countLabel(p), b[0], b[1], b[2], b[3], w, h);
 		}
@@ -172,12 +177,12 @@ public final class AreaSelection {
 		int n = xs.length;
 		for (int i = 0; i + 1 < n; i++) {
 			line(g, cam.chunkToScreenX(xs[i]), cam.chunkToScreenZ(zs[i]), cam.chunkToScreenX(xs[i + 1]),
-					cam.chunkToScreenZ(zs[i + 1]), w, h, BORDER);
+					cam.chunkToScreenZ(zs[i + 1]), w, h, borderColor());
 		}
 		line(g, cam.chunkToScreenX(xs[n - 1]), cam.chunkToScreenZ(zs[n - 1]), cam.chunkToScreenX(d.cursorX()),
-				cam.chunkToScreenZ(d.cursorZ()), w, h, BORDER);
+				cam.chunkToScreenZ(d.cursorZ()), w, h, borderColor());
 		for (int i = n - 1; i >= 0; i--) {
-			vertex(g, cam.chunkToScreenX(xs[i]), cam.chunkToScreenZ(zs[i]), i == 0 && d.closable() ? 2 : 1, w, h, CORNER);
+			vertex(g, cam.chunkToScreenX(xs[i]), cam.chunkToScreenZ(zs[i]), i == 0 && d.closable() ? 2 : 1, w, h, MapTheme.accent());
 		}
 	}
 

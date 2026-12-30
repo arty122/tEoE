@@ -1,6 +1,7 @@
 package com.teoe.map.render;
 
 import com.teoe.map.compat.GuiCanvas;
+import com.teoe.map.style.Palette;
 
 import org.joml.Matrix3x2fStack;
 
@@ -8,8 +9,14 @@ import org.joml.Matrix3x2fStack;
  * Il tema grafico della mappa (WP-70): tavolozza e primitive di disegno condivise da barra, legenda, bottoni, menu,
  * tooltip, selezione e minimappa, al posto dei colori che ogni elemento aveva per conto suo.
  * <p>
- * Le primitive disegnano solo dentro il rettangolo ricevuto: posizioni e misure restano di chi chiama. Colori ARGB;
- * {@link #alpha} e {@link #mix} sono Java puro. Solo render thread (le primitive).
+ * <b>Stili (WP-153):</b> i colori che cambiano con lo stile e con la vista si leggono a ogni frame dai metodi
+ * ({@link #accent()}, {@link #panelColor()}…), mai in un campo {@code static final}; {@code MapStyles} mette la tavolozza
+ * del frame ({@link #use}). Le costanti con lo stesso nome sono i colori dello stile classico: servono alle
+ * {@code Screen} e a chi disegna fuori dalla mappa.
+ * <p>
+ * Le primitive disegnano dentro il rettangolo ricevuto (negli stili nuovi i pannelli hanno in più un'ombra di 1 px a
+ * destra e in basso): posizioni e misure restano di chi chiama. Colori ARGB; {@link #alpha} e {@link #mix} sono Java
+ * puro. Solo render thread (le primitive).
  */
 public final class MapTheme {
 	/** Fondo dei pannelli: ardesia scuro semitrasparente. */
@@ -42,7 +49,50 @@ public final class MapTheme {
 	/** La metà destra della freccia degli altri giocatori, più scura (come {@link PlayerLayer}). */
 	public static final int OTHER_PLAYER_SHADE = 0xFFD27A1E;
 
+	/** Ombra dei pannelli negli stili nuovi. */
+	private static final int SOFT_SHADOW = 0x50000000;
+	/** Lato minimo dei pannelli con i fregi agli angoli: i bottoni non li hanno. */
+	private static final int ORNAMENT_FROM = 24;
+	private static final int ORNAMENT_LENGTH = 6;
+
+	private static Palette palette = Palette.CLASSIC;
+
 	private MapTheme() {
+	}
+
+	/** Mette la tavolozza del frame (WP-153). Render thread. */
+	public static void use(Palette p) {
+		palette = p;
+	}
+
+	/** La tavolozza del frame (WP-153). */
+	public static Palette palette() {
+		return palette;
+	}
+
+	/** Il colore d'accento del frame. */
+	public static int accent() {
+		return palette.accent();
+	}
+
+	/** Il fondo dei pannelli del frame. */
+	public static int panelColor() {
+		return palette.panel();
+	}
+
+	/** Il fondo dei pannelli del frame con il cursore sopra. */
+	public static int panelHover() {
+		return palette.panelHover();
+	}
+
+	/** Il bordo dei pannelli del frame. */
+	public static int border() {
+		return palette.border();
+	}
+
+	/** Il fondo dei tooltip del frame. */
+	public static int tooltipColor() {
+		return palette.tooltip();
 	}
 
 	/** {@code argb} con l'alpha {@code a} (0..255, limitato). */
@@ -65,9 +115,9 @@ public final class MapTheme {
 		return out;
 	}
 
-	/** Un pannello del tema in {@code [x0, x1) × [y0, y1)}: fondo {@link #PANEL}, bordo {@link #BORDER}. */
+	/** Un pannello del tema in {@code [x0, x1) × [y0, y1)}: fondo {@link #panelColor()}, bordo {@link #border()}. */
 	public static void panel(GuiCanvas g, int x0, int y0, int x1, int y1) {
-		panel(g, x0, y0, x1, y1, PANEL, BORDER);
+		panel(g, x0, y0, x1, y1, panelColor(), border());
 	}
 
 	/**
@@ -79,12 +129,36 @@ public final class MapTheme {
 			g.fill(x0, y0, x1, y1, background);
 			return;
 		}
-		g.fill(x0 + 1, y0 + 1, x1 - 1, y1 - 1, background);
+		boolean plain = palette.plain();
+		if (plain) {
+			g.fill(x0 + 1, y0 + 1, x1 - 1, y1 - 1, background);
+		} else {
+			// WP-153: ombra, e un fondo che si schiarisce verso l'alto col colore d'accento
+			g.fill(x0 + 2, y1, x1, y1 + 1, SOFT_SHADOW);
+			g.fill(x1, y0 + 2, x1 + 1, y1, SOFT_SHADOW);
+			g.fillGradient(x0 + 1, y0 + 1, x1 - 1, y1 - 1,
+					alpha(mix(background, accent(), 0.09f), background >>> 24), background);
+		}
 		g.fill(x0 + 1, y0 + 1, x1 - 1, y0 + 2, HIGHLIGHT);
 		g.fill(x0 + 1, y0, x1 - 1, y0 + 1, border);
 		g.fill(x0 + 1, y1 - 1, x1 - 1, y1, border);
 		g.fill(x0, y0 + 1, x0 + 1, y1 - 1, border);
 		g.fill(x1 - 1, y0 + 1, x1, y1 - 1, border);
+		if (!plain && x1 - x0 >= ORNAMENT_FROM && y1 - y0 >= ORNAMENT_FROM) {
+			brackets(g, x0, y0, x1, y1, ORNAMENT_LENGTH, palette.ornament());
+		}
+	}
+
+	/** I fregi ai quattro angoli di {@code [x0, x1) × [y0, y1)}, sul bordo smussato: due tratti lunghi {@code len} (WP-153). */
+	public static void brackets(GuiCanvas g, int x0, int y0, int x1, int y1, int len, int argb) {
+		g.fill(x0 + 1, y0, x0 + 1 + len, y0 + 1, argb);
+		g.fill(x0, y0 + 1, x0 + 1, y0 + 1 + len, argb);
+		g.fill(x1 - 1 - len, y0, x1 - 1, y0 + 1, argb);
+		g.fill(x1 - 1, y0 + 1, x1, y0 + 1 + len, argb);
+		g.fill(x0 + 1, y1 - 1, x0 + 1 + len, y1, argb);
+		g.fill(x0, y1 - 1 - len, x0 + 1, y1 - 1, argb);
+		g.fill(x1 - 1 - len, y1 - 1, x1 - 1, y1, argb);
+		g.fill(x1 - 1, y1 - 1 - len, x1, y1 - 1, argb);
 	}
 
 	/**
@@ -92,8 +166,8 @@ public final class MapTheme {
 	 * opaco e una riga d'accento sotto il bordo superiore.
 	 */
 	public static void tooltip(GuiCanvas g, int x, int y, int w, int h) {
-		panel(g, x, y, x + w, y + h, TOOLTIP, BORDER);
-		g.fill(x + 1, y + 1, x + w - 1, y + 2, alpha(ACCENT, 0x90));
+		panel(g, x, y, x + w, y + h, tooltipColor(), border());
+		g.fill(x + 1, y + 1, x + w - 1, y + 2, alpha(accent(), 0x90));
 	}
 
 	/**

@@ -28,7 +28,6 @@ final class MapCameraLock {
 	static final int ICON_SIZE = 10;
 
 	private static final int ICON = MapTheme.TEXT;
-	private static final int ICON_LOCKED = MapTheme.ACCENT;
 	private static final int TOOLTIP_OFFSET = 10;
 
 	static final String[] CLOSED = {
@@ -70,7 +69,7 @@ final class MapCameraLock {
 	 */
 	static void render(GuiCanvas g, Rect rect, boolean locked, boolean hovered) {
 		drawBackground(g, rect, hovered);
-		drawIcon(g, rect, locked ? CLOSED : OPEN, locked ? ICON_LOCKED : ICON);
+		drawIcon(g, rect, locked ? CLOSED : OPEN, locked ? MapTheme.accent() : ICON);
 	}
 
 	/** Il tooltip del bottone, vicino al cursore: l'azione che farebbe un click. */
@@ -84,7 +83,7 @@ final class MapCameraLock {
 	 */
 	static void drawBackground(GuiCanvas g, Rect rect, boolean hovered) {
 		MapTheme.panel(g, rect.x(), rect.y(), rect.right(), rect.bottom(),
-				hovered ? MapTheme.PANEL_HOVER : MapTheme.PANEL, hovered ? MapTheme.ACCENT : MapTheme.BORDER);
+				hovered ? MapTheme.panelHover() : MapTheme.panelColor(), hovered ? MapTheme.accent() : MapTheme.border());
 	}
 
 	/** Un'icona {@value #ICON_SIZE} × {@value #ICON_SIZE} ({@code #} pieno) centrata in {@code rect}. */

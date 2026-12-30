@@ -47,7 +47,6 @@ final class GoalListPanel {
 	/** Velocità massima dello scorrimento ai bordi, in righe al secondo. */
 	static final double EDGE_ROWS_PER_SECOND = 20;
 	private static final int HOVER = 0x30FFFFFF;
-	private static final int DRAGGED = MapTheme.alpha(MapTheme.ACCENT, 0x40);
 	private static final int REMOVE_HOVER = 0xFFFF6A6A;
 
 	private final Supplier<GoalTarget> target;
@@ -452,7 +451,7 @@ final class GoalListPanel {
 			boolean over = line.equals(hovered);
 			switch (line.kind()) {
 				case HEADER -> g.drawString(font, fit(font, header(line.section()).getString(), textWidth(l)), left(l),
-						y + 2, MapTheme.ACCENT, false);
+						y + 2, MapTheme.accent(), false);
 				case EMPTY -> g.drawString(font, fit(font, text("teoe_map.goals.list.empty"), textWidth(l)), left(l),
 						y + 2, MapTheme.TEXT_DISABLED, false);
 				case START -> {
@@ -469,7 +468,8 @@ final class GoalListPanel {
 					NavTask t = drawn.get(line.section().dim()).get(line.index());
 					boolean dragged = dragging && press != null && t.id().equals(press.task());
 					if (dragged) {
-						g.fill(l.x() + 1, y, l.right() - 1, y + GoalListLayout.ROW, DRAGGED);
+						g.fill(l.x() + 1, y, l.right() - 1, y + GoalListLayout.ROW,
+								MapTheme.alpha(MapTheme.accent(), 0x40));
 					} else if (over || t.id().equals(mapTask)) {
 						g.fill(l.x() + 1, y, l.right() - 1, y + GoalListLayout.ROW, HOVER);
 					}
@@ -541,7 +541,7 @@ final class GoalListPanel {
 		x += font.width(n) + 4;
 		if (running) {
 			for (int i = 0; i < 4; i++) { // triangolo del play
-				g.fill(x + i, y + 2 + i, x + i + 1, y + 9 - i, MapTheme.ACCENT);
+				g.fill(x + i, y + 2 + i, x + i + 1, y + 9 - i, MapTheme.accent());
 			}
 			x += 6;
 		}
@@ -584,8 +584,8 @@ final class GoalListPanel {
 			index = i + 1;
 		}
 		int y = l.gapY(s, index);
-		g.fill(l.x() + 1, y - 1, l.right() - 1, y, MapTheme.ACCENT);
-		g.fill(l.x() + 1, y - 2, l.x() + 3, y + 1, MapTheme.ACCENT);
+		g.fill(l.x() + 1, y - 1, l.right() - 1, y, MapTheme.accent());
+		g.fill(l.x() + 1, y - 2, l.x() + 3, y + 1, MapTheme.accent());
 	}
 
 	private static void scrollBar(GuiCanvas g, GoalListLayout l) {

@@ -17,6 +17,7 @@ import com.teoe.map.render.TileCacheOptions;
 import com.teoe.map.render.TileTextureCache;
 import com.teoe.map.session.MapSession;
 import com.teoe.map.session.SessionManager;
+import com.teoe.map.style.DiscoveryLog;
 import com.teoe.map.storage.DimensionStore;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -155,6 +156,7 @@ public final class MapController {
 		holdDrawMode = false;
 		input.exitDrawMode(); // WP-95: riaprendo la mappa la modalità mappa è spenta
 		input.exitGoalMode(); // WP-144
+		hud.onOpened(); // WP-153
 		open = true;
 		mc.mouseHandler.releaseMouse();
 		return true;
@@ -579,5 +581,6 @@ public final class MapController {
 			cache.clear();
 		}
 		BlockTextures.clear(); // WP-128
+		DiscoveryLog.get().clear(); // WP-153
 	}
 }

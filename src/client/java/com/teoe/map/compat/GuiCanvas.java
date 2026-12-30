@@ -69,6 +69,11 @@ public final class GuiCanvas {
 		g.fill(x0, y0, x1, y1, argb);
 	}
 
+	/** Sfumatura verticale da {@code top} a {@code bottom} (WP-153). */
+	public void fillGradient(int x0, int y0, int x1, int y1, int top, int bottom) {
+		g.fillGradient(x0, y0, x1, y1, top, bottom);
+	}
+
 	public void renderOutline(int x, int y, int width, int height, int argb) {
 		//? if >=26.1 {
 		/*g.outline(x, y, width, height, argb);

@@ -24,7 +24,6 @@ final class GoalPlayersPanel {
 	private static final int ROW = GoalListLayout.ROW;
 	private static final int PAD = GoalListLayout.PAD;
 	private static final int HOVER = 0x30FFFFFF;
-	private static final int CHOSEN = MapTheme.alpha(MapTheme.ACCENT, 0x40);
 
 	/**
 	 * La geometria, in pixel della GUI. Java puro.
@@ -138,7 +137,8 @@ final class GoalPlayersPanel {
 			int y = l.lineY(i);
 			boolean isChosen = chosen == null ? r.id() == null : r.id() != null && r.id() == chosen.id();
 			if (isChosen || r == hovered) {
-				g.fill(l.x() + 1, y, l.right() - 1, y + ROW, isChosen ? CHOSEN : HOVER);
+				g.fill(l.x() + 1, y, l.right() - 1, y + ROW,
+						isChosen ? MapTheme.alpha(MapTheme.accent(), 0x40) : HOVER);
 			}
 			state(g, x, y, r.state());
 			int right = x + width;
@@ -170,7 +170,7 @@ final class GoalPlayersPanel {
 	private static void state(GuiCanvas g, int x, int y, PlayerActivity.@Nullable State state) {
 		switch (state) {
 			case RUNNING, WAITING -> {
-				int color = state == PlayerActivity.State.RUNNING ? MapTheme.ACCENT : MapTheme.TEXT_DISABLED;
+				int color = state == PlayerActivity.State.RUNNING ? MapTheme.accent() : MapTheme.TEXT_DISABLED;
 				for (int i = 0; i < 4; i++) {
 					g.fill(x + 1 + i, y + 2 + i, x + 2 + i, y + 9 - i, color);
 				}
