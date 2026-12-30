@@ -195,7 +195,8 @@ their name above.
   With *Animations* on, the backdrop of the open map slowly shifts, the stars of the End twinkle and newly discovered
   chunks glow for a moment. The first two also show a scale in the bottom bar and the cardinal points on the minimap. The
   colors of the chunks and the mod's screenshots don't change with the style.
-- **Hide coordinates** (setting): every coordinate shown by the map becomes `???`, for streaming or recording.
+- **Hide coordinates** (setting): every coordinate shown by the map becomes `???`, for streaming or recording. The scale
+  and the detail level (`L1`) in the bottom bar are hidden too.
   *Copy coordinates* still copies the real ones. F3, other mods and old chat messages are not hidden.
 - <a name="hidden-areas"></a>**Hidden areas**, for screenshots and screen sharing (your base, for example): select an
   area (`Shift + drag` or `Ctrl + click`), choose *Hide area* and give it a name (letters, digits, `_ - .`, up to 32,
@@ -337,8 +338,7 @@ orange arrows with their name, a few times per second (your alts while they fly,
 in the views that show that player's dimension: a player in the Nether is in the Nether view and in the overlay (×8),
 not in the Overworld view. Hover over an arrow to see the name and coordinates (`???` with *Hide coordinates*). The
 arrow of an instance that closes or leaves the server disappears within a few seconds. Like your own arrow, these
-arrows are not hidden by hidden areas and are not in the screenshots of the mod. *Show linked players* (in the
-*Sharing* tab, on by default) hides them; your instance keeps sending its own position to the others.
+arrows are not hidden by hidden areas and are not in the screenshots of the mod.
 
 <a name="goals-other-instances"></a>**Goals for the other instances.** With sharing on, every linked instance can control
 the navigation queues of the others from the [Goal Manager](#goal-manager) and from the
@@ -370,10 +370,11 @@ In the Goal Manager, click a player in the list to work on their queues:
 
 To turn it on, use the *Sharing* tab of the settings:
 
-1. On one instance press *Generate a token*: it fills the *Token* field and copies the token to the clipboard.
-2. On every other instance paste the same token in *Token* (at least 16 characters; the field shows it only while you
+1. Turn on *Share between instances* on all the instances: the other options of the tab appear only when it is on.
+2. On one instance press *Generate a token*: it fills the *Token* field and copies the token to the clipboard.
+3. On every other instance paste the same token in *Token* (at least 16 characters; the field shows it only while you
    edit it).
-3. Turn on *Share between instances* on all of them and press *Done*: the options apply when you save.
+4. Press *Done* on all of them: the options apply when you save.
 
 The line at the top of the tab tells the state of the saved settings: which instance is the **hub** (the one that
 relays the data: the first instance started takes the role, and if it closes another one takes over by itself) and,
@@ -406,10 +407,9 @@ the same computer or on another device of the LAN (a phone, for example). From t
 navigation queues of the players; nothing else in the game can be changed. It needs *Share between instances* turned on,
 and it is open only while the instance is on a server.
 
-In the *Sharing* tab of the settings, open the *Web console* group:
+In the *Sharing* tab of the settings, open the *Web console* group (it appears only with *Share between instances* on):
 
-- **Web console** (off by default) turns it on.
-- **Console open to LAN** (off by default): off, only this computer can open it; on, any device of the local network.
+- **Console open to LAN** (off by default) turns it on, for this computer and for every device of the local network.
   It doesn't depend on *Open to LAN* of the sharing. Only this computer and the IPv4 addresses of a local network are accepted
   (`10.x.x.x`, `172.16.x.x`–`172.31.x.x`, `192.168.x.x`, `169.254.x.x`): IPv6, the internet and VPNs that use other
   addresses (Tailscale, for example, with `100.64.0.0/10`) are refused, and the first refusal is written in the log.

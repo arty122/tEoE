@@ -316,6 +316,9 @@ public final class ConfigScreen extends Screen {
 				yield y + ROW;
 			}
 			case Action a -> {
+				if (!a.shown().test(draft.work())) {
+					yield y; // WP-155
+				}
 				addAction(a, y, indent);
 				yield y + ROW;
 			}

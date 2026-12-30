@@ -2,7 +2,6 @@ package com.teoe.map.render;
 
 import com.teoe.map.action.MapMessages;
 import com.teoe.map.compat.GuiCanvas;
-import com.teoe.map.config.TeoeMapConfig;
 import com.teoe.map.core.CoordText;
 import com.teoe.map.link.OtherPlayers;
 import com.teoe.map.session.LinkBinding;
@@ -33,8 +32,7 @@ import java.util.function.Supplier;
  * coordinate</i>), per la freccia più vicina al cursore entro {@link #HIT_RADIUS} px; non con il menu aperto.
  * Come la freccia del giocatore, le aree nascoste non la toccano e negli screenshot non c'è.
  * <p>
- * Spento con {@code showLinkedPlayers}. Le posizioni (già nella loro scivolata) arrivano da
- * {@link LinkBinding#otherPlayers()} a ogni frame.
+ * Le posizioni (già nella loro scivolata) arrivano da {@link LinkBinding#otherPlayers()} a ogni frame.
  */
 public final class OtherPlayersLayer implements MapLayer {
 	public static final String ID = "teoe_map:other_players";
@@ -58,11 +56,6 @@ public final class OtherPlayersLayer implements MapLayer {
 	@Override
 	public String id() {
 		return ID;
-	}
-
-	@Override
-	public boolean isEnabled() {
-		return TeoeMapConfig.get().showLinkedPlayers;
 	}
 
 	@Override
