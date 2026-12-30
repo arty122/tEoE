@@ -264,8 +264,7 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 	#lists { padding: 0 10px 10px; }
 	.closed #lists { display: none; }
 	#left { top: 104px; right: 10px; width: auto; max-height: calc(60% - 118px); }
-	#tools { flex-wrap: nowrap; overflow-x: auto; }
-	#tools button { flex: none; padding: 8px 10px; }
+	#tools button { padding: 8px 10px; }
 	#tool-options { padding: 8px; }
 	/* in basso, sopra l'elenco: la metà alta della mappa, col punto scelto, resta libera */
 	#goal:has(form:not([hidden])) {
@@ -282,6 +281,12 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 	}
 	#coords { display: none; }
 	#banner { bottom: auto; top: 150px; } /* sotto le tre righe di bottoni */
+}
+
+/* schermo stretto o basso (telefono in orizzontale): strumenti su una riga che scorre, così le opzioni ci stanno */
+@media (max-width: 640px), (max-height: 480px) {
+	#tools { flex-wrap: nowrap; overflow-x: auto; }
+	#tools button { flex: none; }
 }
 
 /* bottoni più grandi per le dita, anche su un tablet o col telefono in orizzontale */
