@@ -393,8 +393,12 @@ and in chat: a different token, a different version of the mod, a port used by a
 - **Addresses in LAN mode.** Only private IPv4 addresses are accepted (`10.x.x.x`, `172.16.x.x` to `172.31.x.x`,
   `192.168.x.x`, `169.254.x.x`). IPv6 connections and connections from the internet are refused. VPNs such as Tailscale
   don't carry the multicast used to find the hub, and their addresses are refused.
-- **Never expose the port to the internet** (no port forwarding on the router): the connection is encrypted and needs
-  the token, but sharing is meant for computers you trust.
+
+**Private, trusted networks only.** *Open to LAN* and *Console open to LAN* are designed only for a private and secure
+local network, such as your home network, where you trust every device and every person connected. Don't turn them on in
+public or shared networks (school, university, office, hotel, café, public Wi-Fi) and **never expose their ports to the
+internet** (no port forwarding on the router). The connections are encrypted and need the token, but they are not
+designed to withstand attacks from an untrusted network.
 
 Sharing works only on servers, not in singleplayer, and only between instances that joined the server with the same
 address (`2b2t.org` and `connect.2b2t.org` are two different rooms). The token is stored in plain text in
@@ -507,8 +511,9 @@ trial and error can find the borders of the area.
 leaves another one takes over within a few seconds (with its own certificate, so with a new warning).
 
 For the LAN, the firewall of the computer must let the port through; with ufw, for your local network only (use your
-own range): `sudo ufw allow from 192.168.1.0/24 to any port 47323 proto tcp`. **Never expose the port to the internet**
-(no port forwarding on the router).
+own range): `sudo ufw allow from 192.168.1.0/24 to any port 47323 proto tcp`. Like the sharing,
+the console is only for [private, trusted networks](#sharing-between-instances): **never expose the port to the
+internet** (no port forwarding on the router).
 
 ## For developers
 
