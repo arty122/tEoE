@@ -169,7 +169,7 @@ their name above.
 - **Highways**: thin lines on the map and minimap for the axes and the diagonals of every
   dimension, plus your own lines from `config/teoe_map_highways.json` (see [Highways file](#highways-file)).
 - <a name="drawings"></a>**Drawings** (*Map editing mode* button): segments, infinite lines, rectangles and circles on the
-  chunk grid, two clicks each. Right click a shape to change its color, width or fill, or to delete it. Shapes are saved per
+  chunk grid, two clicks each; between the clicks you can drag the map. Right click a shape to change its color, width or fill, or to delete it. Shapes are saved per
   world, and each view has its own: a shape drawn in the Overlay is shown only in the Overlay, one drawn in the
   Overworld view only there (the minimap shows the shapes of the view it shows). *Edit* can also move a shape to
   another view (Overworld, Nether or Overlay; shapes in the End and in custom dimensions stay where they are): it
@@ -177,7 +177,7 @@ their name above.
   below 8 chunks) and disappears from the view you are in. A line shorter than one Nether cell can't be moved to the
   Nether.
 - <a name="mapped-areas"></a>**Mapped areas** (*Map editing mode* button): the chunks of the Overworld and the End
-  you want to map with their blocks. Choose *Mapped area: rectangle* and click two opposite corners. It works in
+  you want to map with their blocks. Choose *Mapped area: rectangle* and click two opposite corners; you can drag the map in between. It works in
   the Overworld, End and Overlay views. The areas are shown only in this mode, below the drawings: right click one to
   delete it. Deleting an area loses the blocks saved for the chunks that no other area covers; the new/old state of
   the chunks never changes. Areas are saved per world in `teoe_map/<world>/mapped-areas.json`.

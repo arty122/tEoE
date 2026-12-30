@@ -68,11 +68,11 @@ import java.util.function.Supplier;
  * accende; legenda e bottoni non
  * ricevono click e al loro posto c'è la colonna degli strumenti ({@link MapDrawToolbar}, dal WP-96 nella posizione
  * della minimappa: un click sceglie o toglie lo strumento, <i>Esci</i> spegne la modalità, un click nel riquadro fuori
- * dai bottoni non fa nulla, come nel riquadro della riga dei bottoni a modalità spenta). Senza forma in costruzione
- * il trascinamento sinistro è il pan (anche col lucchetto: la camera è libera finché la modalità è accesa); con uno
+ * dai bottoni non fa nulla, come nel riquadro della riga dei bottoni a modalità spenta). Il trascinamento sinistro è
+ * sempre il pan (anche col lucchetto: la camera è libera finché la modalità è accesa); con uno
  * strumento scelto un click (entro {@link #CLICK_SLOP_PX} per asse, come il poligono) mette il primo punto sulla cella
  * sotto il cursore alla pressione.
- * Durante la costruzione il trascinamento non fa nulla, la mappa scorre al bordo ({@link EdgePan}) e il secondo click
+ * Durante la costruzione la mappa scorre anche al bordo ({@link EdgePan}, fermo durante il pan) e il secondo click
  * finisce la forma, che va al gestore di {@link #setDrawHandler}. Il click destro annulla la forma in costruzione,
  * altrimenti va al gestore di {@link #setDrawRightClickHandler} (le forme); niente selezioni, poligoni, menu del punto
  * né click della rotellina. {@link #reset()} annulla la costruzione ma lascia la modalità accesa.
@@ -436,7 +436,7 @@ public final class MapInputController {
 				onFrame(x, y);
 				if (panning) {
 					inertia.release(clock.getAsLong());
-					if (polygon.active()) {
+					if (polygon.active() || draw.building()) {
 						edgePan.start(clock.getAsLong()); // durante il pan lo scorrimento al bordo era fermo
 					}
 				}
@@ -597,8 +597,8 @@ public final class MapInputController {
 	}
 
 	/**
-	 * Il tasto sinistro premuto nella modalità mappa (WP-95) fuori dalla colonna: senza forma in costruzione inizia il
-	 * pan; in ogni caso ricorda la cella sotto il cursore per il click.
+	 * Il tasto sinistro premuto nella modalità mappa (WP-95) fuori dalla colonna: inizia il pan, anche con una forma
+	 * in costruzione (WP-152), e ricorda la cella sotto il cursore per il click.
 	 */
 	private void drawPress(double x, double y) {
 		Camera cam = camera.get();
@@ -608,10 +608,8 @@ public final class MapInputController {
 		drawPressY = y;
 		drawCellX = DrawMode.cellIndex(cam.screenToChunkX(x));
 		drawCellZ = DrawMode.cellIndex(cam.screenToChunkZ(y));
-		if (!draw.building()) {
-			panning = true;
-			inertia.startDrag(clock.getAsLong());
-		}
+		panning = true;
+		inertia.startDrag(clock.getAsLong());
 	}
 
 	/** Un click su un bottone della riga dei controlli, o sul suo riquadro. @return {@code false} se il punto è fuori */
