@@ -145,6 +145,7 @@
 		view.scale = 0.25;
 		openView(view.kind, 0, 0);
 		resize();
+		paintBackdrop(); // più tenue che dietro all'accesso
 		buildViews();
 		poll();
 	}
@@ -177,6 +178,7 @@
 		$('app').hidden = true;
 		$('login').hidden = false;
 		$('token').focus();
+		paintBackdrop();
 	}
 
 	// ---------------------------------------------------------------- stato
@@ -218,6 +220,7 @@
 		if (!document.hidden) {
 			poll();
 			redraw();
+			wake();
 		}
 	});
 
@@ -245,6 +248,7 @@
 				centered = true;
 				const self = s.players.find(p => p.self && !p.hidden);
 				openView(viewOf(self?.dim) ?? VIEWS[0], self ? self.x : 0, self ? self.z : 0);
+				showTitle();
 			}
 		}
 		showBanner();
@@ -370,6 +374,9 @@
 		const b = li.firstElementChild;
 		const shown = !p.hidden && DIMS.includes(p.dim);
 		li.classList.toggle('following', follow === p.id);
+		li.classList.toggle('self', p.self);
+		li.classList.toggle('unseen', Boolean(p.hidden));
+		b.style.setProperty('--yaw', `${Math.round((p.yaw ?? 180) + 180)}deg`); // come drawPlayer
 		b.setAttribute('aria-pressed', String(selected === p.id));
 		b.title = shown ? page(follow === p.id ? 'following' : 'follow') : page('select');
 		set(b.querySelector('.name'), p.self ? page('you', p.name) : p.name);
@@ -778,6 +785,7 @@
 		for (const b of $('views').children) {
 			b.setAttribute('aria-pressed', String(b.dataset.view === view.kind.id));
 		}
+		setTheme(view.kind.id);
 		renderCommands(); // alcuni strumenti valgono solo in certe viste
 	}
 
@@ -809,6 +817,7 @@
 			view.kind = kind;
 			applyCamera();
 			markView();
+			showTitle();
 		}
 		redraw();
 	}
@@ -995,6 +1004,8 @@
 		}
 		drawMark(w, h, s, dpr);
 		drawArea(w, h, s, dpr);
+		drift();
+		listen();
 		if (moving) {
 			redraw();
 		}
@@ -2463,6 +2474,362 @@
 			zoom(factor, r.left + r.width / 2, r.top + r.height / 2);
 		}
 	});
+
+	// ---------------------------------------------------------------- atmosfera (WP-154)
+
+	// Lo sfondo di ogni vista sta su due canvas sotto la mappa: `#backdrop` ha il motivo, fermo finché non ci si sposta, e
+	// `#ambient` quello che si muove da solo. I colori dei pannelli sono in app.css, sotto `data-theme`.
+	const MOTIF = 1024; // pixel CSS dopo cui il motivo si ripete
+	const FADE = 250; // ms, come le transizioni di app.css
+	const FRAME = 33; // ms: quello che si muove da solo non passa i 30 disegni al secondo, e se è lento ne ha molti meno
+	const FAINT = 0.5; // sotto la mappa il motivo ha metà dell'opacità che ha dietro all'accesso
+	const SONAR = {period: 4000, pulse: 1300, size: 104};
+
+	/**
+	 * `paint`: i piani del motivo, dal più lontano, con `depth` = quanto seguono la mappa (la parallasse); `live`: quello
+	 * che si muove da solo, ogni `every` ms.
+	 */
+	const THEMES = {
+		overworld: {paint: () => [{depth: 0.25, image: relief(5, false, '#9ccbe6')}]},
+		the_nether: {paint: () => [{depth: 0.25, image: relief(14, true, '#ff8a5c')}], live: drawEmbers, every: 80},
+		overlay: {paint: () => [{depth: 0.25, image: relief(83, false, '#8fd8cc')}]},
+		the_end: {paint: () => [{depth: 0.1, image: stars(5, 210, 0.7, 0.45)}, {depth: 0.25, image: stars(8, 60, 1.1, 0.75)}],
+			live: drawTwinkles, every: 200},
+	};
+
+	const still = matchMedia('(prefers-reduced-motion: reduce)');
+	const back = $('backdrop').getContext('2d');
+	const ambient = $('ambient').getContext('2d');
+	const sky = {theme: null, before: null, since: 0, x: 0, z: 0, last: null, scale: 0}; // x, z: quanto ci si è spostati, in pixel CSS
+	let wakeTimer = 0;
+	let wakeFrame = 0;
+	let sonar = {id: null, since: 0};
+
+	/** Numeri casuali sempre uguali per lo stesso seme: il motivo non cambia a ogni apertura. */
+	function random(seed) {
+		let a = seed * 0x9e3779b9 | 0;
+		return () => {
+			a = a + 0x6d2b79f5 | 0;
+			let t = Math.imul(a ^ a >>> 15, a | 1);
+			t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+			return ((t ^ t >>> 14) >>> 0) / 2 ** 32;
+		};
+	}
+
+	/** I pixel veri per pixel CSS del motivo: su un telefono a 3x non serve tutta la memoria che chiederebbe. */
+	const motifScale = () => Math.min(2, window.devicePixelRatio || 1);
+
+	function motif(paint) {
+		const k = motifScale();
+		const c = document.createElement('canvas').getContext('2d');
+		c.canvas.width = c.canvas.height = MOTIF * k;
+		c.scale(k, k);
+		paint(c);
+		return c.canvas;
+	}
+
+	/** Le curve di livello di un rilievo inventato, che si ripete senza bordi; una ogni cinque è più marcata. */
+	function relief(seed, ridged, color) {
+		const n = 160; // quadretti per lato
+		const next = random(seed);
+		const heights = new Float32Array((n + 1) ** 2);
+		for (const [cells, weight] of ridged ? [[3, 1.1], [6, 0.4], [12, 0.1]] : [[3, 1], [6, 0.5], [12, 0.2]]) {
+			const slopes = Array.from({length: cells ** 2}, () => {
+				const a = next() * 2 * Math.PI;
+				return [Math.cos(a), Math.sin(a)];
+			});
+			const slope = (i, j, x, z) => {
+				const [a, b] = slopes[j % cells * cells + i % cells];
+				return a * (x - i) + b * (z - j);
+			};
+			const ease = t => t * t * t * (t * (t * 6 - 15) + 10);
+			const mix = (a, b, t) => a + (b - a) * t;
+			for (let j = 0; j <= n; j++) {
+				for (let i = 0; i <= n; i++) {
+					const [x, z] = [i / n * cells, j / n * cells];
+					const [a, b] = [Math.floor(x), Math.floor(z)];
+					const u = ease(x - a);
+					const v = mix(mix(slope(a, b, x, z), slope(a + 1, b, x, z), u),
+						mix(slope(a, b + 1, x, z), slope(a + 1, b + 1, x, z), u), ease(z - b));
+					heights[j * (n + 1) + i] += weight * (ridged && cells < 12 ? 0.5 - Math.abs(v) * 1.5 : v); // creste, nel Nether
+				}
+			}
+		}
+		const gap = 0.085; // dislivello tra due curve
+		const thin = new Path2D();
+		const thick = new Path2D();
+		const size = MOTIF / n;
+		for (let j = 0; j < n; j++) {
+			for (let i = 0; i < n; i++) {
+				const at = j * (n + 1) + i;
+				const h = [heights[at], heights[at + 1], heights[at + n + 2], heights[at + n + 1]]; // in senso orario
+				for (let l = Math.ceil(Math.min(...h) / gap); l * gap < Math.max(...h); l++) {
+					const cut = []; // dove la curva passa sui quattro lati
+					for (let e = 0; e < 4; e++) {
+						const [p, q] = [h[e], h[(e + 1) % 4]];
+						if (p < l * gap !== q < l * gap) {
+							const t = (l * gap - p) / (q - p);
+							cut.push([[t, 0], [1, t], [1 - t, 1], [0, 1 - t]][e]);
+						}
+					}
+					if (cut.length === 4 && (h[0] + h[1] + h[2] + h[3] < 4 * l * gap) !== h[0] < l * gap) {
+						cut.unshift(cut.pop()); // una sella: il centro dice quali angoli sono uniti
+					}
+					const path = l % 5 === 0 ? thick : thin;
+					for (let e = 0; e + 1 < cut.length; e += 2) {
+						path.moveTo((i + cut[e][0]) * size, (j + cut[e][1]) * size);
+						path.lineTo((i + cut[e + 1][0]) * size, (j + cut[e + 1][1]) * size);
+					}
+				}
+			}
+		}
+		return motif(c => {
+			c.strokeStyle = color;
+			c.lineCap = 'round';
+			for (const [path, alpha, width] of [[thin, 0.15, 1], [thick, 0.22, 1.4]]) {
+				c.globalAlpha = alpha;
+				c.lineWidth = width;
+				c.stroke(path);
+			}
+		});
+	}
+
+	/** Un piano di stelle, rotonde e sfumate: una quadrata sembrerebbe un chunk visto da lontano. */
+	function stars(seed, count, size, light) {
+		const next = random(seed);
+		return motif(c => {
+			for (let i = 0; i < count; i++) {
+				const r = size * (0.7 + next() * 0.8);
+				glow(c, r + next() * (MOTIF - 2 * r), r + next() * (MOTIF - 2 * r), r, light * (0.3 + 0.7 * next()),
+					next() < 0.3 ? '#c9a8f0' : '#dcd2f5');
+			}
+		});
+	}
+
+	/** Un punto di luce senza un bordo netto. */
+	function glow(c, x, y, r, alpha, color) {
+		c.fillStyle = color;
+		for (const [size, part] of [[1, 0.55], [1.7, 0.3], [2.6, 0.15]]) {
+			c.globalAlpha = alpha * part;
+			c.beginPath();
+			c.arc(x, y, r * size, 0, 2 * Math.PI);
+			c.fill();
+		}
+	}
+
+	function sizeSky() {
+		const dpr = window.devicePixelRatio || 1;
+		for (const [{canvas: c}, k] of [[back, dpr], [ambient, 1]]) { // braci e stelle sono sfumate: basta un pixel CSS
+			c.width = Math.max(1, Math.round(c.clientWidth * k));
+			c.height = Math.max(1, Math.round(c.clientHeight * k));
+		}
+		if (sky.scale !== motifScale()) { // finestra passata su un altro schermo
+			sky.scale = motifScale();
+			for (const t of Object.values(THEMES)) {
+				t.planes = null;
+			}
+		}
+		paintBackdrop();
+		if (sky.theme) {
+			wake(); // il ridimensionamento cancella anche `#ambient`
+		}
+	}
+
+	/** Passa all'atmosfera della vista `id`: qui sfuma il motivo, in app.css i colori dei pannelli. */
+	function setTheme(id) {
+		if (sky.theme === id) {
+			return;
+		}
+		document.documentElement.dataset.theme = id;
+		sky.before = sky.theme;
+		sky.theme = id;
+		planesOf(id); // la prima volta costa qualche decina di ms: prima che la sfumatura cominci
+		sky.since = performance.now();
+		ambient.clearRect(0, 0, ambient.canvas.width, ambient.canvas.height);
+		if (!sky.before) {
+			paintBackdrop(); // la prima: non c'è nulla da cui sfumare
+		}
+		wake(true);
+	}
+
+	/** Quanto è avanti il passaggio all'atmosfera di adesso, 0..1. */
+	const faded = () => still.matches || !sky.before ? 1 : Math.min(1, Math.max(0, (performance.now() - sky.since) / FADE));
+
+	/** I piani del motivo di una vista, preparati al primo uso. */
+	const planesOf = id => THEMES[id].planes ??= THEMES[id].paint()
+		.map(({depth, image}) => ({depth, fill: back.createPattern(image, 'repeat')}));
+
+	/** Di quanti pixel veri è spostato un piano del motivo. */
+	const shiftOf = (v, depth) => -Math.round((v * depth % MOTIF) * (window.devicePixelRatio || 1));
+
+	function paintBackdrop() {
+		const {width: w, height: h} = back.canvas;
+		const dpr = window.devicePixelRatio || 1;
+		const strength = running ? FAINT : 1;
+		back.setTransform(1, 0, 0, 1, 0, 0);
+		back.clearRect(0, 0, w, h);
+		const now = faded();
+		for (const [id, alpha] of [[sky.before, 1 - now], [sky.theme, now]]) {
+			if (!id || alpha <= 0) {
+				continue;
+			}
+			back.globalAlpha = alpha * strength;
+			for (const {depth, fill} of planesOf(id)) {
+				const k = dpr / sky.scale;
+				fill.setTransform(new DOMMatrix([k, 0, 0, k, shiftOf(sky.x, depth), shiftOf(sky.z, depth)]));
+				back.fillStyle = fill;
+				back.fillRect(0, 0, w, h);
+			}
+		}
+		back.globalAlpha = 1;
+	}
+
+	/** A ogni disegno della mappa: il motivo la segue, più piano. Un cambio di vista non è uno spostamento. */
+	function drift() {
+		const last = sky.last;
+		sky.last = {...view};
+		if (still.matches || last?.kind !== view.kind) {
+			return;
+		}
+		const place = () => planesOf(sky.theme).map(({depth}) => `${shiftOf(sky.x, depth)} ${shiftOf(sky.z, depth)}`).join();
+		const old = place();
+		sky.x += (view.x - last.x) * view.scale;
+		sky.z += (view.z - last.z) * view.scale;
+		if (place() !== old) { // spostato di almeno un pixel
+			paintBackdrop();
+		}
+	}
+
+	/** Un numero in 0..1 fisso per `i`, per posizioni e tempi di braci e stelle. */
+	const scatter = i => {
+		const v = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+		return v - Math.floor(v);
+	};
+
+	const wrap = (v, size) => (v % size + size) % size;
+
+	/** Le braci del Nether: ognuna sale un tratto, si accende e si spegne, poi riparte da un altro punto. */
+	function drawEmbers(c, w, h, now) {
+		const count = Math.min(26, Math.round(w * h / 45000));
+		for (let i = 0; i < count; i++) {
+			const life = 9000 + 7000 * scatter(i);
+			const age = now / life + scatter(i + 50);
+			const turn = i + 97 * (Math.floor(age) % 1000);
+			const t = age % 1;
+			const x = scatter(turn + 0.3) * w + Math.sin(t * 9 + i) * 9 - sky.x * 0.4;
+			const y = scatter(turn + 0.6) * (h + 120) - t * 190 - sky.z * 0.4;
+			glow(c, wrap(x, w), wrap(y, h + 40) - 20, 1.6 + 1.2 * scatter(i + 9), 0.2 * Math.sin(Math.PI * t), '#ff8a5c');
+		}
+	}
+
+	/** Le poche stelle dell'End che pulsano. */
+	function drawTwinkles(c, w, h, now) {
+		const count = Math.min(16, Math.round(w * h / 70000));
+		for (let i = 0; i < count; i++) {
+			const light = 0.5 + 0.5 * Math.sin(now / (900 + 900 * scatter(i)) + i * 2);
+			glow(c, wrap(scatter(i + 0.2) * w - sky.x * 0.25, w), wrap(scatter(i + 0.7) * h - sky.z * 0.25, h),
+				1.1 + 0.5 * scatter(i + 30), 0.08 + 0.3 * light, '#efe6ff');
+		}
+	}
+
+	/** Il giocatore seguito, se è sulla mappa: `draw` lo tiene al centro, dove sta `#sonar`. */
+	const followed = () => running && ready && scaleOf(players.get(follow)?.dim) ? follow : null;
+
+	/** A ogni disegno della mappa: l'impulso parte appena si segue un giocatore e smette con lui. */
+	function listen() {
+		const id = followed();
+		if (id !== sonar.id) {
+			sonar = {id, since: performance.now()};
+			$('sonar').hidden = true;
+			if (id !== null) {
+				wake(true);
+			}
+		}
+	}
+
+	/** Disegna l'impulso; dà i ms fino al prossimo disegno. */
+	function pulse(now) {
+		if (sonar.id === null) {
+			return Infinity;
+		}
+		const at = Math.max(0, now - sonar.since) % SONAR.period;
+		const ring = $('sonar');
+		ring.hidden = at >= SONAR.pulse;
+		if (ring.hidden) {
+			return SONAR.period - at;
+		}
+		const t = at / SONAR.pulse;
+		const size = 22 + (SONAR.size - 22) * (1 - (1 - t) ** 2);
+		ring.style.width = ring.style.height = size + 'px';
+		ring.style.opacity = 0.85 * (1 - t);
+		return FRAME;
+	}
+
+	/** Fa ripartire quello che si muove da solo, se è fermo; con `soon` non aspetta il prossimo disegno già previsto. */
+	function wake(soon = false) {
+		if (soon) {
+			clearTimeout(wakeTimer);
+			wakeTimer = 0;
+		}
+		if (!wakeTimer && !wakeFrame) {
+			wakeFrame = requestAnimationFrame(animate);
+		}
+	}
+
+	/** Un disegno di quello che si muove da solo; il prossimo c'è solo se serve, e mai con la scheda nascosta. */
+	function animate() {
+		wakeFrame = 0;
+		if (document.hidden) {
+			return; // riparte da visibilitychange
+		}
+		const now = performance.now();
+		const {live, every} = THEMES[sky.theme];
+		let wait = Infinity;
+		if (sky.before) {
+			paintBackdrop();
+			if (faded() === 1) {
+				sky.before = null;
+			} else {
+				wait = FRAME;
+			}
+		}
+		if (still.matches) {
+			ambient.clearRect(0, 0, ambient.canvas.width, ambient.canvas.height);
+			$('sonar').hidden = true;
+			return;
+		}
+		if (live) {
+			const {width: w, height: h} = ambient.canvas;
+			ambient.clearRect(0, 0, w, h);
+			live(ambient, w, h, now);
+			wait = Math.min(wait, every);
+		}
+		wait = Math.min(wait, pulse(now));
+		if (wait < Infinity) {
+			wakeTimer = setTimeout(() => {
+				wakeTimer = 0;
+				wake();
+			}, wait - 8); // il disegno arriva col prossimo fotogramma dello schermo
+		}
+	}
+
+	/** Il nome della vista, un istante sopra la mappa. */
+	function showTitle() {
+		const e = $('title');
+		e.textContent = text('view.' + view.kind.id);
+		e.classList.remove('shown');
+		void e.offsetWidth; // così l'animazione riparte anche se era a metà
+		e.classList.add('shown');
+	}
+
+	still.addEventListener('change', () => {
+		paintBackdrop();
+		wake(true);
+	});
+	window.addEventListener('resize', sizeSky);
+
+	sizeSky();
+	setTheme(view.kind.id);
 
 	// ---------------------------------------------------------------- avvio
 
