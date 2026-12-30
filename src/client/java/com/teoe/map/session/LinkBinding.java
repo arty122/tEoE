@@ -98,6 +98,8 @@ public final class LinkBinding {
 	private static @Nullable MapSession roomSession;
 	/** Le code con il listener che avvisa della loro modifica (WP-145). */
 	private static @Nullable NavQueueStore watchedQueues;
+	/** Le code di {@link #watchedQueues} come si condividono; {@code null} se sono cambiate. */
+	private static QueueShare.@Nullable Queues ownQueues;
 	private static boolean started;
 	private static boolean startFailed;
 	/** Per i goal della console di questa istanza; quelli delle altre li conta {@link LinkClient} sul thread di rete. */
@@ -226,25 +228,50 @@ public final class LinkBinding {
 		return ACTIVITY.of(Navigation.queues(), dim, player.getX(), player.getZ(), Navigation.eta().speed());
 	}
 
-	/** Ogni tick: le code di navigazione alla stanza (WP-145), solo quelle caricate del mondo della stanza. */
+	/** Ogni tick: le code di navigazione alla stanza (WP-145). */
 	private static void tickQueues(LinkClient lc) {
+		if (loadedQueues() != null) {
+			lc.tickQueues(LinkBinding::ownQueues);
+		}
+	}
+
+	/**
+	 * Le code di questa istanza come le ricevono le altre (WP-145), anche per la console (WP-149): lo stesso oggetto finché
+	 * non cambiano. {@code null} se non sono caricate o non sono del mondo della stanza. Main thread.
+	 */
+	static QueueShare.@Nullable Queues ownQueues() {
+		NavQueueStore store = loadedQueues();
+		if (store == null) {
+			return null;
+		}
+		QueueShare.Queues q = ownQueues;
+		if (q == null) {
+			q = SharedQueues.of(store.queues());
+			ownQueues = q;
+		}
+		return q;
+	}
+
+	/** Le code caricate del mondo della stanza, col nostro listener. */
+	private static @Nullable NavQueueStore loadedQueues() {
 		MapSession s = serverSession();
 		if (s == null || MapSession.current().orElse(null) != s) {
-			return;
+			return null;
 		}
 		NavQueueStore store = Navigation.current();
 		if (store == null || !store.isLoaded()) {
-			return;
+			return null;
 		}
 		if (store != watchedQueues) {
 			watchedQueues = store;
 			store.queues().addListener(LinkBinding::queuesChanged);
 			queuesChanged();
 		}
-		lc.tickQueues(() -> SharedQueues.of(store.queues()));
+		return store;
 	}
 
 	private static void queuesChanged() {
+		ownQueues = null;
 		LinkClient c = client;
 		if (c != null) {
 			c.queuesChanged();

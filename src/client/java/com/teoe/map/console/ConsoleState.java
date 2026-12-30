@@ -43,9 +43,10 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 	 * @param self il giocatore dell'istanza che risponde
 	 * @param x    in blocchi della sua dimensione, come {@code z}
 	 * @param activity che cosa sta facendo (WP-135), {@code null} se sconosciuto
+	 * @param queues   le sue code (WP-149), {@code null} se non si conoscono
 	 */
 	public record Player(String id, String name, boolean self, DimKey dim, double x, double z, float yaw,
-			@Nullable PlayerActivity activity) {
+			@Nullable PlayerActivity activity, @Nullable ConsoleQueues queues) {
 	}
 
 	public ConsoleState {
@@ -96,6 +97,21 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 		return out.toString();
 	}
 
+	/**
+	 * La risposta di {@code /api/queues} (WP-149): di un giocatore in un'area nascosta niente code, perché anche un goal
+	 * fuori dall'area direbbe in che zona è. {@code null} se il giocatore o le sue code non ci sono.
+	 */
+	@Nullable String queuesJson(String id) {
+		Player p = player(id);
+		if (p == null) {
+			return null;
+		}
+		if (filter.hides(p.dim(), p.x(), p.z())) {
+			return "{\"hidden\":true}";
+		}
+		return p.queues() == null ? null : p.queues().json(filter);
+	}
+
 	/** La risposta di {@code /api/state}. */
 	String json(TileChanges.Since changes) {
 		JsonObject o = new JsonObject();
@@ -130,7 +146,7 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 
 	/**
 	 * Di un giocatore in un'area nascosta solo il nome e il tipo di azione: niente dimensione, coordinate, direzione né,
-	 * dell'attività, goal, etichetta, distanza e tempo (dal goal e dalla distanza si risalirebbe a dov'è).
+	 * dell'attività e delle code, goal, etichetta, distanza e tempo (dal goal e dalla distanza si risalirebbe a dov'è).
 	 */
 	private JsonObject json(Player p) {
 		JsonObject o = new JsonObject();
@@ -149,6 +165,9 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 		o.addProperty("x", Math.round(p.x() * 100) / 100.0);
 		o.addProperty("z", Math.round(p.z() * 100) / 100.0);
 		o.addProperty("yaw", Math.round(p.yaw() * 10) / 10.0);
+		if (p.queues() != null) {
+			o.add("queues", p.queues().progress());
+		}
 		return o;
 	}
 
@@ -172,7 +191,7 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 		}
 		o.addProperty("goalX", t.goalX());
 		o.addProperty("goalZ", t.goalZ());
-		if (!filter.hidesLabel(dim, t)) {
+		if (!filter.hidesLabel(dim, t.kind(), t.label())) {
 			o.addProperty("label", t.label());
 		}
 		PlayerActivity.Progress p = a.progress();

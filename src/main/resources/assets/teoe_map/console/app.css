@@ -92,11 +92,36 @@ aside {
 aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 #players { list-style: none; padding: 0; display: grid; gap: 6px; }
 #players button { width: 100%; text-align: left; padding: 7px 9px; background: transparent; }
-#players button:disabled { opacity: 1; }
 #players .name { display: block; font-weight: 600; overflow-wrap: anywhere; color: var(--text); }
 #players .detail:empty { display: none; }
 #players .doing { overflow-wrap: anywhere; }
+#players .following .name::after { content: " ◎"; color: var(--accent); }
 #players .detail { display: block; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+#toggle { display: none; }
+#queues { margin-top: 12px; border-top: 1px solid var(--border); }
+#queues h2, #queues h3 { overflow-wrap: anywhere; }
+#queues h3 { font-size: 13px; font-weight: 400; color: var(--dim); margin: 8px 0 4px; }
+#queues p:empty { display: none; }
+#queues-more { margin-top: 6px; }
+#queue-list ol { list-style: none; padding: 0; display: grid; gap: 2px; }
+#queue-list button {
+	width: 100%;
+	display: grid;
+	grid-template-columns: 10px 1fr auto;
+	align-items: center;
+	gap: 8px;
+	padding: 5px 7px;
+	font-size: 13px;
+	text-align: left;
+	background: transparent;
+	border-color: transparent;
+}
+#queue-list button:hover { border-color: var(--dim); }
+#queue-list button[aria-current] { border-color: var(--border); font-weight: 600; }
+#queue-list .swatch { width: 10px; height: 10px; border: 1px solid var(--dim); border-radius: 2px; }
+#queue-list .name { overflow-wrap: anywhere; }
+#queue-list .detail { color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
 
 #goal {
 	position: absolute;
@@ -149,7 +174,21 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 
 @media (max-width: 640px) {
 	button { padding: 8px 10px; }
-	aside { top: auto; bottom: 10px; left: 10px; width: auto; max-height: 34%; }
+	aside { top: auto; bottom: 10px; left: 10px; width: auto; max-height: 40%; padding: 0; }
+	#toggle {
+		display: block;
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		width: 100%;
+		background: #18181e;
+		border: 0;
+		text-align: left;
+	}
+	#toggle::after { content: "▾"; float: right; }
+	.closed #toggle::after { content: "▴"; }
+	#lists { padding: 0 10px 10px; }
+	.closed #lists { display: none; }
 	/* in basso, sopra l'elenco: la metà alta della mappa, col punto scelto, resta libera */
 	#goal {
 		top: auto;

@@ -72,11 +72,11 @@ public final class HiddenFilter {
 	 * suo centro, che può stare nella base anche quando il goal corrente ne è già fuori. Vale per i tipi con le coordinate
 	 * nell'etichetta ({@code CoordText.label}: i primi due numeri, X e Z) e per quelli sconosciuti.
 	 */
-	boolean hidesLabel(DimKey dim, PlayerActivity.Task t) {
-		return switch (t.kind()) {
+	boolean hidesLabel(DimKey dim, PlayerActivity.Kind kind, String label) {
+		return switch (kind) {
 			case AREA_SCAN, TRAIL_SCAN, TRAIL_FOLLOW -> false;
 			case GOTO, FINISH, SPIRAL, OTHER -> {
-				Matcher m = COORD.matcher(t.label());
+				Matcher m = COORD.matcher(label);
 				Double x = m.find() ? number(m.group()) : null;
 				yield x != null && m.find() && hides(dim, x, number(m.group()));
 			}
