@@ -104,6 +104,7 @@ public final class LinkBinding {
 	private static boolean startFailed;
 	/** Per i goal della console di questa istanza; quelli delle altre li conta {@link LinkClient} sul thread di rete. */
 	private static final GoalLimit OWN_GOALS = new GoalLimit(GoalLimit.MAX_ADDED);
+	private static final GoalLimit OWN_EDITS = new GoalLimit(GoalLimit.MAX_EDITS);
 
 	private LinkBinding() {
 	}
@@ -325,6 +326,23 @@ public final class LinkBinding {
 			outcome.accept(LinkClient.Answer.of(GoalMessage.Result.GONE));
 		} else {
 			c.sendCommand(player, order, outcome);
+		}
+	}
+
+	/**
+	 * Main thread: un comando dalla console di questa istanza (WP-150), per il suo giocatore o per quello di un'altra. Sul
+	 * proprio passa dalle stesse regole e dagli stessi limiti di chi lo riceve dalla rete.
+	 *
+	 * @param player l'id dell'istanza, {@code null} per questa
+	 * @param reply  come in {@link #sendCommand}
+	 */
+	static void consoleCommand(@Nullable Long player, GoalMessage.Order order, Consumer<LinkClient.Answer> reply) {
+		if (player != null) {
+			sendCommand(player, order, reply);
+		} else if (!(order instanceof GoalMessage.Edit ? OWN_EDITS : OWN_GOALS).admit(0, System.nanoTime() / 1_000_000L)) {
+			reply.accept(LinkClient.Answer.of(GoalMessage.Result.TOO_MANY));
+		} else {
+			runCommand(Minecraft.getInstance().getUser().getName(), order, reply);
 		}
 	}
 

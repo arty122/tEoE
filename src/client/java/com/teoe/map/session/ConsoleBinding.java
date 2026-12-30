@@ -51,6 +51,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /**
@@ -411,6 +412,35 @@ public final class ConsoleBinding {
 			return outcome;
 		}
 
+		@Override
+		public CompletableFuture<GoalMessage.Outcome> command(String player, GoalMessage.Order order,
+				Consumer<GoalMessage.Outcome> later) {
+			CompletableFuture<GoalMessage.Outcome> first = new CompletableFuture<>();
+			Minecraft.getInstance().execute(() -> {
+				if (first.isDone()) {
+					return; // la pagina ha già avuto TIMEOUT: non si esegue in ritardo
+				}
+				try {
+					if (LinkBinding.serverSession() == session) {
+						boolean[] answered = new boolean[1];
+						LinkBinding.consoleCommand(player.equals(SELF) ? null : Long.parseUnsignedLong(player, 16), order, a -> {
+							if (answered[0]) {
+								later.accept(a.outcome());
+							} else {
+								answered[0] = true;
+								first.complete(a.outcome());
+							}
+						});
+					} else {
+						first.complete(GoalMessage.Outcome.of(GoalMessage.Result.NOT_READY));
+					}
+				} catch (RuntimeException e) {
+					first.completeExceptionally(e);
+				}
+			});
+			return first;
+		}
+
 		/** Main thread, a ogni tick: una nuova istantanea ogni {@value #PUBLISH_MILLIS} ms. */
 		void publish(Minecraft client, long now) {
 			if (publishedAt != Long.MIN_VALUE && now - publishedAt < PUBLISH_MILLIS) {
@@ -445,7 +475,8 @@ public final class ConsoleBinding {
 			}
 			TeoeMapConfig c = TeoeMapConfig.get();
 			state = new ConsoleState(session.worldId().id(), areasReady, filter, palette,
-					new ConsoleState.Overlay(c.overlayNetherAlpha, c.overlayInset), dims, players(client));
+					new ConsoleState.Overlay(c.overlayNetherAlpha, c.overlayInset),
+					new ConsoleState.Defaults(c.navSpiralTurns, c.navSpiralGap, c.navRowGap), dims, players(client));
 			if (changed) {
 				changes.reset(); // dopo la pubblicazione (contratto di ConsoleSource)
 			}

@@ -7,6 +7,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 /** I dati della console (WP-134). Tutti i metodi si chiamano dai thread del server e non aspettano il gioco. */
 public interface ConsoleSource {
@@ -31,6 +32,16 @@ public interface ConsoleSource {
 	 * Un esito già completato da chi chiede (non aspetta più) annulla la richiesta, se non è ancora partita.
 	 */
 	CompletableFuture<GoalMessage.Outcome> goal(String player, GoalMessage.Goal goal);
+
+	/**
+	 * Manda un comando al giocatore {@code player} di questa istanza o di un'altra (WP-150). Il future riceve il primo
+	 * esito; se chi chiede lo completa prima (non aspetta più), un comando non ancora partito non parte.
+	 *
+	 * @param later riceve l'esito definitivo quando il primo è {@code PLANNING}, al più dopo 2 minuti; altrimenti non si
+	 *              chiama. Dal main thread
+	 */
+	CompletableFuture<GoalMessage.Outcome> command(String player, GoalMessage.Order order,
+			Consumer<GoalMessage.Outcome> later);
 
 	/** @param lang codice della lingua per l'attributo {@code lang} della pagina */
 	record Strings(String lang, Map<String, String> texts) {

@@ -21,10 +21,11 @@ import java.util.Locale;
  * @param server  il server in cui è l'istanza
  * @param ready   le aree nascoste sono caricate; prima non si manda nulla
  * @param overlay l'aspetto della vista overlay, dalla config (WP-138)
+ * @param defaults i valori da cui partono i campi dei comandi (WP-150)
  * @param dims    le dimensioni con dati, tra quelle mostrate ({@link #SHOWN})
  * @param players tutti i giocatori, <b>anche nascosti</b>: li filtra {@link #json}
  */
-public record ConsoleState(String server, boolean ready, HiddenFilter filter, ColorPalette palette, Overlay overlay,
+public record ConsoleState(String server, boolean ready, HiddenFilter filter, ColorPalette palette, Overlay overlay, Defaults defaults,
 		List<DimKey> dims, List<Player> players) {
 	/** Le dimensioni che la pagina mostra. */
 	public static final List<DimKey> SHOWN = List.of(DimKey.OVERWORLD, DimKey.NETHER, DimKey.END);
@@ -36,6 +37,16 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 	 * @param inset lato delle celle dell'Overworld rispetto al lato pieno, 0 < inset ≤ 1
 	 */
 	public record Overlay(float alpha, float inset) {
+	}
+
+	/**
+	 * Dalla config di questa istanza (WP-150): giri e distanze sono di chi comanda, come nel Goal Manager.
+	 *
+	 * @param turns     giri della spirale
+	 * @param spiralGap distanza tra i giri, in chunk
+	 * @param rowGap    distanza tra le righe delle scansioni, in chunk
+	 */
+	public record Defaults(int turns, int spiralGap, int rowGap) {
 	}
 
 	/**
@@ -123,6 +134,11 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 		look.addProperty("alpha", overlay.alpha());
 		look.addProperty("inset", overlay.inset());
 		o.add("overlay", look);
+		JsonObject from = new JsonObject();
+		from.addProperty("turns", defaults.turns());
+		from.addProperty("spiralGap", defaults.spiralGap());
+		from.addProperty("rowGap", defaults.rowGap());
+		o.add("defaults", from);
 		JsonArray d = new JsonArray();
 		dims.forEach(dim -> d.add(dim.id()));
 		o.add("dims", d);

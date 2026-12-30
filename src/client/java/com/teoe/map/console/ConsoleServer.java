@@ -357,6 +357,13 @@ public final class ConsoleServer implements AutoCloseable {
 				method(x, "POST");
 				goal(x);
 			}
+			case "/api/command" -> {
+				if (!auth.valid(session(x))) {
+					throw new StatusException(401);
+				}
+				method(x, "POST");
+				command(x);
+			}
 			case "/favicon.ico" -> {
 				method(x, "GET");
 				x.sendResponseHeaders(204, -1);
@@ -418,21 +425,7 @@ public final class ConsoleServer implements AutoCloseable {
 
 	/** Un goal per un giocatore: aspetta l'esito al più {@value #GOAL_TIMEOUT_MILLIS} ms. */
 	private void goal(HttpExchange x) throws IOException, StatusException {
-		Headers h = x.getRequestHeaders();
-		String host = h.getFirst("Host");
-		List<String> origin = h.get("Origin");
-		if (host == null || origin == null || origin.size() != 1
-				|| !origin.getFirst().equalsIgnoreCase("https://" + host)) {
-			throw new StatusException(403);
-		}
-		String type = h.getFirst("Content-Type");
-		if (type == null || !type.split(";", 2)[0].strip().equalsIgnoreCase("application/json")) {
-			throw new StatusException(415);
-		}
-		byte[] body = x.getRequestBody().readNBytes(MAX_BODY + 1);
-		if (body.length > MAX_BODY) {
-			throw new StatusException(400);
-		}
+		byte[] body = order(x);
 		String player;
 		GoalMessage.Goal goal;
 		try {
@@ -468,6 +461,59 @@ public final class ConsoleServer implements AutoCloseable {
 		boolean overlay = goal.space() == GoalMessage.Space.OVERLAY;
 		json(x, ConsoleState.json(outcome, before.hides(player, overlay, outcome) || now == null
 				|| !now.ready() || now.hides(player, overlay, outcome)));
+	}
+
+	/** Un comando per un giocatore (WP-150): come {@link #goal}. */
+	private void command(HttpExchange x) throws IOException, StatusException {
+		byte[] body = order(x);
+		ConsoleCommand c;
+		try {
+			c = ConsoleCommand.parse(JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject());
+		} catch (RuntimeException e) {
+			throw new StatusException(400);
+		}
+		ConsoleState before = source.state();
+		if (before == null || !before.ready()) {
+			throw new StatusException(503);
+		}
+		if (before.player(c.player()) == null) {
+			json(x, ConsoleState.json(GoalMessage.Outcome.of(GoalMessage.Result.GONE), true));
+			return;
+		}
+		if (!goalSlots.tryAcquire()) {
+			throw new StatusException(429);
+		}
+		GoalMessage.Outcome outcome;
+		try {
+			outcome = outcome(source.command(c.player(), c.order(), o -> {
+			}));
+		} finally {
+			goalSlots.release();
+		}
+		ConsoleState now = source.state();
+		boolean overlay = c.order() instanceof GoalMessage.Add add && add.view() == GoalMessage.Space.OVERLAY;
+		json(x, ConsoleState.json(outcome, before.hides(c.player(), overlay, outcome) || now == null || !now.ready()
+				|| now.hides(c.player(), overlay, outcome)));
+	}
+
+	/** Il corpo di una richiesta che cambia qualcosa nel gioco, dopo i controlli su chi la manda. */
+	private static byte[] order(HttpExchange x) throws IOException, StatusException {
+		Headers h = x.getRequestHeaders();
+		String host = h.getFirst("Host");
+		List<String> origin = h.get("Origin");
+		if (host == null || origin == null || origin.size() != 1
+				|| !origin.getFirst().equalsIgnoreCase("https://" + host)) {
+			throw new StatusException(403);
+		}
+		String type = h.getFirst("Content-Type");
+		if (type == null || !type.split(";", 2)[0].strip().equalsIgnoreCase("application/json")) {
+			throw new StatusException(415);
+		}
+		byte[] body = x.getRequestBody().readNBytes(MAX_BODY + 1);
+		if (body.length > MAX_BODY) {
+			throw new StatusException(400);
+		}
+		return body;
 	}
 
 	private static GoalMessage.Outcome outcome(CompletableFuture<GoalMessage.Outcome> pending) throws StatusException {
