@@ -16,7 +16,7 @@ import org.joml.Matrix3x2fStack;
  * Lo sfondo sotto i chunk (WP-153): il colore del fondo, i motivi della tavolozza (curve di livello, stelle, carta) con
  * una leggera parallasse, l'ombra ai bordi, braci e scintillii. Tutto segue l'opacità dello sfondo della config: a 0 si
  * vede solo il gioco. Un'istanza per la mappa e una per la minimappa, con i motivi in comune ({@link BackdropPattern}):
- * nella mappa curve di livello e nebulosa si trasformano piano. Solo render thread; finché i pixel di un motivo non sono
+ * nella mappa curve di livello e nebulosa si trasformano piano e le stelle luccicano. Solo render thread; finché i pixel di un motivo non sono
  * pronti si vede il solo colore.
  */
 public final class MapBackdrop {
@@ -29,7 +29,7 @@ public final class MapBackdrop {
 
 	private static final PixelTextures TEXTURES = new PixelTextures("backdrop");
 	private static final BackdropPattern CONTOURS = new BackdropPattern(TEXTURES, 66_000_000L, BackdropPixels::contours);
-	private static final BackdropPattern STARS = new BackdropPattern(TEXTURES, 100_000_000L, BackdropPixels::stars);
+	private static final BackdropPattern STARS = new BackdropPattern(TEXTURES, 66_000_000L, BackdropPixels::stars);
 	private static final BackdropPattern PAPER = new BackdropPattern(TEXTURES, 0,
 			(seconds, work, out) -> BackdropPixels.paper(work, out));
 	private static Identifier vignette;
@@ -38,7 +38,7 @@ public final class MapBackdrop {
 	private final boolean flowing;
 
 	/**
-	 * @param flowing {@code true} se curve di livello e nebulosa si muovono (con le animazioni accese); la minimappa
+	 * @param flowing {@code true} se curve di livello e cielo si muovono (con le animazioni accese); la minimappa
 	 *                mostra l'ultimo stato, così in volo non costa niente
 	 */
 	public MapBackdrop(boolean flowing) {

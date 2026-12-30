@@ -192,8 +192,9 @@ their name above.
 - **Styles** (setting, *Style* in the *Visuals* group of the *Map* tab), for the map and the minimap. *Dimensions*, the
   default: every view has its own colors and backdrop, with contour lines in the Overworld, embers in the Nether and stars
   in the End. *Atlas*: leather, gold and verdigris in every view. *Classic*: the plain look of the previous versions.
-  With *Animations* on, the backdrop of the open map slowly shifts and newly discovered chunks glow for a moment. The
-  first two also show a scale in the bottom bar and the north on the minimap. The colors of the chunks and the mod's screenshots don't change with the style.
+  With *Animations* on, the backdrop of the open map slowly shifts, the stars of the End twinkle and newly discovered
+  chunks glow for a moment. The first two also show a scale in the bottom bar and the cardinal points on the minimap. The
+  colors of the chunks and the mod's screenshots don't change with the style.
 - **Hide coordinates** (setting): every coordinate shown by the map becomes `???`, for streaming or recording.
   *Copy coordinates* still copies the real ones. F3, other mods and old chat messages are not hidden.
 - <a name="hidden-areas"></a>**Hidden areas**, for screenshots and screen sharing (your base, for example): select an

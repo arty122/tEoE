@@ -29,6 +29,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.phys.Vec3;
@@ -76,8 +77,10 @@ public final class Minimap {
 	private static final Minimap INSTANCE = new Minimap();
 	private static final Identifier HUD_ID = Identifier.fromNamespaceAndPath(TeoeMapClient.MOD_ID, "minimap");
 	private static final int BORDER = 0xFF0B0E13;
-	/** Lato della targhetta del nord (WP-153). */
-	private static final int NORTH_SIZE = 9;
+	/** Larghezza delle targhette dei punti cardinali (WP-153), alte un pixel in più. */
+	private static final int CARDINAL_SIZE = 9;
+	/** Di quanto le targhette escono dal quadrato: con l'ombra stanno giuste nel margine. */
+	private static final int CARDINAL_OUT = 3;
 	/** Lato delle icone degli effetti di stato vanilla ({@code Gui.renderEffects}). */
 	private static final int EFFECT_ICON_SIZE = 24;
 	/** Distanza tra la riga degli effetti positivi e quella dei negativi. */
@@ -198,7 +201,7 @@ public final class Minimap {
 
 	/**
 	 * La cornice degli stili nuovi (WP-153), nel margine attorno al quadrato: ombra, bordo del tema con gli angoli
-	 * d'accento e la targhetta col nord in alto al centro.
+	 * d'accento e i punti cardinali a metà dei lati, il nord nel colore d'accento.
 	 */
 	private static void frame(GuiCanvas g, Font font, MinimapLayout.Rect r) {
 		int x0 = r.x() - 1;
@@ -208,10 +211,18 @@ public final class Minimap {
 		g.renderOutline(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2, 0x50000000);
 		g.renderOutline(x0, y0, x1 - x0, y1 - y0, MapTheme.border());
 		MapTheme.brackets(g, x0, y0, x1, y1, r.size() / 9, MapTheme.palette().ornament());
-		int nx = r.x() + (r.size() - NORTH_SIZE) / 2;
-		int ny = r.y() - 3;
-		MapTheme.panel(g, nx, ny, nx + NORTH_SIZE, ny + NORTH_SIZE + 1, MapTheme.tooltipColor(), MapTheme.border());
-		g.drawString(font, "N", nx + 2, ny + 1, MapTheme.accent(), false);
+		int midX = r.x() + (r.size() - CARDINAL_SIZE) / 2;
+		int midY = r.y() + (r.size() - CARDINAL_SIZE - 1) / 2;
+		cardinal(g, font, "south", midX, r.bottom() + CARDINAL_OUT - CARDINAL_SIZE - 1, MapTheme.TEXT);
+		cardinal(g, font, "west", r.x() - CARDINAL_OUT, midY, MapTheme.TEXT);
+		cardinal(g, font, "east", r.right() + CARDINAL_OUT - CARDINAL_SIZE, midY, MapTheme.TEXT);
+		cardinal(g, font, "north", midX, r.y() - CARDINAL_OUT, MapTheme.accent());
+	}
+
+	/** La targhetta con la lettera (tradotta) di un punto cardinale. */
+	private static void cardinal(GuiCanvas g, Font font, String name, int x, int y, int argb) {
+		MapTheme.panel(g, x, y, x + CARDINAL_SIZE, y + CARDINAL_SIZE + 1, MapTheme.tooltipColor(), MapTheme.border());
+		g.drawString(font, Component.translatable("teoe_map.cardinal." + name), x + 2, y + 1, argb, false);
 	}
 
 	/**

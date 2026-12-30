@@ -4,7 +4,7 @@ import java.util.Random;
 
 /**
  * I motivi dello sfondo della mappa (WP-153), immagini quadrate di lato {@link #SIZE} che si affiancano senza
- * giunte, bianche con l'alpha del motivo (il colore lo dà la tavolozza). Curve e nebulosa cambiano nel tempo
+ * giunte, bianche con l'alpha del motivo (il colore lo dà la tavolozza). Curve, nebulosa e stelle cambiano nel tempo
  * ({@link FlowNoise}). Java puro e deterministico.
  */
 final class BackdropPixels {
@@ -16,19 +16,19 @@ final class BackdropPixels {
 	private static final int INDEX_EVERY = 4;
 	private static final int STARS = 520;
 	/** Quanto ruotano in media i gradienti del rilievo e della nebulosa, in radianti al secondo. */
-	private static final double TURN = 0.07;
-	private static final double NEBULA_TURN = 0.12;
+	private static final double TURN = 0.1;
+	private static final double NEBULA_TURN = 0.17;
 	/** Di quanti livelli sale il rilievo al secondo. */
-	private static final double RISE = 0.12;
+	static final double RISE = 0.17;
 
 	private static final FlowNoise RELIEF = new FlowNoise(new Random(153), 3, 3);
 	private static final FlowNoise NEBULA;
-	private static final int[] STAR_ALPHA;
+	private static final Star[] SKY;
 
 	static {
 		Random random = new Random(1531);
 		NEBULA = new FlowNoise(random, 2, 5);
-		STAR_ALPHA = starAlpha(random);
+		SKY = sky(random);
 	}
 
 	private BackdropPixels() {
@@ -63,29 +63,40 @@ final class BackdropPixels {
 		}
 	}
 
-	/** Un cielo: una nebulosa appena visibile, che all'istante {@code seconds} ha preso un'altra forma, e le stelle. */
+	/**
+	 * Un cielo: una nebulosa appena visibile, che all'istante {@code seconds} ha preso un'altra forma, e le stelle, ferme
+	 * al loro posto, che si accendono e si affievoliscono ognuna col suo ritmo.
+	 */
 	static void stars(double seconds, float[] cloud, int[] out) {
 		NEBULA.at(seconds * NEBULA_TURN, cloud);
 		for (int i = 0; i < out.length; i++) {
-			out[i] = pixel(Math.max(Math.round(cloud[i] * 110), STAR_ALPHA[i]));
+			out[i] = pixel(Math.round(cloud[i] * 110));
+		}
+		for (Star s : SKY) {
+			double light = 0.75 + 0.55 * Math.sin(2 * Math.PI * (seconds / s.period() + s.phase()));
+			int alpha = Math.min(255, (int) Math.round(s.alpha() * light));
+			put(out, s.x(), s.y(), alpha);
+			if (s.alpha() > 200) { // le più luminose, a croce
+				put(out, s.x() - 1, s.y(), alpha / 3);
+				put(out, s.x() + 1, s.y(), alpha / 3);
+				put(out, s.x(), s.y() - 1, alpha / 3);
+				put(out, s.x(), s.y() + 1, alpha / 3);
+			}
 		}
 	}
 
-	/** Le stelle fisse, le più luminose a croce: solo l'alpha. */
-	private static int[] starAlpha(Random random) {
-		int[] out = new int[SIZE * SIZE];
+	/** Una stella: posto, luminosità media, periodo del luccichio in secondi e sua fase (0..1). */
+	private record Star(int x, int y, int alpha, double period, double phase) {
+	}
+
+	private static Star[] sky(Random random) {
+		Star[] out = new Star[STARS];
 		for (int i = 0; i < STARS; i++) {
 			int x = random.nextInt(SIZE);
 			int y = random.nextInt(SIZE);
 			float light = random.nextFloat();
 			int alpha = Math.round(50 + 205 * light * light * light); // tante fioche, poche luminose
-			put(out, x, y, alpha);
-			if (alpha > 200) {
-				put(out, x - 1, y, alpha / 3);
-				put(out, x + 1, y, alpha / 3);
-				put(out, x, y - 1, alpha / 3);
-				put(out, x, y + 1, alpha / 3);
-			}
+			out[i] = new Star(x, y, alpha, 2.5 + 3.5 * (i * 0.618034 % 1), i * 0.754878 % 1);
 		}
 		return out;
 	}
@@ -115,7 +126,7 @@ final class BackdropPixels {
 
 	private static void put(int[] out, int x, int y, int alpha) {
 		int i = Math.floorMod(y, SIZE) * SIZE + Math.floorMod(x, SIZE);
-		out[i] = Math.max(out[i], alpha);
+		out[i] = pixel(Math.max(out[i] >>> 24, alpha));
 	}
 
 	private static int pixel(int alpha) {
