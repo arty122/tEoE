@@ -22,6 +22,13 @@ public final class ConsoleStrings {
 			PAGE + "result.enter", PAGE + "result.paused", PAGE + "result.follower", PAGE + "result.disabled",
 			PAGE + "result.notready", PAGE + "result.wrongdim", PAGE + "result.toomany", PAGE + "result.gone",
 			PAGE + "result.refused", PAGE + "result.timeout",
+			// strumenti d'area (WP-151): dove il testo del gioco è lo stesso si usa quello
+			PAGE + "goals.area.gap", PAGE + "goals.area.scan", PAGE + "goals.area.trails", PAGE + "goals.area.delete",
+			PAGE + "goals.area.first", PAGE + "goals.area.second", PAGE + "goals.area.wait", PAGE + "goals.area.hidden",
+			PAGE + "goals.area.done", "teoe_map.action.nav_scan_area", "teoe_map.action.nav_scan_nether_trails",
+			"teoe_map.goals.tool.delete", "teoe_map.goals.unavailable.overlay_only", "teoe_map.goals.remote.planning",
+			"teoe_map.goals.remote.busy", "teoe_map.goals.remote.too_large", "teoe_map.goals.remote.no_trail",
+			"teoe_map.goals.deleted", "teoe_map.goals.deleted.none", "teoe_map.select.size",
 			PAGE + "kind.other", "teoe_map.nav.kind.goto", "teoe_map.nav.kind.spiral", "teoe_map.nav.kind.area_scan",
 			"teoe_map.nav.kind.trail_scan", "teoe_map.nav.kind.finish", "teoe_map.action.nav_follow",
 			"teoe_map.nav.state.running", "teoe_map.nav.state.paused", "teoe_map.nav.state.waiting",

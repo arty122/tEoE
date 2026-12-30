@@ -444,6 +444,23 @@ the page warns you before sending.
 - Update **all the instances**: if the player's instance or the hub runs an older version of the mod, goals get no
   answer. Everything else keeps working.
 
+**Area tools.** *Load the area*, *Load the Nether trails in the OW* and *Delete goals* work on the queues of the player
+chosen in the list, like in the game but only with a rectangle. Pick the tool, click or tap one corner, then the
+opposite one: the command starts right away, **without asking, also for *Delete goals***. Between the two corners you can
+move and zoom the map; the size in chunks is written next to the rectangle, which follows the mouse, or the center of the
+map on a touch screen. `Esc` or a right click cancels the first corner, then the tool; choosing the tool again turns it
+off.
+
+- *Load the Nether trails in the OW* works only in the overlay; elsewhere it is gray, and clicking it tells why.
+- *Distance between the rows* starts from the option of the instance that answers (*Navigation* tab) and goes from 1 to 64
+  chunks. The size limits are the ones of the player's instance.
+- The path over the trails takes a while: the page first says that it is being computed, then how it ended.
+- From the keyboard, with the map focused: arrows move it (faster with `Shift`), `+` and `-` zoom, `Enter` puts a corner
+  at the center.
+- *Delete goals* also removes the goals inside hidden areas, which the page cannot show. The number of removed goals can
+  therefore tell that there were some.
+- For a player in a hidden area the tools are off.
+
 **Hidden areas** of the instance that answers are removed before anything is sent: no chunks and, unlike in the game,
 no players either (they stay in the list as *position hidden*, without goal, distance or time). A goal inside a hidden
 area is shown only as *goal hidden*. Hidden areas are not shared, so every instance hides

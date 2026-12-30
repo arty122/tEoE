@@ -163,6 +163,7 @@
 		server = '';
 		failures = 0;
 		closeGoal();
+		resetArea();
 		say('');
 		sending = false;
 		renderPlayers();
@@ -235,6 +236,7 @@
 				}
 			}
 			updatePlayers(s.players);
+			updateArea(s);
 			updateQueues();
 			renderGoal();
 			if (!centered) {
@@ -530,6 +532,7 @@
 		});
 		sections.forEach(s => s.remove());
 		set($('queues-more'), queues?.omitted ? page('queues.more', group(queues.omitted)) : '');
+		renderCommands(); // PROVVISORIO WP-150, che ha la stessa riga
 	}
 
 	function fillQueue(ol, q, here) {
@@ -722,6 +725,7 @@
 		for (const b of $('views').children) {
 			b.setAttribute('aria-pressed', String(b.dataset.view === view.kind.id));
 		}
+		renderCommands(); // alcuni strumenti valgono solo in certe viste
 	}
 
 	/** La vista di una sola dimensione, undefined se la pagina non la mostra. */
@@ -937,6 +941,7 @@
 			}
 		}
 		drawMark(w, h, s, dpr);
+		drawArea(w, h, s, dpr);
 		if (moving) {
 			redraw();
 		}
@@ -1556,6 +1561,422 @@
 	canvas.addEventListener('pointerleave', () => {
 		$('coords').textContent = '';
 	});
+
+	// ---------------------------------------------------------------- strumenti d'area (WP-151)
+
+	const MAX_CHUNK = 30_000_000 / 16; // come GoalMessage
+	const SENT_TIME = 1500; // ms per cui l'area mandata resta sulla mappa dopo la risposta
+	const KEY_STEP = 60; // pixel per ogni freccia; con Maiusc quattro volte
+
+	/** Gli strumenti: `scan` = con la distanza tra le righe; `overlay` = solo da quella vista, come nel gioco. */
+	const AREA_TOOLS = [
+		{id: 'scan_area', scan: true, name: 'action.nav_scan_area', tip: () => page('goals.area.scan')},
+		{id: 'scan_trails', scan: true, overlay: true, name: 'action.nav_scan_nether_trails',
+			tip: () => page('goals.area.trails')},
+		{id: 'delete_area', scan: false, name: 'goals.tool.delete', tip: () => page('goals.area.delete')},
+	];
+
+	let corner = null; // il primo angolo, in chunk della vista: {x, z, kind, tool, player}
+	let mouse = null; // il puntatore del mouse sulla mappa, in pixel; null = dita o tastiera, conta il centro
+	let sent = null; // l'area appena mandata: {a, b, kind, tool}
+	let areaBusy = false;
+	let gapTouched = false; // la distanza l'ha scritta chi guarda: non segue più la config
+	let late = []; // gli esiti definitivi ancora sullo schermo: {id, text, error, until}
+
+	/** Lo strumento scelto, se è d'area. */
+	const areaTool = () => AREA_TOOLS.includes(tool) ? tool : null;
+
+	/** Perché lo strumento non si può usare adesso, null se si può. */
+	function areaBlocked(t) {
+		const p = players.get(selected);
+		return !p ? page('loading') : p.hidden ? page('goals.area.hidden', p.name)
+			: t.overlay && view.kind.shows.length < 2 ? text('goals.unavailable.overlay_only') : null;
+	}
+
+	/**
+	 * Il primo angolo, se vale ancora: con un'altra vista le coordinate sono altre, e con un altro giocatore (quello di prima
+	 * può essere uscito) il secondo tocco agirebbe sulle code sbagliate.
+	 */
+	function firstCorner() {
+		if (corner && (corner.tool !== areaTool() || corner.kind !== view.kind || corner.player !== selected)) {
+			corner = null;
+		}
+		return corner;
+	}
+
+	/** A ogni stato: distanza di partenza ed esiti definitivi. */
+	function updateArea(s) {
+		if (!gapTouched) {
+			$('area-gap').value = s.defaults.rowGap;
+		}
+		if (s.outcomes) {
+			showLate(s.outcomes);
+		}
+	}
+
+	/** Riallinea angolo e suggerimento a vista, giocatore e strumento: la chiama `renderCommands`. */
+	function renderArea() {
+		if (areaTool() && areaBlocked(areaTool())) {
+			selectTool(null); // richiama questa
+			return;
+		}
+		const t = areaTool();
+		canvas.classList.toggle('area', t !== null);
+		$('area').hidden = !t;
+		redraw();
+		if (!t) {
+			corner = null;
+			return;
+		}
+		$('area-gap-row').hidden = !t.scan;
+		set($('area-hint'), areaBusy ? page('goals.area.wait') : firstCorner() ? page('goals.area.second', selectedName)
+			: `${t.tip()} ${page('goals.area.first', selectedName)}`);
+	}
+
+	function resetArea() {
+		selectTool(null);
+		corner = null;
+		sent = null;
+		areaBusy = false;
+		gapTouched = false;
+		late = [];
+	}
+
+	/** Annulla un livello: il primo angolo, poi lo strumento. */
+	function cancelArea() {
+		if (firstCorner()) {
+			corner = null;
+			renderArea();
+		} else {
+			selectTool(null);
+		}
+	}
+
+	/** Il chunk della vista sotto un pixel della pagina. */
+	function chunkAt(cx, cy) {
+		const at = blockAt(cx, cy);
+		const chunk = v => Math.max(-MAX_CHUNK, Math.min(MAX_CHUNK, Math.floor(v / 16)));
+		return {x: chunk(at.x), z: chunk(at.z)};
+	}
+
+	/** Il chunk sotto il mouse, o quello al centro della mappa. */
+	function aimedChunk() {
+		const r = canvas.getBoundingClientRect();
+		return mouse ? chunkAt(mouse.x, mouse.y) : chunkAt(r.left + r.width / 2, r.top + r.height / 2);
+	}
+
+	/** Un click, un tocco o Invio con uno strumento d'area: il primo angolo, o il secondo e il comando parte. */
+	function areaTap(at) {
+		const t = areaTool();
+		if (!t || areaBusy) {
+			return;
+		}
+		if (t.scan && !$('area-gap').reportValidity()) { // dice i limiti; l'angolo resta
+			return;
+		}
+		const from = firstCorner();
+		if (from) {
+			corner = null;
+			sendArea(t, from, at);
+		} else {
+			corner = {...at, kind: view.kind, tool: t, player: selected};
+		}
+		renderArea();
+	}
+
+	async function sendArea(t, a, b) {
+		const mine = epoch;
+		const name = selectedName;
+		const body = {action: t.id, space: a.kind.shows.length > 1 ? 'overlay' : a.kind.space,
+			x1: a.x, z1: a.z, x2: b.x, z2: b.z};
+		if (t.scan) {
+			body.gap = $('area-gap').valueAsNumber;
+		}
+		const shown = {a, b, kind: a.kind, tool: t};
+		sent = shown;
+		areaBusy = true;
+		const answer = await command(body);
+		if (mine !== epoch) {
+			return;
+		}
+		areaBusy = false;
+		renderArea();
+		if (answer) {
+			// L'esito definitivo può essere già arrivato con lo stato: "in calcolo" non lo copre.
+			const early = late.find(l => l.id === answer.id);
+			say(...early ? [early.text, early.error] : areaText(name, answer));
+		}
+		setTimeout(() => {
+			if (sent === shown) {
+				sent = null;
+				redraw();
+			}
+		}, SENT_TIME);
+	}
+
+	/** Testo di un esito, e se è un rifiuto. Quelli comuni a tutti i comandi li scrive `resultText`. */
+	function areaText(name, a) {
+		switch (a.result) {
+			case 'planning': return [text('goals.remote.planning', name), false];
+			case 'busy': return [text('goals.remote.busy', name), true];
+			case 'too_large': return [text('goals.remote.too_large', name), true];
+			case 'no_trail': return [text('goals.remote.no_trail', name), true];
+			case 'done': return [a.goals === undefined ? page('goals.area.done', name) // di un giocatore nascosto non si sa altro
+				: `${name}: ${a.goals > 0 ? text('goals.deleted', group(a.goals), group(a.tasks)) : text('goals.deleted.none')}`, false];
+			default: return [resultText(name, a), a.result !== 'added'];
+		}
+	}
+
+	/** Gli esiti definitivi: solo le trail del Nether ne hanno uno. Più di uno insieme, uno per riga. */
+	function showLate(outcomes) {
+		const now = performance.now();
+		late = late.filter(l => l.until > now);
+		for (const o of outcomes) {
+			const [message, error] = areaText(o.name, o);
+			late.push({id: o.id, text: `${text('nav.kind.trail_scan')} · ${message}`, error, until: now + RESULT_TIME});
+		}
+		say(late.map(l => l.text).join('\n'), late.some(l => l.error));
+	}
+
+	/** Il rettangolo tra i due angoli con la sua grandezza, e il centro della mappa se è lui che conta. */
+	function drawArea(w, h, s, dpr) {
+		const t = areaTool();
+		const a = firstCorner();
+		const area = a ? {a, b: aimedChunk(), tool: t} : sent?.kind === view.kind ? sent : null;
+		ctx.save();
+		if (area) {
+			// oltre i bordi dello schermo non serve: da vicino un lato può essere di milioni di pixel
+			const m = 10 * dpr;
+			const px = v => Math.max(-m, Math.min(w + m, (v * 16 - view.x) * s + w / 2));
+			const pz = v => Math.max(-m, Math.min(h + m, (v * 16 - view.z) * s + h / 2));
+			const [x0, x1] = [px(Math.min(area.a.x, area.b.x)), px(Math.max(area.a.x, area.b.x) + 1)];
+			const [z0, z1] = [pz(Math.min(area.a.z, area.b.z)), pz(Math.max(area.a.z, area.b.z) + 1)];
+			const color = area.tool.scan ? '#5ad1ff' : '#ff7b72';
+			ctx.globalAlpha = 0.18;
+			ctx.fillStyle = color;
+			ctx.fillRect(x0, z0, x1 - x0, z1 - z0);
+			ctx.globalAlpha = 1;
+			for (const [c, width] of [['rgba(0, 0, 0, 0.7)', 4], [color, 2]]) {
+				ctx.strokeStyle = c;
+				ctx.lineWidth = width * dpr;
+				ctx.strokeRect(x0, z0, x1 - x0, z1 - z0);
+			}
+			drawAreaSize(area, area.b.x < area.a.x ? x0 : x1, area.b.z < area.a.z ? z0 : z1, w, h, dpr);
+		}
+		if (t && !mouse && (a || canvas.matches(':focus-visible'))) {
+			ctx.beginPath();
+			for (const [dx, dy] of [[1, 0], [0, 1]]) {
+				ctx.moveTo(w / 2 - dx * 9 * dpr, h / 2 - dy * 9 * dpr);
+				ctx.lineTo(w / 2 + dx * 9 * dpr, h / 2 + dy * 9 * dpr);
+			}
+			for (const [c, width] of [['#000000', 4], ['#ffffff', 1.5]]) {
+				ctx.strokeStyle = c;
+				ctx.lineWidth = width * dpr;
+				ctx.stroke();
+			}
+		}
+		ctx.restore();
+	}
+
+	/** La grandezza accanto al secondo angolo (x, z), fuori dal rettangolo, sempre dentro lo schermo. */
+	function drawAreaSize({a, b}, x, z, w, h, dpr) {
+		const [cx, cz] = [Math.abs(a.x - b.x) + 1, Math.abs(a.z - b.z) + 1];
+		const label = text('select.size', group(cx), group(cz), group(cx * 16), group(cz * 16));
+		ctx.font = `${13 * dpr}px system-ui, sans-serif`;
+		ctx.textAlign = 'left';
+		ctx.textBaseline = 'middle';
+		const width = ctx.measureText(label).width;
+		const gap = 14 * dpr;
+		const tx = Math.max(gap, Math.min(w - width - gap, b.x < a.x ? x - width : x));
+		const tz = Math.max(gap, Math.min(h - gap, b.z < a.z ? z - gap : z + gap));
+		ctx.lineWidth = 4 * dpr;
+		ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+		ctx.strokeText(label, tx, tz);
+		ctx.fillStyle = '#ffffff';
+		ctx.fillText(label, tx, tz);
+	}
+
+	$('area-gap').addEventListener('input', () => {
+		gapTouched = true;
+	});
+
+	canvas.addEventListener('pointermove', e => {
+		if (e.pointerType === 'mouse') {
+			mouse = {x: e.clientX, y: e.clientY};
+			if (areaTool()) {
+				redraw();
+			}
+		}
+	});
+	canvas.addEventListener('focus', () => {
+		if (canvas.matches(':focus-visible')) {
+			mouse = null; // da tastiera conta il centro, anche col mouse fermo sulla mappa
+			redraw();
+		}
+	});
+	canvas.addEventListener('pointerleave', () => {
+		if (mouse) {
+			mouse = null;
+			redraw();
+		}
+	});
+	canvas.addEventListener('pointerdown', e => {
+		if (e.pointerType !== 'mouse') {
+			mouse = null;
+		}
+		if (areaTool()) {
+			cancelPress(); // il dito fermo non apre il modulo
+		}
+	});
+
+	// In cattura, prima di chi apre il modulo del goal: con uno strumento d'area clic destro e Invio sono suoi.
+	canvas.addEventListener('contextmenu', e => {
+		if (areaTool()) {
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			if (pointers.size === 0) { // il tocco lungo di Android non annulla
+				cancelArea();
+			}
+		}
+	}, true);
+	canvas.addEventListener('keydown', e => {
+		if (areaTool() && e.key === 'Enter') {
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			if (!e.repeat) {
+				areaTap(aimedChunk());
+			}
+		}
+	}, true);
+	document.addEventListener('keydown', e => {
+		if (e.key === 'Escape' && areaTool() && !goalKind) {
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			cancelArea();
+		}
+	}, true);
+
+	// Con il fuoco sulla mappa le frecce la spostano, + e − cambiano lo zoom: senza, da tastiera un'area non si sceglie.
+	canvas.addEventListener('keydown', e => {
+		const step = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[e.key];
+		const factor = {'+': 1.25, '-': 0.8}[e.key];
+		if (e.ctrlKey || e.altKey || e.metaKey || !step && !factor) {
+			return;
+		}
+		e.preventDefault();
+		mouse = null;
+		if (step) {
+			const pixels = KEY_STEP * (e.shiftKey ? 4 : 1);
+			stopFollowing();
+			view.x += step[0] * pixels / view.scale;
+			view.z += step[1] * pixels / view.scale;
+			redraw();
+		} else {
+			const r = canvas.getBoundingClientRect();
+			zoom(factor, r.left + r.width / 2, r.top + r.height / 2);
+		}
+	});
+
+	// ---- PROVVISORIO WP-150: da qui a "fine" lo sostituiscono la barra, l'invio e il tocco del WP-150. La sua barra deve
+	// aggiungere AREA_TOOLS, guardare areaBlocked e chiamare renderArea; il suo tocco, con uno strumento d'area, areaTap.
+
+	let tool = null;
+	const TOOLS = [...AREA_TOOLS];
+
+	function selectTool(id) {
+		tool = TOOLS.find(t => t.id === id) ?? null;
+		renderCommands();
+	}
+
+	function renderCommands() {
+		const bar = $('tools');
+		if (bar.children.length === 0) {
+			bar.append(...TOOLS.map(t => {
+				const b = document.createElement('button');
+				b.type = 'button';
+				b.dataset.tool = t.id;
+				b.textContent = text(t.name);
+				b.addEventListener('click', e => {
+					const why = areaBlocked(t);
+					if (why) {
+						say(why, true); // sul telefono non c'è il tooltip
+						return;
+					}
+					if ($('goal-result').classList.contains('error')) {
+						say(''); // il motivo di uno strumento spento non vale per questo
+					}
+					selectTool(tool === t ? null : t.id);
+					if (tool && e.detail === 0) {
+						canvas.focus(); // scelto da tastiera: si continua sulla mappa
+					}
+				});
+				return b;
+			}));
+		}
+		for (const b of bar.children) {
+			const t = TOOLS.find(e => e.id === b.dataset.tool);
+			const why = areaBlocked(t);
+			b.setAttribute('aria-pressed', String(tool === t));
+			b.setAttribute('aria-disabled', String(why !== null));
+			b.title = why ?? t.tip();
+		}
+		renderArea();
+	}
+
+	async function command(body) {
+		const mine = epoch;
+		const name = selectedName;
+		say(page('goals.area.wait'));
+		let message;
+		try {
+			const r = await fetch('/api/command', {
+				method: 'POST',
+				headers: {'Content-Type': 'application/json'},
+				body: JSON.stringify({player: selected, ...body}),
+			});
+			const answer = r.ok ? await r.json() : null;
+			if (mine !== epoch) {
+				return null;
+			}
+			if (r.status === 401) {
+				leave();
+				return null;
+			}
+			if (answer) {
+				say(resultText(name, answer), answer.result !== 'added');
+				return answer;
+			}
+			message = r.status === 429 ? page('result.toomany') : r.status === 503 ? page('error.network')
+				: page('result.refused', name);
+		} catch {
+			if (mine !== epoch) {
+				return null;
+			}
+			message = page('result.timeout', name); // caduta la connessione: non si sa se è arrivato
+		}
+		say(message, true);
+		return null;
+	}
+
+	let tap = null; // un click o un tocco che non è diventato un trascinamento: {id, x, y}
+	canvas.addEventListener('pointerdown', e => {
+		tap = tool && pointers.size === 1 && e.button === 0 ? {id: e.pointerId, x: e.clientX, y: e.clientY} : null;
+	});
+	canvas.addEventListener('pointermove', e => {
+		if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) >= PRESS_SLOP) {
+			tap = null;
+		}
+	});
+	canvas.addEventListener('pointercancel', () => {
+		tap = null;
+	});
+	canvas.addEventListener('pointerup', e => {
+		if (tap?.id === e.pointerId) {
+			areaTap(chunkAt(e.clientX, e.clientY));
+		}
+		tap = null;
+	});
+	// ---- fine
 
 	// ---------------------------------------------------------------- avvio
 

@@ -157,6 +157,30 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 #goal-result:empty { padding: 0; }
 #goal-result.error { color: var(--error); }
 
+/* ---- strumenti d'area (WP-151) */
+#area { display: grid; gap: 8px; padding: 0 10px 8px; font-size: 13px; }
+#area-hint { color: var(--dim); overflow-wrap: anywhere; }
+#area-gap-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#area-gap {
+	width: 72px;
+	padding: 5px 8px;
+	font: inherit;
+	font-size: 16px; /* come nel modulo */
+	color: var(--text);
+	background: #1b1b22;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+}
+#area-gap:invalid { border-color: var(--error); }
+#map.area { cursor: crosshair; }
+#map.area.dragging { cursor: grabbing; }
+#goal-result { white-space: pre-line; } /* più esiti definitivi insieme, uno per riga */
+/* ---- PROVVISORIO WP-150: la barra degli strumenti */
+#tools { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; }
+#tools button { padding: 6px 10px; font-size: 13px; background: transparent; }
+#tools button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+/* ---- fine */
+
 #coords, #banner {
 	position: absolute;
 	bottom: 10px;

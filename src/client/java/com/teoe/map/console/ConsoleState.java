@@ -2,6 +2,7 @@ package com.teoe.map.console;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.teoe.map.core.DimKey;
 import com.teoe.map.link.GoalMessage;
 import com.teoe.map.link.PlayerActivity;
@@ -123,8 +124,35 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 		return p.queues() == null ? null : p.queues().json(filter);
 	}
 
+	/**
+	 * PROVVISORIO WP-150, che ha lo stesso metodo. Un'area scelta nell'overlay va sempre nella coda dell'Overworld: che non
+	 * sia quella del giocatore non dice niente di nascosto.
+	 */
+	boolean hides(String id, GoalMessage.Order order, GoalMessage.Outcome o) {
+		return hides(id, order instanceof GoalMessage.Add add && add.view() == GoalMessage.Space.OVERLAY
+				&& !(add.action() instanceof GoalMessage.ScanArea || add.action() instanceof GoalMessage.ScanTrails), o);
+	}
+
+	/** Come {@link #json(GoalMessage.Outcome, boolean)}, a cui si può aggiungere altro (WP-151). */
+	static JsonObject answer(GoalMessage.Outcome o, boolean hidden) {
+		JsonObject out = JsonParser.parseString(json(o, hidden)).getAsJsonObject();
+		if (!hidden && o.result() == GoalMessage.Result.DONE) { // PROVVISORIO WP-150: goal e azioni tolti li scrive json
+			out.addProperty("goals", o.goals());
+			out.addProperty("tasks", o.tasks());
+		}
+		return out;
+	}
+
 	/** La risposta di {@code /api/state}. */
 	String json(TileChanges.Since changes) {
+		return json(changes, List.of());
+	}
+
+	/**
+	 * @param late gli esiti definitivi arrivati per chi chiede (WP-151), ognuno con le regole delle aree nascoste di
+	 *             questo stato: durante il calcolo il giocatore può esserci entrato
+	 */
+	String json(TileChanges.Since changes, List<LateOutcomes.Late> late) {
 		JsonObject o = new JsonObject();
 		o.addProperty("server", server);
 		o.addProperty("ready", ready);
@@ -157,6 +185,16 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 		}
 		o.add("players", p);
 		o.add("tiles", t);
+		if (!late.isEmpty()) {
+			JsonArray outcomes = new JsonArray();
+			for (LateOutcomes.Late l : late) {
+				JsonObject a = answer(l.outcome(), hides(l.player(), l.order(), l.outcome()));
+				a.addProperty("id", l.id());
+				a.addProperty("name", l.name());
+				outcomes.add(a);
+			}
+			o.add("outcomes", outcomes);
+		}
 		return o.toString();
 	}
 
