@@ -1,14 +1,60 @@
+/*
+ * L'atmosfera di ogni vista (WP-154): `data-theme` su <html>, messo da app.js, è l'id della vista. I colori sono gli stessi
+ * della mappa del gioco. Registrate, le variabili sfumano da sole al cambio di vista: per questo i singoli elementi non
+ * hanno transizioni di colore loro, che partirebbero in ritardo. Un browser senza @property cambia di colpo.
+ * I colori che portano informazione (--warning, --error e quelli disegnati sulla mappa) non dipendono dalla vista.
+ */
+@property --bg { syntax: "<color>"; inherits: true; initial-value: #0c1420; }
+@property --panel { syntax: "<color>"; inherits: true; initial-value: #121a26; }
+@property --solid { syntax: "<color>"; inherits: true; initial-value: #121a26; }
+@property --border { syntax: "<color>"; inherits: true; initial-value: #2f4257; }
+@property --dim { syntax: "<color>"; inherits: true; initial-value: #a3b4c7; }
+@property --accent { syntax: "<color>"; inherits: true; initial-value: #5ec8f0; }
+
 :root {
-	--bg: #101014;
-	--panel: rgba(24, 24, 30, 0.88);
-	--border: #3a3a46;
+	--bg: #0c1420;
+	--panel: rgba(18, 26, 38, 0.88);
+	--solid: #121a26; /* il pannello dove sotto non si deve vedere nulla */
+	--border: #2f4257;
+	--dim: #a3b4c7;
+	--accent: #5ec8f0;
 	--text: #ececf0;
-	--dim: #a3a3b0;
-	--accent: #ffa23c;
+	--warning: #ffa23c;
 	--error: #ff7b72;
+	--gloss: linear-gradient(rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0) 56px); /* il riflesso in alto */
+	--edge: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+	--lift: var(--edge), 0 6px 14px rgba(0, 0, 0, 0.4);
+	--atlas: "Iowan Old Style", "Palatino Linotype", Palatino, "URW Palladio L", "P052", Georgia, "Noto Serif", serif;
 	font: 15px/1.4 system-ui, sans-serif;
 	color: var(--text);
 	background: var(--bg);
+	scrollbar-color: var(--border) transparent;
+	scrollbar-width: thin;
+	transition: --bg 250ms, --panel 250ms, --solid 250ms, --border 250ms, --dim 250ms, --accent 250ms;
+}
+:root[data-theme="the_nether"] {
+	--bg: #1a0b0c;
+	--panel: rgba(31, 18, 19, 0.88);
+	--solid: #1f1213;
+	--border: #4f2e2e;
+	--dim: #c9aaa5;
+	--accent: #ff7a66;
+}
+:root[data-theme="overlay"] {
+	--bg: #0e1418;
+	--panel: rgba(18, 28, 31, 0.88);
+	--solid: #121c1f;
+	--border: #2c4a4a;
+	--dim: #a1b8b6;
+	--accent: #6fe0cf;
+}
+:root[data-theme="the_end"] {
+	--bg: #110c1c;
+	--panel: rgba(25, 19, 38, 0.88);
+	--solid: #191326;
+	--border: #443553;
+	--dim: #b8abca;
+	--accent: #f29be8;
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -18,33 +64,52 @@ html, body { height: 100%; overflow: hidden; }
 button {
 	font: inherit;
 	color: var(--text);
-	background: var(--panel);
+	background: var(--gloss), var(--panel);
 	border: 1px solid var(--border);
 	border-radius: 6px;
+	box-shadow: var(--edge);
 	padding: 8px 14px;
 	cursor: pointer;
 }
 button:hover { border-color: var(--dim); }
 button:disabled, button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+button:active:not(:disabled, [aria-disabled="true"]) { transform: translateY(1px); }
 button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+/* il bottone principale di un modulo */
+#enter, #goal-add { color: var(--bg); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+#enter:hover, #goal-add:hover { border-color: var(--text); }
+h1, h2 { font-family: var(--atlas); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-#login { height: 100%; display: grid; place-items: center; padding: 16px; overflow: auto; }
-#login-form { width: min(360px, 100%); display: grid; gap: 12px; }
-#login h1 { font-size: 22px; font-weight: 600; }
+/* lo sfondo della vista: il motivo e, sopra, quello che si muove; tutti e due sotto la mappa */
+#backdrop, #ambient { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+#login { position: relative; height: 100%; display: grid; place-items: safe center center; padding: 16px; overflow: auto; }
+#login-form {
+	width: min(380px, 100%);
+	display: grid;
+	gap: 12px;
+	padding: 28px 28px 14px; /* sotto c'è già la riga vuota dell'errore */
+	background: var(--gloss), var(--panel);
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	box-shadow: var(--edge), 0 18px 50px rgba(0, 0, 0, 0.55);
+}
+#emblem { display: block; width: 104px; height: 104px; margin: 0 auto -2px; color: var(--accent); }
+#login h1 { font-size: 27px; font-weight: 500; line-height: 1.2; text-align: center; margin-bottom: 10px; }
 #token {
 	font: inherit;
+	font-size: 16px; /* sotto, Safari sul telefono ingrandisce la pagina */
 	width: 100%;
 	padding: 10px;
 	color: var(--text);
-	background: #1b1b22;
+	background: var(--bg);
 	border: 1px solid var(--border);
 	border-radius: 6px;
 	-webkit-text-security: disc;
 }
 .hint { color: var(--dim); font-size: 13px; }
 #login-error { color: var(--error); min-height: 1.4em; }
-#enter { border-color: var(--accent); }
 
 #app { position: fixed; inset: 0; }
 #map {
@@ -75,32 +140,89 @@ header {
 	pointer-events: none;
 }
 header button { pointer-events: auto; }
-#views { display: flex; gap: 6px; flex-wrap: wrap; }
+#views {
+	display: flex;
+	gap: 2px;
+	flex-wrap: wrap;
+	padding: 3px;
+	background: var(--gloss), var(--panel);
+	border: 1px solid var(--border);
+	border-radius: 9px;
+	box-shadow: var(--lift);
+	pointer-events: auto;
+}
+#views button { padding: 5px 12px; background: transparent; border-color: transparent; box-shadow: none; }
+#views button:hover { border-color: var(--border); }
+#views button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, var(--solid)); }
+/* ogni vista porta il rombo del suo accento, pieno se è quella aperta */
+#views button::before {
+	content: "";
+	display: inline-block;
+	width: 7px;
+	height: 7px;
+	margin: 0 8px 1px 0;
+	border: 1.5px solid var(--own);
+	transform: rotate(45deg);
+}
+#views button[aria-pressed="true"]::before { background: var(--own); }
+[data-view="overworld"] { --own: #5ec8f0; }
+[data-view="the_nether"] { --own: #ff7a66; }
+[data-view="overlay"] { --own: #6fe0cf; }
+[data-view="the_end"] { --own: #f29be8; }
+#exit { box-shadow: var(--lift); }
 
 aside {
 	position: absolute;
 	top: 60px;
 	right: 10px;
-	width: 250px;
+	width: 266px;
 	max-height: calc(100% - 110px);
 	overflow: auto;
 	padding: 10px;
-	background: var(--panel);
+	background: var(--gloss), var(--panel);
 	border: 1px solid var(--border);
 	border-radius: 8px;
+	box-shadow: var(--lift);
 }
 #server { color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }
-aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
+/* come le voci di una legenda: il nome e un filo fino al bordo */
+aside h2 { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 500; margin: 8px 0 6px; }
+aside h2::after { content: ""; flex: 1; min-width: 12px; height: 1px; background: var(--border); }
 #players { list-style: none; padding: 0; display: grid; gap: 6px; }
-#players button { width: 100%; text-align: left; padding: 7px 9px; background: transparent; }
+#players button { width: 100%; text-align: left; padding: 7px 9px; background: transparent; box-shadow: none; }
+#players button:hover { background: rgba(255, 255, 255, 0.035); }
+#players button[aria-pressed="true"] {
+	background: color-mix(in srgb, var(--accent) 9%, transparent);
+	box-shadow: inset 3px 0 0 var(--accent);
+}
 #players .name { display: block; font-weight: 600; overflow-wrap: anywhere; color: var(--text); }
+/* la freccia della mappa, dello stesso colore (playerColor in app.js) e nella stessa direzione */
+#players .name::before {
+	content: "";
+	display: inline-block;
+	width: 10px;
+	height: 12px;
+	margin: 0 6px 0 2px;
+	vertical-align: -1px;
+	background: #ffa23c;
+	clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%);
+	transform: rotate(var(--yaw, 0deg));
+}
+#players .self .name::before { background: #ffffff; }
+#players .unseen .name::before { /* dov'è non si sa */
+	height: 10px;
+	background: transparent;
+	border: 1.5px dashed var(--dim);
+	border-radius: 50%;
+	clip-path: none;
+}
 #players .detail:empty { display: none; }
 #players .doing { overflow-wrap: anywhere; }
 #players .following .name::after { content: " ◎"; color: var(--accent); }
 #players .detail { display: block; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
 
 #toggle { display: none; }
-#queues { margin-top: 12px; border-top: 1px solid var(--border); }
+#queues { margin-top: 14px; }
 #queues h2, #queues h3 { overflow-wrap: anywhere; }
 #queues h3 { font-size: 13px; font-weight: 400; color: var(--dim); margin: 8px 0 4px; }
 #queues p:empty { display: none; }
@@ -117,9 +239,10 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 	text-align: left;
 	background: transparent;
 	border-color: transparent;
+	box-shadow: none;
 }
 #queue-list .task:hover { border-color: var(--dim); }
-#queue-list .task[aria-current] { border-color: var(--border); font-weight: 600; }
+#queue-list .task[aria-current] { border-color: var(--border); background: rgba(255, 255, 255, 0.035); font-weight: 600; }
 #queue-list .swatch { width: 10px; height: 10px; border: 1px solid var(--dim); border-radius: 2px; }
 #queue-list .name { overflow-wrap: anywhere; }
 #queue-list .detail { color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -141,7 +264,7 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 	-webkit-user-select: none;
 	user-select: none;
 }
-#queue-list .cancel { padding: 3px 0; background: transparent; border-color: transparent; color: var(--dim); }
+#queue-list .cancel { padding: 3px 0; background: transparent; border-color: transparent; box-shadow: none; color: var(--dim); }
 #queue-list .cancel:hover { color: var(--error); border-color: var(--border); }
 .row-tools { display: none; grid-column: 1 / -1; gap: 4px; padding: 2px 0 6px 20px; }
 .open .row-tools { display: flex; }
@@ -164,9 +287,10 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 #left {
 	position: absolute;
 	top: 60px;
-	left: 10px;
-	width: 270px;
-	max-height: calc(100% - 110px);
+	left: 0;
+	width: 290px;
+	max-height: calc(100% - 96px);
+	padding: 0 10px 14px; /* dove cadono le ombre, che `overflow` taglierebbe */
 	overflow: auto;
 	display: grid;
 	gap: 8px;
@@ -174,20 +298,22 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 }
 #left > * { pointer-events: auto; }
 #tools { display: flex; flex-wrap: wrap; gap: 6px; }
-#tools button { padding: 6px 10px; font-size: 13px; }
+#tools button { padding: 6px 10px; font-size: 13px; box-shadow: var(--edge), 0 3px 8px rgba(0, 0, 0, 0.35); }
+#tools button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, var(--solid)); }
 #tool-options {
 	display: grid;
 	gap: 8px;
 	padding: 10px;
-	background: var(--panel);
+	background: var(--gloss), var(--panel);
 	border: 1px solid var(--border);
 	border-radius: 8px;
+	box-shadow: var(--lift);
 	font-size: 13px;
 	overflow-wrap: anywhere;
 }
 #tool-place-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
 #tool-place { min-width: 0; }
-.warning { color: var(--accent); font-size: 13px; }
+.warning { color: var(--warning); font-size: 13px; }
 
 #menu {
 	position: fixed;
@@ -196,16 +322,18 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 	gap: 4px;
 	max-width: calc(100% - 16px);
 	padding: 8px;
-	background: #18181e;
+	background: var(--gloss), var(--solid);
 	border: 1px solid var(--border);
 	border-radius: 8px;
+	box-shadow: var(--edge), 0 10px 28px rgba(0, 0, 0, 0.55);
 }
 #menu p { overflow-wrap: anywhere; }
-#menu button { text-align: left; background: transparent; }
+#menu button { text-align: left; background: transparent; box-shadow: none; }
 
-#goal { background: var(--panel); border-radius: 8px; }
+#goal { background: var(--gloss), var(--panel); border-radius: 8px; }
+#goal:has(form:not([hidden]), p:not(:empty)) { box-shadow: var(--lift); }
 #goal-form { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
-#goal-form h2 { font-size: 15px; }
+#goal-form h2 { font-size: 17px; font-weight: 500; }
 #goal-form label { font-size: 13px; }
 #goal-form:focus-visible { outline-offset: -2px; }
 #goal-for { overflow-wrap: anywhere; }
@@ -215,17 +343,17 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 	font: inherit;
 	font-size: 16px; /* sotto, Safari sul telefono ingrandisce la pagina */
 	color: var(--text);
-	background: #1b1b22;
+	background: var(--bg);
 	border: 1px solid var(--border);
 	border-radius: 6px;
 }
 #left .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #goal-form .pair button { padding: 8px 4px; }
-#goal-add { border-color: var(--accent); }
 /* sempre nella pagina, anche vuota: solo così gli screen reader annunciano il testo che arriva */
 #goal-result { padding: 7px 10px; font-size: 13px; overflow-wrap: anywhere; }
 #goal-result:empty { padding: 0; }
-#goal-result.error { color: var(--error); }
+/* il filo a lato distingue un errore anche nel Nether, dove l'accento gli somiglia */
+#goal-result.error { color: var(--error); background: var(--solid); border-radius: 8px; box-shadow: inset 3px 0 0 var(--error); }
 
 /* ---- strumenti d'area (WP-151) */
 #area-gap-row { display: grid; grid-template-columns: 1fr 72px; align-items: center; gap: 8px; }
@@ -235,16 +363,62 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 	position: absolute;
 	bottom: 10px;
 	padding: 5px 10px;
-	background: var(--panel);
+	background: var(--gloss), var(--panel);
 	border: 1px solid var(--border);
 	border-radius: 6px;
+	box-shadow: var(--lift);
 	font-size: 13px;
 	font-variant-numeric: tabular-nums;
 	pointer-events: none;
 }
 #coords { left: 10px; }
 #coords:empty { display: none; }
-#banner { bottom: 46px; /* sopra le coordinate */ left: 50%; transform: translateX(-50%); color: var(--accent); }
+#banner { bottom: 46px; /* sopra le coordinate */ left: 50%; transform: translateX(-50%); color: var(--warning); }
+
+/* ---- segni passeggeri sulla mappa (WP-154), mossi da app.js */
+
+/* il nome della vista, un istante al cambio: la fascia dietro lo rende leggibile anche sopra i chunk */
+#title {
+	position: absolute;
+	top: 17%;
+	left: 50%;
+	width: min(520px, 100%);
+	padding: 12px 0 14px;
+	font: 500 34px/1.2 var(--atlas);
+	letter-spacing: 0.04em;
+	text-align: center;
+	background: linear-gradient(90deg, transparent, var(--solid) 10%, var(--solid) 90%, transparent);
+	transform: translateX(-50%);
+	opacity: 0;
+	pointer-events: none;
+}
+#title::before, #title::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	height: 1px;
+	background: linear-gradient(90deg, transparent, var(--accent) 35%, var(--accent) 65%, transparent);
+}
+#title::before { top: 0; }
+#title::after { bottom: 0; }
+#title.shown { animation: title 1600ms ease-out; }
+@keyframes title {
+	0% { opacity: 0; transform: translate(-50%, 8px); }
+	14%, 68% { opacity: 1; transform: translate(-50%, 0); }
+	100% { opacity: 0; transform: translate(-50%, 0); }
+}
+
+/* l'impulso intorno al giocatore seguito, che sta sempre al centro */
+#sonar {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	border: 2px solid var(--accent);
+	border-radius: 50%;
+	transform: translate(-50%, -50%);
+	pointer-events: none;
+}
 
 @media (max-width: 640px) {
 	button { padding: 8px 10px; }
@@ -255,15 +429,20 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 		top: 0;
 		z-index: 1;
 		width: 100%;
-		background: #18181e;
+		background: var(--gloss), var(--solid);
 		border: 0;
+		border-radius: 7px 7px 0 0;
+		font-family: var(--atlas);
+		font-size: 16px;
 		text-align: left;
 	}
 	#toggle::after { content: "▾"; float: right; }
 	.closed #toggle::after { content: "▴"; }
 	#lists { padding: 0 10px 10px; }
+	.closed #toggle { border-radius: 7px; }
 	.closed #lists { display: none; }
-	#left { top: 104px; right: 10px; width: auto; max-height: calc(60% - 118px); }
+	#left { top: 104px; right: 0; width: auto; max-height: calc(60% - 104px); }
+	#views button { padding: 7px 9px; }
 	#tools button { padding: 8px 10px; }
 	#tool-options { padding: 8px; }
 	/* in basso, sopra l'elenco: la metà alta della mappa, col punto scelto, resta libera */
@@ -277,16 +456,22 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 		flex-direction: column-reverse;
 		max-height: calc(100% - 114px);
 		overflow: auto;
-		background: #18181e;
+		background: var(--gloss), var(--solid);
 	}
 	#coords { display: none; }
+	#title { top: 40%; font-size: 28px; }
 	#banner { bottom: auto; top: 150px; } /* sotto le tre righe di bottoni */
 }
 
 /* schermo stretto o basso (telefono in orizzontale): strumenti su una riga che scorre, così le opzioni ci stanno */
 @media (max-width: 640px), (max-height: 480px) {
 	#tools { flex-wrap: nowrap; overflow-x: auto; }
-	#tools button { flex: none; }
+	#tools button { flex: none; box-shadow: var(--edge); }
+}
+
+/* col dito la riga scorre da sé: il bottone tagliato a metà dice già che continua, la barra lo coprirebbe */
+@media (pointer: coarse) {
+	#tools { scrollbar-width: none; }
 }
 
 /* bottoni più grandi per le dita, anche su un tablet o col telefono in orizzontale */
@@ -294,4 +479,27 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 	#queue-list li { grid-template-columns: 34px 1fr 40px; }
 	#queue-list .cancel, .row-tools button, #queue-list .clear { min-height: 36px; }
 	.row-tools { padding-left: 34px; }
+}
+
+/* schermi bassi: l'accesso su meno righe */
+@media (max-height: 520px) {
+	#login-form { padding: 16px 20px 6px; gap: 8px; }
+	#emblem { width: 52px; height: 52px; }
+	#login h1 { font-size: 21px; margin-bottom: 0; }
+	#title { top: 26%; width: 380px; font-size: 26px; padding: 8px 0 9px; }
+}
+
+/* tablet e telefono in orizzontale: il nome della vista sta tra le due colonne */
+@media (min-width: 641px) and (max-width: 1000px) {
+	#title { width: 264px; font-size: 21px; }
+}
+
+/* telefoni stretti: senza i rombi le viste restano su due righe */
+@media (max-width: 345px) {
+	#views button::before { display: none; }
+}
+
+/* anche app.js la rispetta: niente parallasse, braci, stelle che pulsano né impulso */
+@media (prefers-reduced-motion: reduce) {
+	*, ::before, ::after, :root { animation: none !important; transition: none !important; }
 }
