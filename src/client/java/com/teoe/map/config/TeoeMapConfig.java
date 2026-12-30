@@ -375,17 +375,10 @@ public final class TeoeMapConfig {
 	/** WP-117: porta TCP, {@value #MIN_LINK_PORT}..{@value #MAX_LINK_PORT} (in LAN anche la UDP {@code porta + 1}). */
 	public int linkPort = DEFAULT_LINK_PORT;
 	/**
-	 * WP-118: mostra sulla mappa e sulla minimappa le frecce degli altri giocatori della stanza della condivisione. Non
-	 * ferma l'invio della propria posizione; vale subito, senza riavviare la condivisione.
-	 */
-	public boolean showLinkedPlayers = true;
-	/**
-	 * WP-134: la console web (guida §7.2), in un server e con la condivisione accesa. Le tre voci valgono al salvataggio
-	 * e non riavviano la condivisione.
+	 * WP-134: la console web (guida §7.2), in un server e con la condivisione accesa; dal WP-155 sempre aperta in LAN.
+	 * Le due voci valgono al salvataggio e non riavviano la condivisione.
 	 */
 	public boolean consoleEnabled = false;
-	/** WP-134: {@code false} = solo da questo PC ({@code 127.0.0.1}), {@code true} = da tutta la LAN. */
-	public boolean consoleLan = false;
 	/** WP-134: porta TCP, {@value #MIN_CONSOLE_PORT}..{@value #MAX_CONSOLE_PORT}. */
 	public int consolePort = DEFAULT_CONSOLE_PORT;
 

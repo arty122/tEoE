@@ -55,7 +55,7 @@ import java.util.Set;
  * informativa in basso (WP-69: solo il blocco sotto il cursore, col nome della dimensione, e il livello LOD,
  * {@code Nether: 1.234, -567   L1}, WP-121: punto delle migliaia; nell'overlay anche il blocco Nether,
  * {@code Overworld: x, z   Nether: x/8, z/8   L1}; con <i>Nascondi coordinate</i> {@code ???} al posto delle
- * coordinate, WP-50; a destra il nome della vista; niente
+ * coordinate, WP-50, e niente livello né scala, WP-155; a destra il nome della vista; niente
  * chunk né stato della cella, quindi la barra non legge mai lo storage), sopra la barra lo stato delle code di
  * navigazione della vista (WP-20), il blocco dei controlli e, sopra tutto, il {@link MapPopup} se è aperto. Colori e
  * pannelli dal tema ({@link MapTheme}, WP-70).
@@ -441,7 +441,7 @@ final class MapHud {
 		if (rightX > 4 + font.width(left) + 8) { // il nome della vista c'è anche nella legenda
 			g.drawString(font, right, rightX, y + 2, MapTheme.accent(), false);
 		}
-		if (!MapTheme.palette().plain()) {
+		if (!hidden && !MapTheme.palette().plain()) { // WP-155: anche lo zoom è un indizio
 			drawScale(g, font, cam, 4 + font.width(left) + 12, rightX - 12, y);
 		}
 	}
@@ -485,7 +485,7 @@ final class MapHud {
 	 *             dimensione custom)
 	 */
 	static String infoText(String name, int x, int z, int level, boolean hidden) {
-		return coordsText(name, x, z, hidden) + "   L" + level;
+		return coordsText(name, x, z, hidden) + levelText(level, hidden);
 	}
 
 	/**
@@ -499,7 +499,12 @@ final class MapHud {
 	static String overlayInfoText(String owName, String netherName, int x, int z, int level, boolean hidden) {
 		return coordsText(owName, x, z, hidden) + "   "
 				+ coordsText(netherName, DimTransform.overworldToNether(x), DimTransform.overworldToNether(z), hidden)
-				+ "   L" + level;
+				+ levelText(level, hidden);
+	}
+
+	/** Il livello in fondo al testo della barra, "   L1"; vuoto con <i>Nascondi coordinate</i> (WP-155). */
+	private static String levelText(int level, boolean hidden) {
+		return hidden ? "" : "   L" + level;
 	}
 
 	/**

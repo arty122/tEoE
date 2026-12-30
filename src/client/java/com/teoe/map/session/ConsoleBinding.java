@@ -60,9 +60,9 @@ import java.util.stream.Collectors;
  * un task riaccodato si perde (WP-120).
  * <p>
  * <b>Aperta</b> solo dentro un server, con la condivisione attiva ({@code LinkClient.Settings.active()}) e
- * {@code consoleEnabled}; non serve essere collegati all'hub. Un cambio di sessione, token, LAN o porta la chiude (con
- * tutti gli accessi) e la riapre. Con la porta occupata riprova ogni {@value #BUSY_RETRY_MILLIS} ms: quando un'altra
- * istanza dello stesso PC esce dal server, questa ne prende il posto.
+ * {@code consoleEnabled}; non serve essere collegati all'hub. Un cambio di sessione, token o porta la chiude (con
+ * tutti gli accessi) e la riapre. Dal WP-155 è sempre aperta in LAN. Con la porta occupata riprova ogni
+ * {@value #BUSY_RETRY_MILLIS} ms: quando un'altra istanza dello stesso PC esce dal server, questa ne prende il posto.
  * <p>
  * <b>Thread:</b> stato e istantanee solo dal main thread; avvio, certificato e chiusura sul thread daemon
  * {@value #THREAD_NAME} (uno, in ordine: la porta si chiude prima di riaprirla), il file del certificato su
@@ -79,10 +79,10 @@ public final class ConsoleBinding {
 	private static final long IO_WAIT_SEC = 30;
 
 	/** Che cosa dovrebbe essere aperto. */
-	private record Wanted(MapSession session, String token, boolean lan, int port) {
+	private record Wanted(MapSession session, String token, int port) {
 		@Override
 		public String toString() {
-			return "porta " + port + (lan ? ", LAN" : ", solo questo PC"); // mai il token
+			return "porta " + port; // mai il token
 		}
 	}
 
@@ -168,7 +168,7 @@ public final class ConsoleBinding {
 		if (!c.consoleEnabled || s == null || !LinkBinding.settings().active()) {
 			return null;
 		}
-		return new Wanted(s, LinkBinding.settings().token(), c.consoleLan, c.consolePort);
+		return new Wanted(s, LinkBinding.settings().token(), c.consolePort);
 	}
 
 	private static void attempt(Run r) {
@@ -204,18 +204,15 @@ public final class ConsoleBinding {
 	private static Opened open(Run r) throws Exception {
 		List<String> ips = ConsoleCertificate.localIps();
 		ConsoleCertificate cert = certificate(ips);
-		boolean lan = r.wanted.lan();
-		InetAddress bind = InetAddress.getByName(lan ? "0.0.0.0" : "127.0.0.1");
+		InetAddress bind = InetAddress.getByName("0.0.0.0");
 		ConsoleServer server = ConsoleServer.start(bind, r.wanted.port(), cert.sslContext(), r.wanted.token(), r.source,
 				ConsoleBinding::millis);
 		List<String> hosts = new ArrayList<>();
-		if (lan) {
-			String main = mainIp();
-			if (main != null && ips.contains(main)) {
-				hosts.add(main);
-			}
-			ips.stream().filter(ip -> !ip.equals(main)).forEach(hosts::add);
+		String main = mainIp();
+		if (main != null && ips.contains(main)) {
+			hosts.add(main);
 		}
+		ips.stream().filter(ip -> !ip.equals(main)).forEach(hosts::add);
 		hosts.add("127.0.0.1");
 		TeoeMapClient.LOGGER.info("Console web aperta ({}), certificato {}", r.wanted, cert.fingerprint());
 		return new Opened(server, hosts, cert.fingerprint());

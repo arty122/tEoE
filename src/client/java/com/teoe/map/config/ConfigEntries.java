@@ -180,8 +180,18 @@ public final class ConfigEntries {
 	 * della config: la schermata sa dall'{@code id} cosa apre e quando è attivo.
 	 *
 	 * @param unavailableTooltip il tooltip quando il bottone è spento (es. fuori da un mondo)
+	 * @param shown              WP-155: la riga c'è solo se è vero sulla bozza, come {@link Entry#shownWhen}
 	 */
-	public record Action(String id, Label title, Label tooltip, Label unavailableTooltip) implements Node {
+	public record Action(String id, Label title, Label tooltip, Label unavailableTooltip,
+			Predicate<TeoeMapConfig> shown) implements Node {
+		public Action {
+			Objects.requireNonNull(shown);
+		}
+
+		/** Un bottone che si vede sempre. */
+		public Action(String id, Label title, Label tooltip, Label unavailableTooltip) {
+			this(id, title, tooltip, unavailableTooltip, c -> true);
+		}
 	}
 
 	/**
@@ -1126,8 +1136,9 @@ public final class ConfigEntries {
 						key(IMPORT_XAEROPLUS + ".unavailable")))));
 
 		// WP-117: la condivisione tra istanze, in una scheda a sé: la riga di stato (dalla config salvata) in cima,
-		// poi le voci; il bottone del token subito sotto il campo. WP-118: in fondo le frecce degli altri giocatori.
-		// WP-134: la console web in un gruppo chiuso, con la sua riga di stato.
+		// poi le voci; il bottone del token subito sotto il campo. WP-134: la console web in un gruppo chiuso, con la
+		// sua riga di stato. WP-155: con la condivisione spenta (nella bozza) restano la riga di stato e il suo interruttore.
+		Predicate<TeoeMapConfig> sharing = c -> c.linkEnabled;
 		out.add(new Category("link", key("link"), List.of(
 				new StatusLine(LINK_STATUS),
 				toggle("link.enabled", "linkEnabled", true, c -> c.linkEnabled, (c, v) -> c.linkEnabled = v,
@@ -1135,24 +1146,22 @@ public final class ConfigEntries {
 				new TextFieldEntry("link.token", "linkToken", key("link.token"),
 						tip("link.token", LinkClient.MIN_TOKEN_LENGTH), c -> c.linkToken, (c, v) -> c.linkToken = v,
 						d.linkToken, LinkClient.MAX_TOKEN_LENGTH, true, LinkClient::tokenChar,
-						LinkClient::normalizeToken),
+						LinkClient::normalizeToken).shownWhen(sharing),
 				new Action(LINK_GENERATE_TOKEN, key(LINK_GENERATE_TOKEN), tip(LINK_GENERATE_TOKEN),
-						tip(LINK_GENERATE_TOKEN)),
-				toggle("link.lan", "linkLan", true, c -> c.linkLan, (c, v) -> c.linkLan = v, d.linkLan),
+						tip(LINK_GENERATE_TOKEN), sharing),
+				toggle("link.lan", "linkLan", true, c -> c.linkLan, (c, v) -> c.linkLan = v, d.linkLan)
+						.shownWhen(sharing),
 				intField("link.port", "linkPort", c -> c.linkPort, (c, v) -> c.linkPort = v, d.linkPort,
-						TeoeMapConfig.MIN_LINK_PORT, TeoeMapConfig.MAX_LINK_PORT),
-				toggle("link.show_linked_players", "showLinkedPlayers", true, c -> c.showLinkedPlayers,
-						(c, v) -> c.showLinkedPlayers = v, d.showLinkedPlayers),
+						TeoeMapConfig.MIN_LINK_PORT, TeoeMapConfig.MAX_LINK_PORT).shownWhen(sharing),
 				new Group("link.console", key("link.console"), tip("link.console"), false, List.of(
 						new StatusLine(CONSOLE_STATUS),
 						new Action(CONSOLE_CLOSE_SESSIONS, key(CONSOLE_CLOSE_SESSIONS), tip(CONSOLE_CLOSE_SESSIONS),
 								key(CONSOLE_CLOSE_SESSIONS + ".unavailable")),
 						toggle("link.console_enabled", "consoleEnabled", true, c -> c.consoleEnabled,
-								(c, v) -> c.consoleEnabled = v, d.consoleEnabled),
-						toggle("link.console_lan", "consoleLan", true, c -> c.consoleLan, (c, v) -> c.consoleLan = v,
-								d.consoleLan),
+								(c, v) -> c.consoleEnabled = v, d.consoleEnabled).shownWhen(sharing),
 						intField("link.console_port", "consolePort", c -> c.consolePort, (c, v) -> c.consolePort = v,
-								d.consolePort, TeoeMapConfig.MIN_CONSOLE_PORT, TeoeMapConfig.MAX_CONSOLE_PORT))))));
+								d.consolePort, TeoeMapConfig.MIN_CONSOLE_PORT, TeoeMapConfig.MAX_CONSOLE_PORT)
+								.shownWhen(sharing))))));
 		return List.copyOf(out);
 	}
 
