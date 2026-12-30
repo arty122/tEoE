@@ -86,7 +86,7 @@ public final class Minimap {
 	private static final long BENCH_PERIOD_NANOS = 5_000_000_000L;
 
 	private final Camera camera = new Camera();
-	private final MapBackdrop backdrop = new MapBackdrop();
+	private final MapBackdrop backdrop = new MapBackdrop(false);
 	/** I layer della minimappa per ogni istanza di vista (l'overlay si ricrea quando cambia la config). */
 	private final Map<MapView, List<MapLayer>> layers = new WeakHashMap<>();
 	private final Set<String> failedLayers = new HashSet<>();

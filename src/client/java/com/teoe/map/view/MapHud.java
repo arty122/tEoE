@@ -104,7 +104,7 @@ final class MapHud {
 	private final Set<String> failedLayers = new HashSet<>();
 	/** La larghezza disponibile per il riquadro dei bottoni (WP-125). */
 	private final MapLegend.NarrowestWidth buttonsWidth = new MapLegend.NarrowestWidth();
-	private final MapBackdrop backdrop = new MapBackdrop();
+	private final MapBackdrop backdrop = new MapBackdrop(true);
 	private final ViewTitle title = new ViewTitle();
 	private @Nullable MapControlsLayout controls;
 	/** Il blocco dei controlli del frame prima (WP-97: la colonna degli strumenti per l'evidenziazione delle forme). */

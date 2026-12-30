@@ -58,7 +58,7 @@
 	"teoe_map.config.map.style.atlas": "Atlante",
 	"teoe_map.config.map.style.classic": "Classico",
 	"teoe_map.config.map.animations": "Animazioni",
-	"teoe_map.config.map.animations.tooltip": "Apertura, nome della vista, chunk nuovi che brillano, braci e stelle. Mai nello stile Classico.",
+	"teoe_map.config.map.animations.tooltip": "Sfondo in movimento, apertura, nome della vista, chunk nuovi che brillano, braci e stelle. Mai nel Classico.",
 	"teoe_map.config.map.show_pins": "Mostra i pin",
 	"teoe_map.config.map.show_pins.tooltip": "Disegna i pin sulla mappa e nella minimappa. Spento, Ctrl + rotellina li aggiunge comunque.",
 	"teoe_map.config.map.screenshot_max_quality": "Qualità massima degli screenshot",

@@ -161,21 +161,6 @@ public final class MapTheme {
 		g.fill(x1 - 1, y1 - 1 - len, x1, y1 - 1, argb);
 	}
 
-	/** Una circonferenza larga un pixel con centro {@code (cx, cy)} e raggio {@code r}, in pixel della GUI (WP-153). */
-	public static void ring(GuiCanvas g, double cx, double cy, double r, int argb) {
-		int sides = 32;
-		double px = cx + r;
-		double py = cy;
-		for (int i = 1; i <= sides; i++) {
-			double a = 2 * Math.PI * i / sides;
-			double x = cx + r * Math.cos(a);
-			double y = cy + r * Math.sin(a);
-			line(g, px, py, x, y, argb);
-			px = x;
-			py = y;
-		}
-	}
-
 	/**
 	 * La cornice di un tooltip con l'angolo in alto a sinistra in {@code (x, y)} e lato {@code w × h}: pannello quasi
 	 * opaco e una riga d'accento sotto il bordo superiore.

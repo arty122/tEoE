@@ -12,33 +12,37 @@ import net.minecraft.resources.Identifier;
 
 import org.joml.Matrix3x2fStack;
 
-import java.util.concurrent.CompletableFuture;
-
 /**
  * Lo sfondo sotto i chunk (WP-153): il colore del fondo, i motivi della tavolozza (curve di livello, stelle, carta) con
  * una leggera parallasse, l'ombra ai bordi, braci e scintillii. Tutto segue l'opacità dello sfondo della config: a 0 si
- * vede solo il gioco. Un'istanza per la mappa e una per la minimappa, con le texture in comune. Solo render thread; i
- * pixel si calcolano una volta su un thread di lavoro e finché non ci sono si vede il solo colore.
+ * vede solo il gioco. Un'istanza per la mappa e una per la minimappa, con i motivi in comune ({@link BackdropPattern}):
+ * nella mappa curve di livello e nebulosa si trasformano piano. Solo render thread; finché i pixel di un motivo non sono
+ * pronti si vede il solo colore.
  */
 public final class MapBackdrop {
 	private static final int TILE = Lod.TILE_SIZE;
-	private static final int PER_SIDE = BackdropPixels.SIZE / TILE;
+	private static final int PER_SIDE = BackdropPattern.PER_SIDE;
 	/** Una brace ogni tanti pixel quadrati della GUI. */
 	private static final int EMBER_AREA = 7000;
 	private static final int SPARKLE_AREA = 14000;
 	private static final int EMBER = 0xFFB070;
 
 	private static final PixelTextures TEXTURES = new PixelTextures("backdrop");
-	private static CompletableFuture<Pixels> pixels;
-	private static Textures textures;
+	private static final BackdropPattern CONTOURS = new BackdropPattern(TEXTURES, 66_000_000L, BackdropPixels::contours);
+	private static final BackdropPattern STARS = new BackdropPattern(TEXTURES, 100_000_000L, BackdropPixels::stars);
+	private static final BackdropPattern PAPER = new BackdropPattern(TEXTURES, 0,
+			(seconds, work, out) -> BackdropPixels.paper(work, out));
+	private static Identifier vignette;
 
 	private final BackdropDrift drift = new BackdropDrift();
+	private final boolean flowing;
 
-	private record Pixels(int[] contours, int[] stars, int[] paper, int[] vignette) {
-	}
-
-	/** Le texture dei motivi, {@link #PER_SIDE} × {@link #PER_SIDE} per motivo, per righe. */
-	private record Textures(Identifier[] contours, Identifier[] stars, Identifier[] paper, Identifier vignette) {
+	/**
+	 * @param flowing {@code true} se curve di livello e nebulosa si muovono (con le animazioni accese); la minimappa
+	 *                mostra l'ultimo stato, così in volo non costa niente
+	 */
+	public MapBackdrop(boolean flowing) {
+		this.flowing = flowing;
 	}
 
 	/** Disegna lo sfondo in {@code [0, w) × [0, h)} della {@code pose} attuale. */
@@ -50,16 +54,17 @@ public final class MapBackdrop {
 		if (p.plain() || opacity <= 0) {
 			return;
 		}
-		Textures t = textures();
-		if (t != null) {
-			tiled(g, t.paper(), tint(p, p.paper() * opacity), cam.guiScale(), w, h);
-			tiled(g, t.contours(), tint(p, p.contours() * opacity), cam.guiScale(), w, h);
-			tiled(g, t.stars(), tint(p, p.stars() * opacity), cam.guiScale(), w, h);
-			int shade = Math.round(p.vignette() * opacity * 255);
-			if (shade > 0) {
-				g.blit(RenderPipelines.GUI_TEXTURED, t.vignette(), 0, 0, 0, 0, w, h, TILE, TILE, TILE, TILE,
-						MapTheme.alpha(0xFFFFFF, shade));
+		boolean moving = flowing && MapStyles.animated();
+		tiled(g, PAPER, false, tint(p, p.paper() * opacity), cam.guiScale(), w, h);
+		tiled(g, CONTOURS, moving, tint(p, p.contours() * opacity), cam.guiScale(), w, h);
+		tiled(g, STARS, moving, tint(p, p.stars() * opacity), cam.guiScale(), w, h);
+		int shade = Math.round(p.vignette() * opacity * 255);
+		if (shade > 0) {
+			if (vignette == null) {
+				vignette = TEXTURES.create(BackdropPixels.vignette(TILE));
 			}
+			g.blit(RenderPipelines.GUI_TEXTURED, vignette, 0, 0, 0, 0, w, h, TILE, TILE, TILE, TILE,
+					MapTheme.alpha(0xFFFFFF, shade));
 		}
 		if (MapStyles.animated()) {
 			double seconds = System.nanoTime() / 1e9 % 86_400;
@@ -73,8 +78,12 @@ public final class MapBackdrop {
 	}
 
 	/** Affianca le texture di un motivo dallo spostamento attuale, sul pixel fisico più vicino. */
-	private void tiled(GuiCanvas g, Identifier[] tiles, int argb, double guiScale, int w, int h) {
+	private void tiled(GuiCanvas g, BackdropPattern pattern, boolean moving, int argb, double guiScale, int w, int h) {
 		if (argb >>> 24 == 0) {
+			return;
+		}
+		Identifier[] tiles = pattern.frame(moving, System.nanoTime());
+		if (tiles == null) {
 			return;
 		}
 		double x0 = Math.round(drift.x() * guiScale) / guiScale - BackdropPixels.SIZE;
@@ -145,35 +154,5 @@ public final class MapBackdrop {
 		h = (h ^ h >>> 15) * 0x2C1B3C6D;
 		h = (h ^ h >>> 12) * 0x297A2D39;
 		return ((h ^ h >>> 15) >>> 8) / (double) (1 << 24);
-	}
-
-	/** Le texture, create al primo frame in cui i pixel sono pronti; {@code null} prima. */
-	private static Textures textures() {
-		if (textures == null) {
-			if (pixels == null) {
-				pixels = CompletableFuture.supplyAsync(() -> new Pixels(BackdropPixels.contours(),
-						BackdropPixels.stars(), BackdropPixels.paper(), BackdropPixels.vignette(TILE)));
-			}
-			if (pixels.isDone()) {
-				Pixels p = pixels.join();
-				textures = new Textures(split(p.contours()), split(p.stars()), split(p.paper()),
-						TEXTURES.create(p.vignette()));
-				pixels = null;
-			}
-		}
-		return textures;
-	}
-
-	private static Identifier[] split(int[] image) {
-		Identifier[] out = new Identifier[PER_SIDE * PER_SIDE];
-		for (int i = 0; i < out.length; i++) {
-			int[] tile = new int[TILE * TILE];
-			for (int y = 0; y < TILE; y++) {
-				System.arraycopy(image, (i / PER_SIDE * TILE + y) * BackdropPixels.SIZE + i % PER_SIDE * TILE, tile,
-						y * TILE, TILE);
-			}
-			out[i] = TEXTURES.create(tile); // bianco e alpha: ABGR e ARGB coincidono
-		}
-		return out;
 	}
 }

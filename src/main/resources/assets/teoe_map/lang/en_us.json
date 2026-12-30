@@ -58,7 +58,7 @@
 	"teoe_map.config.map.style.atlas": "Atlas",
 	"teoe_map.config.map.style.classic": "Classic",
 	"teoe_map.config.map.animations": "Animations",
-	"teoe_map.config.map.animations.tooltip": "Opening, view name, new chunks glowing, embers and stars. Never in the Classic style.",
+	"teoe_map.config.map.animations.tooltip": "Moving backdrop, opening, view name, new chunks glowing, embers, stars. Never in Classic.",
 	"teoe_map.config.map.show_pins": "Show pins",
 	"teoe_map.config.map.show_pins.tooltip": "Draws pins on the map and minimap. When off, Ctrl + middle click still adds them.",
 	"teoe_map.config.map.screenshot_max_quality": "Full quality screenshots",

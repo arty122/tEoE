@@ -3,8 +3,9 @@ package com.teoe.map.style;
 import java.util.Random;
 
 /**
- * I motivi dello sfondo della mappa (WP-153), calcolati una volta: immagini quadrate di lato {@link #SIZE} che si
- * affiancano senza giunte, bianche con l'alpha del motivo (il colore lo dà la tavolozza). Java puro e deterministico.
+ * I motivi dello sfondo della mappa (WP-153), immagini quadrate di lato {@link #SIZE} che si affiancano senza
+ * giunte, bianche con l'alpha del motivo (il colore lo dà la tavolozza). Curve e nebulosa cambiano nel tempo
+ * ({@link FlowNoise}). Java puro e deterministico.
  */
 final class BackdropPixels {
 	/** Lato dell'immagine: 2 × 2 texture da 256. */
@@ -14,41 +15,65 @@ final class BackdropPixels {
 	private static final float LEVELS = 8;
 	private static final int INDEX_EVERY = 4;
 	private static final int STARS = 520;
+	/** Quanto ruotano in media i gradienti del rilievo e della nebulosa, in radianti al secondo. */
+	private static final double TURN = 0.07;
+	private static final double NEBULA_TURN = 0.12;
+	/** Di quanti livelli sale il rilievo al secondo. */
+	private static final double RISE = 0.12;
+
+	private static final FlowNoise RELIEF = new FlowNoise(new Random(153), 3, 3);
+	private static final FlowNoise NEBULA;
+	private static final int[] STAR_ALPHA;
+
+	static {
+		Random random = new Random(1531);
+		NEBULA = new FlowNoise(random, 2, 5);
+		STAR_ALPHA = starAlpha(random);
+	}
 
 	private BackdropPixels() {
 	}
 
-	/** Curve di livello come in una carta topografica, larghe un pixel. */
-	static int[] contours() {
-		float[] h = noise(new Random(153), 3, 3);
-		int[] out = new int[SIZE * SIZE];
+	/**
+	 * Curve di livello come in una carta topografica, larghe un pixel, all'istante {@code seconds} dell'animazione: il
+	 * rilievo si trasforma e intanto sale piano, così le curve scorrono dalle cime verso le valli.
+	 */
+	static void contours(double seconds, float[] h, int[] out) {
+		RELIEF.at(seconds * TURN, h);
+		float rise = (float) (seconds * RISE % INDEX_EVERY); // le curve marcate si ripetono: basta il resto
+		for (int i = 0; i < h.length; i++) {
+			h[i] = h[i] * LEVELS + rise;
+		}
 		for (int y = 0; y < SIZE; y++) {
+			int row = y * SIZE;
+			int next = (y + 1) % SIZE * SIZE;
 			for (int x = 0; x < SIZE; x++) {
-				int here = level(h[y * SIZE + x]);
-				int right = level(h[y * SIZE + (x + 1) % SIZE]);
-				int below = level(h[(y + 1) % SIZE * SIZE + x]);
-				if (here == right && here == below) {
-					continue;
+				float v = h[row + x];
+				float dx = h[row + (x + 1) % SIZE] - v;
+				float dy = h[next + x] - v;
+				int curve = Math.round(v);
+				float off = v - curve;
+				float slope2 = dx * dx + dy * dy;
+				float cover = 0;
+				if (off * off < slope2) { // a meno di un pixel dalla curva: sfumata, così si muove senza scatti
+					cover = 1 - Math.abs(off) / (float) Math.sqrt(slope2);
 				}
-				int upper = Math.max(here, Math.max(right, below)); // la quota della curva attraversata
-				out[y * SIZE + x] = pixel(Math.floorMod(upper, INDEX_EVERY) == 0 ? 255 : 120);
+				out[row + x] = pixel(Math.round((Math.floorMod(curve, INDEX_EVERY) == 0 ? 255 : 120) * cover));
 			}
 		}
-		return out;
 	}
 
-	private static int level(float v) {
-		return (int) Math.floor(v * LEVELS);
-	}
-
-	/** Un cielo: una nebulosa appena visibile e le stelle, le più luminose a croce. */
-	static int[] stars() {
-		Random random = new Random(1531);
-		float[] cloud = noise(random, 2, 5);
-		int[] out = new int[SIZE * SIZE];
+	/** Un cielo: una nebulosa appena visibile, che all'istante {@code seconds} ha preso un'altra forma, e le stelle. */
+	static void stars(double seconds, float[] cloud, int[] out) {
+		NEBULA.at(seconds * NEBULA_TURN, cloud);
 		for (int i = 0; i < out.length; i++) {
-			out[i] = pixel(Math.round(Math.max(0, cloud[i]) * 110));
+			out[i] = pixel(Math.max(Math.round(cloud[i] * 110), STAR_ALPHA[i]));
 		}
+	}
+
+	/** Le stelle fisse, le più luminose a croce: solo l'alpha. */
+	private static int[] starAlpha(Random random) {
+		int[] out = new int[SIZE * SIZE];
 		for (int i = 0; i < STARS; i++) {
 			int x = random.nextInt(SIZE);
 			int y = random.nextInt(SIZE);
@@ -66,14 +91,12 @@ final class BackdropPixels {
 	}
 
 	/** Le macchie e la grana di una carta vecchia. */
-	static int[] paper() {
+	static void paper(float[] stains, int[] out) {
 		Random random = new Random(1532);
-		float[] stains = noise(random, 4, 6);
-		int[] out = new int[SIZE * SIZE];
+		new FlowNoise(random, 4, 6).at(0, stains);
 		for (int i = 0; i < out.length; i++) {
 			out[i] = pixel(Math.round(60 + stains[i] * 190 + random.nextInt(36)));
 		}
-		return out;
 	}
 
 	/** L'ombra ai bordi, nera, di lato {@code side}: trasparente al centro e piena negli angoli. */
@@ -92,57 +115,10 @@ final class BackdropPixels {
 
 	private static void put(int[] out, int x, int y, int alpha) {
 		int i = Math.floorMod(y, SIZE) * SIZE + Math.floorMod(x, SIZE);
-		out[i] = pixel(Math.max(out[i] >>> 24, alpha));
+		out[i] = Math.max(out[i], alpha);
 	}
 
 	private static int pixel(int alpha) {
 		return Math.clamp(alpha, 0, 255) << 24 | WHITE;
-	}
-
-	/**
-	 * Rumore di Perlin a più ottave, circa -1..1, che si ripete ogni {@link #SIZE} pixel.
-	 *
-	 * @param cells celle della prima ottava lungo un lato; ogni ottava dopo le raddoppia e dimezza il peso
-	 */
-	private static float[] noise(Random random, int cells, int octaves) {
-		float[] out = new float[SIZE * SIZE];
-		float weight = 1;
-		for (int o = 0; o < octaves; o++, cells *= 2, weight /= 2) {
-			float[] gx = new float[cells * cells];
-			float[] gy = new float[cells * cells];
-			for (int i = 0; i < gx.length; i++) {
-				double a = random.nextDouble() * 2 * Math.PI;
-				gx[i] = (float) Math.cos(a);
-				gy[i] = (float) Math.sin(a);
-			}
-			for (int y = 0; y < SIZE; y++) {
-				float v = (float) y * cells / SIZE;
-				int j = (int) v;
-				float fy = v - j;
-				float sy = smooth(fy);
-				for (int x = 0; x < SIZE; x++) {
-					float u = (float) x * cells / SIZE;
-					int i = (int) u;
-					float fx = u - i;
-					int a = j * cells + i;
-					int b = j * cells + (i + 1) % cells;
-					int c = (j + 1) % cells * cells + i;
-					int d = (j + 1) % cells * cells + (i + 1) % cells;
-					float sx = smooth(fx);
-					float top = lerp(gx[a] * fx + gy[a] * fy, gx[b] * (fx - 1) + gy[b] * fy, sx);
-					float bottom = lerp(gx[c] * fx + gy[c] * (fy - 1), gx[d] * (fx - 1) + gy[d] * (fy - 1), sx);
-					out[y * SIZE + x] += lerp(top, bottom, sy) * weight;
-				}
-			}
-		}
-		return out;
-	}
-
-	private static float smooth(float t) {
-		return t * t * t * (t * (t * 6 - 15) + 10);
-	}
-
-	private static float lerp(float a, float b, float t) {
-		return a + (b - a) * t;
 	}
 }
