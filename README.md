@@ -395,10 +395,10 @@ address (`2b2t.org` and `connect.2b2t.org` are two different rooms). The token i
 
 ### Web console
 
-The map of the server you are on and the players of the linked instances, live in a browser on the same computer or on
-another device of the LAN (a phone, for example). From the page you can also send a navigation goal to the players;
-nothing else can be changed. It needs *Share between instances* turned on, and it is open only while the
-instance is on a server.
+The map of the server you are on, the players of the linked instances and their navigation queues, live in a browser on
+the same computer or on another device of the LAN (a phone, for example). From the page you can also send a navigation
+goal to the players; nothing else can be changed. It needs *Share between instances* turned on, and it is open only
+while the instance is on a server.
 
 In the *Sharing* tab of the settings, open the *Web console* group:
 
@@ -422,12 +422,23 @@ that file.
 OW+Nether and End. The overlay is the one of the game, with the opacity and the cell size of the *Overlay* group
 (*Colors* tab): players and goals of the Nether are drawn at ×8, and the coordinates under the pointer are given for
 both dimensions. Switching between Overworld, overlay and Nether keeps the same place of the world. Click a player in
-the list to follow them: in the overlay the view stays the same when they go through a Nether portal. The list also
+the list to select and follow them: in the overlay the view stays the same when they go through a Nether portal. Click
+again, or drag the map, to stop following; the player stays selected. The list also
 tells what every player is doing: running, paused, waiting (actions only in another dimension) or no actions, with the
 current action, the goals left, the distance and the estimated time. The current goal is a circle on the map, joined to
 its player by a dashed line. *Unknown activity* means that the other instance has an older version of the mod. *Log out*
 closes the login of that browser; *Close all logins* in the settings closes all of them at once (whoever knows the token
 can log in again: change it to keep someone out). A login expires after 12 hours without use.
+
+**Navigation queues.** The page always shows the queues of the selected player; at first, and when the selected player
+leaves, that is the player of this instance. Below the players there is one list for each dimension with the color, the
+name and the goals left of every action, and a border around the current one; click an action to move the map to its
+first goal. On the map every action is a line of its color through its goals, and the current goal of each queue is
+bigger, with a white border. In the overlay the goals of the Nether are drawn at ×8. Everything moves on while the player
+flies, and a change made in the game shows up within a few seconds. With more than 60,000 goals or 1,000 actions the last
+ones are missing and the page tells how many. *Queues not available* means that they have not arrived yet, or that the
+player's instance or the hub has an older version of the mod. On a phone the list is a panel at the bottom: touch its
+title to close or open it.
 
 **New goals.** Right-click the map, or touch and hold for half a second, to send a goal to one of the players in the
 list, the one of this instance included. In the form you choose the player and can correct X and Z (from far away a
@@ -445,8 +456,10 @@ the page warns you before sending.
   answer. Everything else keeps working.
 
 **Hidden areas** of the instance that answers are removed before anything is sent: no chunks and, unlike in the game,
-no players either (they stay in the list as *position hidden*, without goal, distance or time). A goal inside a hidden
-area is shown only as *goal hidden*. Hidden areas are not shared, so every instance hides
+no players either (they stay in the list as *position hidden*, without goal, distance or time). A current goal inside a
+hidden area is shown only as *goal hidden*. The queues of a hidden player are not shown at all; of the other players, the
+goals inside a hidden area are left out and the line stops there, but they still count in the goals left. The visible
+goals on the two sides of such a gap can tell where the border of the area is. Hidden areas are not shared, so every instance hides
 only its own. An empty rectangle among explored chunks, or an arrow that disappears, can still tell that something is
 there. A goal sent to a hidden player only tells whether it was queued, not where the player is. A goal inside a hidden
 area is accepted without saying so, but once it is the current one the page shows *goal hidden*: whoever sends goals by

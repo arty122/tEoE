@@ -25,10 +25,19 @@
 		<div id="views" role="group"></div>
 		<button id="exit" type="button" data-text="page.exit"></button>
 	</header>
-	<aside>
-		<p id="server"></p>
-		<h2 data-text="page.players"></h2>
-		<ul id="players"></ul>
+	<aside id="panel">
+		<button id="toggle" type="button" aria-expanded="true" aria-controls="lists" data-text="page.queues.toggle"></button>
+		<div id="lists">
+			<p id="server"></p>
+			<h2 data-text="page.players"></h2>
+			<ul id="players"></ul>
+			<section id="queues" aria-labelledby="queues-title" hidden>
+				<h2 id="queues-title"></h2>
+				<p id="queues-note" class="hint"></p>
+				<div id="queue-list"></div>
+				<p id="queues-more" class="hint"></p>
+			</section>
+		</div>
 	</aside>
 	<div id="goal">
 		<form id="goal-form" role="dialog" aria-labelledby="goal-title" autocomplete="off" hidden>

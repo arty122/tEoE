@@ -47,7 +47,7 @@ import javax.net.ssl.SSLContext;
  * Il server HTTPS della console (WP-134, guida §7.2), sul server del JDK ({@code jdk.httpserver}).
  * <p>
  * <b>Percorsi:</b> senza accesso la pagina con i suoi file, {@code /api/strings}, {@code /api/challenge} e
- * {@code POST /api/login}; con una sessione ({@link ConsoleAuth}) {@code /api/state}, {@code /api/tile/…},
+ * {@code POST /api/login}; con una sessione ({@link ConsoleAuth}) {@code /api/state}, {@code /api/queues}, {@code /api/tile/…},
  * {@code POST /api/goal} e {@code POST /api/logout}. Tutto il resto dei dati è 401.
  * <p>
  * <b>Goal</b> (WP-139, {@link #goal}): l'unica richiesta che cambia qualcosa nel gioco. Il cookie {@code SameSite=Strict}
@@ -74,6 +74,8 @@ public final class ConsoleServer implements AutoCloseable {
 	static final int THREADS = 32;
 	/** Tile letti e codificati insieme al massimo: il gioco ha bisogno della CPU. */
 	private static final int TILES_AT_ONCE = 4;
+	/** Code intere preparate insieme al massimo (WP-149): ognuna può essere di circa 1 MB. */
+	private static final int QUEUES_AT_ONCE = 2;
 	/** Corpo di una richiesta al massimo, in byte. */
 	static final int MAX_BODY = 4096;
 	/** Durata massima di una richiesta, dall'arrivo dei primi byte alla fine della risposta. */
@@ -177,6 +179,7 @@ public final class ConsoleServer implements AutoCloseable {
 	private final ConsoleClients clients;
 	private final Map<String, StaticFile> files;
 	private final Semaphore tileSlots = new Semaphore(TILES_AT_ONCE);
+	private final Semaphore queueSlots = new Semaphore(QUEUES_AT_ONCE);
 	private final Semaphore goalSlots = new Semaphore(GOALS_AT_ONCE);
 
 	private ConsoleServer(HttpsServer server, ExecutorService executor, ScheduledExecutorService deadlines,
@@ -354,6 +357,13 @@ public final class ConsoleServer implements AutoCloseable {
 				method(x, "POST");
 				goal(x);
 			}
+			case "/api/command" -> {
+				if (!auth.valid(session(x))) {
+					throw new StatusException(401);
+				}
+				method(x, "POST");
+				command(x);
+			}
 			case "/favicon.ico" -> {
 				method(x, "GET");
 				x.sendResponseHeaders(204, -1);
@@ -374,6 +384,8 @@ public final class ConsoleServer implements AutoCloseable {
 				method(x, "GET");
 				if (path.equals("/api/state")) {
 					state(x);
+				} else if (path.equals("/api/queues")) {
+					queues(x);
 				} else if (path.startsWith("/api/tile/")) {
 					tile(x, path.substring("/api/tile/".length()));
 				} else {
@@ -413,21 +425,7 @@ public final class ConsoleServer implements AutoCloseable {
 
 	/** Un goal per un giocatore: aspetta l'esito al più {@value #GOAL_TIMEOUT_MILLIS} ms. */
 	private void goal(HttpExchange x) throws IOException, StatusException {
-		Headers h = x.getRequestHeaders();
-		String host = h.getFirst("Host");
-		List<String> origin = h.get("Origin");
-		if (host == null || origin == null || origin.size() != 1
-				|| !origin.getFirst().equalsIgnoreCase("https://" + host)) {
-			throw new StatusException(403);
-		}
-		String type = h.getFirst("Content-Type");
-		if (type == null || !type.split(";", 2)[0].strip().equalsIgnoreCase("application/json")) {
-			throw new StatusException(415);
-		}
-		byte[] body = x.getRequestBody().readNBytes(MAX_BODY + 1);
-		if (body.length > MAX_BODY) {
-			throw new StatusException(400);
-		}
+		byte[] body = order(x);
 		String player;
 		GoalMessage.Goal goal;
 		try {
@@ -463,6 +461,59 @@ public final class ConsoleServer implements AutoCloseable {
 		boolean overlay = goal.space() == GoalMessage.Space.OVERLAY;
 		json(x, ConsoleState.json(outcome, before.hides(player, overlay, outcome) || now == null
 				|| !now.ready() || now.hides(player, overlay, outcome)));
+	}
+
+	/** Un comando per un giocatore (WP-150): come {@link #goal}. */
+	private void command(HttpExchange x) throws IOException, StatusException {
+		byte[] body = order(x);
+		ConsoleCommand c;
+		try {
+			c = ConsoleCommand.parse(JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject());
+		} catch (RuntimeException e) {
+			throw new StatusException(400);
+		}
+		ConsoleState before = source.state();
+		if (before == null || !before.ready()) {
+			throw new StatusException(503);
+		}
+		if (before.player(c.player()) == null) {
+			json(x, ConsoleState.json(GoalMessage.Outcome.of(GoalMessage.Result.GONE), true));
+			return;
+		}
+		if (!goalSlots.tryAcquire()) {
+			throw new StatusException(429);
+		}
+		GoalMessage.Outcome outcome;
+		try {
+			outcome = outcome(source.command(c.player(), c.order(), o -> {
+			}));
+		} finally {
+			goalSlots.release();
+		}
+		ConsoleState now = source.state();
+		boolean overlay = c.order() instanceof GoalMessage.Add add && add.view() == GoalMessage.Space.OVERLAY;
+		json(x, ConsoleState.json(outcome, before.hides(c.player(), overlay, outcome) || now == null || !now.ready()
+				|| now.hides(c.player(), overlay, outcome)));
+	}
+
+	/** Il corpo di una richiesta che cambia qualcosa nel gioco, dopo i controlli su chi la manda. */
+	private static byte[] order(HttpExchange x) throws IOException, StatusException {
+		Headers h = x.getRequestHeaders();
+		String host = h.getFirst("Host");
+		List<String> origin = h.get("Origin");
+		if (host == null || origin == null || origin.size() != 1
+				|| !origin.getFirst().equalsIgnoreCase("https://" + host)) {
+			throw new StatusException(403);
+		}
+		String type = h.getFirst("Content-Type");
+		if (type == null || !type.split(";", 2)[0].strip().equalsIgnoreCase("application/json")) {
+			throw new StatusException(415);
+		}
+		byte[] body = x.getRequestBody().readNBytes(MAX_BODY + 1);
+		if (body.length > MAX_BODY) {
+			throw new StatusException(400);
+		}
+		return body;
 	}
 
 	private static GoalMessage.Outcome outcome(CompletableFuture<GoalMessage.Outcome> pending) throws StatusException {
@@ -538,6 +589,34 @@ public final class ConsoleServer implements AutoCloseable {
 			since = new TileChanges.Since(true, List.of(), since.cursor());
 		}
 		json(x, now.json(since));
+	}
+
+	/** Le code intere del giocatore del parametro {@code player} (WP-149), con il filtro di adesso. */
+	private void queues(HttpExchange x) throws IOException, StatusException {
+		String query = x.getRequestURI().getQuery();
+		if (query == null || !query.startsWith("player=") || query.length() == "player=".length()) {
+			throw new StatusException(400);
+		}
+		try {
+			queueSlots.acquire();
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new StatusException(503); // la console si chiude
+		}
+		String body;
+		try {
+			ConsoleState s = source.state();
+			if (s == null || !s.ready()) {
+				throw new StatusException(503); // la maschera è ancora vuota: mostrerebbe le aree
+			}
+			body = s.queuesJson(query.substring("player=".length()));
+		} finally {
+			queueSlots.release();
+		}
+		if (body == null) {
+			throw new StatusException(404);
+		}
+		json(x, body);
 	}
 
 	/** Il parametro {@code since}; assente vale −1, cioè <i>ricarica tutto</i>. */

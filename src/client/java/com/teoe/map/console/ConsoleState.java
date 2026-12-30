@@ -21,10 +21,11 @@ import java.util.Locale;
  * @param server  il server in cui è l'istanza
  * @param ready   le aree nascoste sono caricate; prima non si manda nulla
  * @param overlay l'aspetto della vista overlay, dalla config (WP-138)
+ * @param defaults i valori da cui partono i campi dei comandi (WP-150)
  * @param dims    le dimensioni con dati, tra quelle mostrate ({@link #SHOWN})
  * @param players tutti i giocatori, <b>anche nascosti</b>: li filtra {@link #json}
  */
-public record ConsoleState(String server, boolean ready, HiddenFilter filter, ColorPalette palette, Overlay overlay,
+public record ConsoleState(String server, boolean ready, HiddenFilter filter, ColorPalette palette, Overlay overlay, Defaults defaults,
 		List<DimKey> dims, List<Player> players) {
 	/** Le dimensioni che la pagina mostra. */
 	public static final List<DimKey> SHOWN = List.of(DimKey.OVERWORLD, DimKey.NETHER, DimKey.END);
@@ -39,13 +40,24 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 	}
 
 	/**
+	 * Dalla config di questa istanza (WP-150): giri e distanze sono di chi comanda, come nel Goal Manager.
+	 *
+	 * @param turns     giri della spirale
+	 * @param spiralGap distanza tra i giri, in chunk
+	 * @param rowGap    distanza tra le righe delle scansioni, in chunk
+	 */
+	public record Defaults(int turns, int spiralGap, int rowGap) {
+	}
+
+	/**
 	 * @param id   l'id dell'istanza (stabile finché è collegata)
 	 * @param self il giocatore dell'istanza che risponde
 	 * @param x    in blocchi della sua dimensione, come {@code z}
 	 * @param activity che cosa sta facendo (WP-135), {@code null} se sconosciuto
+	 * @param queues   le sue code (WP-149), {@code null} se non si conoscono
 	 */
 	public record Player(String id, String name, boolean self, DimKey dim, double x, double z, float yaw,
-			@Nullable PlayerActivity activity) {
+			@Nullable PlayerActivity activity, @Nullable ConsoleQueues queues) {
 	}
 
 	public ConsoleState {
@@ -96,6 +108,21 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 		return out.toString();
 	}
 
+	/**
+	 * La risposta di {@code /api/queues} (WP-149): di un giocatore in un'area nascosta niente code, perché anche un goal
+	 * fuori dall'area direbbe in che zona è. {@code null} se il giocatore o le sue code non ci sono.
+	 */
+	@Nullable String queuesJson(String id) {
+		Player p = player(id);
+		if (p == null) {
+			return null;
+		}
+		if (filter.hides(p.dim(), p.x(), p.z())) {
+			return "{\"hidden\":true}";
+		}
+		return p.queues() == null ? null : p.queues().json(filter);
+	}
+
 	/** La risposta di {@code /api/state}. */
 	String json(TileChanges.Since changes) {
 		JsonObject o = new JsonObject();
@@ -107,6 +134,11 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 		look.addProperty("alpha", overlay.alpha());
 		look.addProperty("inset", overlay.inset());
 		o.add("overlay", look);
+		JsonObject from = new JsonObject();
+		from.addProperty("turns", defaults.turns());
+		from.addProperty("spiralGap", defaults.spiralGap());
+		from.addProperty("rowGap", defaults.rowGap());
+		o.add("defaults", from);
 		JsonArray d = new JsonArray();
 		dims.forEach(dim -> d.add(dim.id()));
 		o.add("dims", d);
@@ -130,7 +162,7 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 
 	/**
 	 * Di un giocatore in un'area nascosta solo il nome e il tipo di azione: niente dimensione, coordinate, direzione né,
-	 * dell'attività, goal, etichetta, distanza e tempo (dal goal e dalla distanza si risalirebbe a dov'è).
+	 * dell'attività e delle code, goal, etichetta, distanza e tempo (dal goal e dalla distanza si risalirebbe a dov'è).
 	 */
 	private JsonObject json(Player p) {
 		JsonObject o = new JsonObject();
@@ -149,6 +181,9 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 		o.addProperty("x", Math.round(p.x() * 100) / 100.0);
 		o.addProperty("z", Math.round(p.z() * 100) / 100.0);
 		o.addProperty("yaw", Math.round(p.yaw() * 10) / 10.0);
+		if (p.queues() != null) {
+			o.add("queues", p.queues().progress());
+		}
 		return o;
 	}
 
@@ -172,7 +207,7 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 		}
 		o.addProperty("goalX", t.goalX());
 		o.addProperty("goalZ", t.goalZ());
-		if (!filter.hidesLabel(dim, t)) {
+		if (!filter.hidesLabel(dim, t.kind(), t.label())) {
 			o.addProperty("label", t.label());
 		}
 		PlayerActivity.Progress p = a.progress();

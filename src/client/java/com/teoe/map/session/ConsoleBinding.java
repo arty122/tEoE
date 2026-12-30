@@ -3,6 +3,7 @@ package com.teoe.map.session;
 import com.teoe.map.TeoeMapClient;
 import com.teoe.map.config.TeoeMapConfig;
 import com.teoe.map.console.ConsoleCertificate;
+import com.teoe.map.console.ConsoleQueues;
 import com.teoe.map.console.ConsoleServer;
 import com.teoe.map.console.ConsoleSource;
 import com.teoe.map.console.ConsoleState;
@@ -18,6 +19,7 @@ import com.teoe.map.link.GoalMessage;
 import com.teoe.map.link.LinkCrypto;
 import com.teoe.map.link.LinkStatus;
 import com.teoe.map.link.OtherPlayers;
+import com.teoe.map.link.QueueShare;
 import com.teoe.map.render.ColorPalette;
 import com.teoe.map.storage.DimensionStore;
 import com.teoe.map.storage.TileSnapshot;
@@ -49,6 +51,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /**
  * Il collante tra la console web ({@link ConsoleServer}, Java puro) e il gioco (WP-134, guida §7.2). A ogni tick
@@ -361,6 +365,7 @@ public final class ConsoleBinding {
 		private String paletteSignature = "";
 		private ColorPalette palette = ColorPalette.defaults();
 		private HiddenFilter filter = new HiddenFilter(HiddenMask.EMPTY);
+		private final ConsoleQueues.Versions queues = new ConsoleQueues.Versions(LinkCrypto.randomLong() >>> 14);
 
 		Source(MapSession session) {
 			this.session = session;
@@ -407,6 +412,35 @@ public final class ConsoleBinding {
 			return outcome;
 		}
 
+		@Override
+		public CompletableFuture<GoalMessage.Outcome> command(String player, GoalMessage.Order order,
+				Consumer<GoalMessage.Outcome> later) {
+			CompletableFuture<GoalMessage.Outcome> first = new CompletableFuture<>();
+			Minecraft.getInstance().execute(() -> {
+				if (first.isDone()) {
+					return; // la pagina ha già avuto TIMEOUT: non si esegue in ritardo
+				}
+				try {
+					if (LinkBinding.serverSession() == session) {
+						boolean[] answered = new boolean[1];
+						LinkBinding.consoleCommand(player.equals(SELF) ? null : Long.parseUnsignedLong(player, 16), order, a -> {
+							if (answered[0]) {
+								later.accept(a.outcome());
+							} else {
+								answered[0] = true;
+								first.complete(a.outcome());
+							}
+						});
+					} else {
+						first.complete(GoalMessage.Outcome.of(GoalMessage.Result.NOT_READY));
+					}
+				} catch (RuntimeException e) {
+					first.completeExceptionally(e);
+				}
+			});
+			return first;
+		}
+
 		/** Main thread, a ogni tick: una nuova istantanea ogni {@value #PUBLISH_MILLIS} ms. */
 		void publish(Minecraft client, long now) {
 			if (publishedAt != Long.MIN_VALUE && now - publishedAt < PUBLISH_MILLIS) {
@@ -431,6 +465,7 @@ public final class ConsoleBinding {
 				mask = m;
 				ready = areasReady;
 				filter = new HiddenFilter(m);
+				queues.reset();
 			}
 			List<DimKey> dims;
 			try {
@@ -440,7 +475,8 @@ public final class ConsoleBinding {
 			}
 			TeoeMapConfig c = TeoeMapConfig.get();
 			state = new ConsoleState(session.worldId().id(), areasReady, filter, palette,
-					new ConsoleState.Overlay(c.overlayNetherAlpha, c.overlayInset), dims, players(client));
+					new ConsoleState.Overlay(c.overlayNetherAlpha, c.overlayInset),
+					new ConsoleState.Defaults(c.navSpiralTurns, c.navSpiralGap, c.navRowGap), dims, players(client));
 			if (changed) {
 				changes.reset(); // dopo la pubblicazione (contratto di ConsoleSource)
 			}
@@ -452,12 +488,16 @@ public final class ConsoleBinding {
 			DimKey dim = session.activeDim();
 			if (p != null && dim != null) {
 				out.add(new ConsoleState.Player(SELF, client.getUser().getName(), true, dim, p.getX(), p.getZ(),
-						Mth.wrapDegrees(p.getYRot()), LinkBinding.activity(dim, p)));
+						Mth.wrapDegrees(p.getYRot()), LinkBinding.activity(dim, p),
+						queues.of(SELF, LinkBinding.ownQueues())));
 			}
+			Map<Long, QueueShare.Queues> others = LinkBinding.otherQueues();
 			for (OtherPlayers.Player o : LinkBinding.otherPlayers()) {
-				out.add(new ConsoleState.Player(Long.toHexString(o.id()), o.name(), false, o.dim(), o.x(), o.z(), o.yaw(),
-						o.activity()));
+				String id = Long.toHexString(o.id());
+				out.add(new ConsoleState.Player(id, o.name(), false, o.dim(), o.x(), o.z(), o.yaw(),
+						o.activity(), queues.of(id, others.get(o.id()))));
 			}
+			queues.retain(out.stream().map(ConsoleState.Player::id).collect(Collectors.toSet()));
 			return out;
 		}
 	}

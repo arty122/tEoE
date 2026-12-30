@@ -1,4 +1,4 @@
-// Console web di tEoE Map (WP-134), nessuna libreria. Un solo comando: un goal per un giocatore (WP-139). I dati vengono solo dall'istanza che serve la pagina.
+// Console web di tEoE Map (WP-134), nessuna libreria. Mostra le code del giocatore scelto (WP-149). Un solo comando: un goal per un giocatore (WP-139). I dati vengono solo dall'istanza che serve la pagina.
 // Nomi ed etichette arrivano da altre istanze: si scrivono solo con textContent o fillText, mai come HTML.
 'use strict';
 
@@ -50,7 +50,10 @@
 	let ready = false;
 	let server = '';
 	let players = new Map(); // id → giocatore, con la posizione da cui scivola
-	let follow = null;
+	let selected = null; // il giocatore di cui si vedono le code (WP-149): c'è sempre, tranne prima del primo stato
+	let follow = null; // quello scelto, se la mappa lo segue
+	let queues = null; // le sue code: {id, version, omitted, list: [{dim, tasks}]}
+	let queuesBusy = false;
 	let centered = false;
 	let overlay = {alpha: 1, inset: 1}; // aspetto della vista overlay, dalla config del gioco
 	const view = {kind: VIEWS[0], x: 0, z: 0, scale: 0.25}; // centro in blocchi di kind.space, pixel CSS per blocco
@@ -152,7 +155,9 @@
 		clearTimeout(pollTimer);
 		clearTiles();
 		players = new Map();
+		selected = null;
 		follow = null;
+		queues = null;
 		cursor = -1;
 		ready = false;
 		server = '';
@@ -160,8 +165,8 @@
 		closeGoal();
 		say('');
 		sending = false;
-		lastPlayer = null;
 		renderPlayers();
+		renderQueues();
 		$('coords').textContent = '';
 		$('banner').hidden = true;
 		ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -230,6 +235,7 @@
 				}
 			}
 			updatePlayers(s.players);
+			updateQueues();
 			renderGoal();
 			if (!centered) {
 				centered = true;
@@ -239,6 +245,7 @@
 		}
 		showBanner();
 		renderPlayers();
+		renderQueues();
 		redraw();
 	}
 
@@ -249,6 +256,8 @@
 	}
 
 	// ---------------------------------------------------------------- giocatori
+
+	let selectedName = ''; // anche dopo che è uscito
 
 	function updatePlayers(list) {
 		const now = performance.now();
@@ -269,6 +278,15 @@
 		if (follow !== null && (!followed || followed.hidden)) {
 			follow = null; // la mappa si ferma dov'è
 		}
+		// Mentre cambia mondo manca anche quello dell'istanza: si aspetta che torni, senza passare a un altro.
+		const self = list.find(p => p.self);
+		if (!players.has(selected) && self) {
+			if (selected !== null) {
+				say(page('queues.gone', selectedName), true);
+			}
+			selected = self.id;
+		}
+		selectedName = players.get(selected)?.name ?? selectedName;
 	}
 
 	function positionOf(p, now) {
@@ -287,20 +305,30 @@
 		$('server').textContent = server;
 		const ul = $('players');
 		const rows = new Map([...ul.children].map(li => [li.dataset.id, li]));
-		let i = 0;
-		for (const p of players.values()) {
-			let li = rows.get(p.id);
-			if (!li) {
-				li = playerRow(p.id);
-			}
-			rows.delete(p.id);
-			if (ul.children[i] !== li) {
-				ul.insertBefore(li, ul.children[i] ?? null);
-			}
-			i++;
+		arrange(ul, [...players.values()].map(p => {
+			const li = rows.get(p.id) ?? playerRow(p.id);
 			fillRow(li, p);
+			return li;
+		}));
+	}
+
+	/** I figli di `parent` diventano `wanted`: si spostano solo quelli fuori posto, senza perdere il fuoco. */
+	function arrange(parent, wanted) {
+		const focused = document.activeElement;
+		const keep = new Set(wanted);
+		for (const e of [...parent.children]) { // prima si toglie: finita la prima riga, le altre sono già a posto
+			if (!keep.has(e)) {
+				e.remove();
+			}
 		}
-		rows.forEach(li => li.remove());
+		wanted.forEach((e, i) => {
+			if (parent.children[i] !== e) {
+				parent.insertBefore(e, parent.children[i] ?? null);
+			}
+		});
+		if (document.activeElement !== focused && parent.contains(focused)) {
+			focused.focus({preventScroll: true});
+		}
 	}
 
 	function playerRow(id) {
@@ -311,11 +339,16 @@
 		b.append(span('name'), span('detail'), span('detail doing'), span('detail left'));
 		b.addEventListener('click', () => {
 			const p = players.get(id);
-			if (!p || p.hidden) {
+			if (!p) {
 				return;
 			}
-			follow = follow === id ? null : id;
+			// Il primo click lo sceglie e lo segue, un altro smette di seguirlo: scelto resta.
+			follow = follow === id || p.hidden || !DIMS.includes(p.dim) ? null : id;
+			selected = id;
+			selectedName = p.name;
+			updateQueues();
 			renderPlayers();
+			renderQueues();
 			redraw();
 		});
 		li.append(b);
@@ -331,9 +364,9 @@
 	function fillRow(li, p) {
 		const b = li.firstElementChild;
 		const shown = !p.hidden && DIMS.includes(p.dim);
-		b.disabled = !shown;
-		b.setAttribute('aria-pressed', String(follow === p.id));
-		b.title = shown ? page(follow === p.id ? 'following' : 'follow') : '';
+		li.classList.toggle('following', follow === p.id);
+		b.setAttribute('aria-pressed', String(selected === p.id));
+		b.title = shown ? page(follow === p.id ? 'following' : 'follow') : page('select');
 		set(b.querySelector('.name'), p.self ? page('you', p.name) : p.name);
 		set(b.querySelector('.detail'), p.hidden ? page('hidden')
 			: `${shown ? dimName(p.dim) : p.dim}: ${coords(p.x, p.z)}`);
@@ -355,14 +388,13 @@
 		if (!a.kind) {
 			return [doing.join(''), ''];
 		}
-		const kind = a.kind === 'trail_follow' ? 'action.nav_follow' : 'nav.kind.' + a.kind;
-		doing.push(a.label || (strings['teoe_map.' + kind] ? text(kind) : page('kind.other')));
+		doing.push(taskName(a));
 		const left = [];
 		if (a.goalHidden) {
 			left.push(page('goal.hidden'));
 		}
 		if (a.kind !== 'trail_follow' || a.tasks > 1) { // quanti goal ha una trail non si sa
-			left.push(a.goals === 1 ? page('goal') : page('goals', group(a.goals)));
+			left.push(goalCount(a.goals));
 		}
 		const least = value => a.minimum ? text('nav.distance.min', value) : value;
 		if (a.tenths !== undefined) {
@@ -374,11 +406,339 @@
 		return [doing.join(' · '), left.join(' · ')];
 	}
 
+	/** L'etichetta di un'azione o, se manca (area nascosta), il suo tipo. */
+	function taskName({kind, label}) {
+		const key = kind === 'trail_follow' ? 'action.nav_follow' : 'nav.kind.' + kind;
+		return label || (strings['teoe_map.' + key] ? text(key) : page('kind.other'));
+	}
+
+	const goalCount = n => n === 1 ? page('goal') : page('goals', group(n));
+
 	function set(element, value) {
 		if (element.textContent !== value) {
 			element.textContent = value;
 		}
 	}
+
+	// ---------------------------------------------------------------- code (WP-149)
+
+	/**
+	 * Allinea le code del giocatore scelto allo stato: se la versione è un'altra le richiede, altrimenti le fa solo
+	 * avanzare, togliendo le azioni prima di quella in testa.
+	 */
+	function updateQueues() {
+		const now = players.get(selected)?.queues;
+		if (!now || queues?.id !== selected) {
+			queues = null;
+		}
+		if (!now) {
+			return;
+		}
+		if (queues?.version !== now.version) {
+			fetchQueues(selected); // intanto restano quelle di prima
+			return;
+		}
+		for (const q of queues.list) {
+			const [id, index] = now.heads[q.dim] ?? [null, 0];
+			const at = id === null ? q.tasks.length : q.tasks.findIndex(t => t.id === id);
+			if (at > 0) {
+				q.tasks.splice(0, at);
+			}
+			if (q.tasks[0]?.id === id) {
+				q.tasks[0].current = Math.max(q.tasks[0].current, index);
+			}
+		}
+	}
+
+	async function fetchQueues(id) {
+		if (queuesBusy) {
+			return; // al prossimo stato si riguarda
+		}
+		queuesBusy = true;
+		const mine = epoch;
+		try {
+			const r = await fetch('/api/queues?player=' + encodeURIComponent(id));
+			const body = r.ok ? await r.json() : null;
+			if (mine === epoch) {
+				if (r.status === 401) {
+					leave();
+				} else if (body?.hidden && id === selected) {
+					queues = null; // entrato in un'area nascosta dopo l'ultimo stato
+				} else if (body && id === selected) {
+					queues = {id, version: body.version, omitted: body.omitted, list: body.queues.map(readQueue)};
+					if (players.get(id)?.queues?.version === body.version) {
+						updateQueues(); // lo stato può essere più avanti
+					}
+				}
+			}
+		} catch {
+			// si riprova al prossimo stato
+		}
+		queuesBusy = false;
+		if (mine === epoch && running) {
+			if (id !== selected) {
+				updateQueues(); // intanto si è scelto un altro
+			}
+			renderQueues();
+			redraw();
+		}
+	}
+
+	const BLOCK = 64; // goal per riquadro: quelli fuori dallo schermo si saltano insieme
+
+	/** I goal in due array, NaN per quelli in un'area nascosta, col riquadro di ogni blocco (più il goal dopo). */
+	function readQueue({dim, tasks}) {
+		return {dim, tasks: tasks.map(t => {
+			const n = t.goals.length / 2;
+			const xs = new Float64Array(n);
+			const zs = new Float64Array(n);
+			for (let i = 0; i < n; i++) {
+				xs[i] = t.goals[2 * i] ?? NaN;
+				zs[i] = t.goals[2 * i + 1] ?? NaN;
+			}
+			const boxes = [];
+			for (let from = 0; from < n; from += BLOCK) {
+				const b = [Infinity, Infinity, -Infinity, -Infinity];
+				for (let i = from; i <= Math.min(n - 1, from + BLOCK); i++) {
+					if (!Number.isNaN(xs[i])) {
+						b[0] = Math.min(b[0], xs[i]);
+						b[1] = Math.min(b[1], zs[i]);
+						b[2] = Math.max(b[2], xs[i]);
+						b[3] = Math.max(b[3], zs[i]);
+					}
+				}
+				boxes.push(b);
+			}
+			// `first`: l'indice del primo goal mandato; `current`: quello corrente, che avanza
+			return {id: t.id, kind: t.kind, label: t.label, color: t.color, first: t.index, current: t.index, xs, zs, boxes};
+		})};
+	}
+
+	/** Aggiorna le righe senza rifarle, come l'elenco dei giocatori. */
+	function renderQueues() {
+		const p = players.get(selected);
+		$('queues').hidden = !p;
+		if (!p) {
+			$('queue-list').replaceChildren();
+			return;
+		}
+		set($('queues-title'), page('queues.title', p.name));
+		const list = queues?.list.filter(q => q.tasks.length > 0) ?? [];
+		set($('queues-note'), p.hidden ? page('queues.hidden') : !p.queues ? page('queues.unknown')
+			: !queues ? page('loading') : list.length === 0 ? page('queues.none') : '');
+		const box = $('queue-list');
+		const sections = new Map([...box.children].map(s => [s.dataset.dim, s]));
+		arrange(box, list.map(q => {
+			let s = sections.get(q.dim);
+			if (!s) {
+				s = document.createElement('section');
+				s.dataset.dim = q.dim;
+				s.append(document.createElement('h3'), document.createElement('ol'));
+			}
+			set(s.firstElementChild, dimName(q.dim));
+			fillQueue(s.lastElementChild, q, p.dim === q.dim);
+			return s;
+		}));
+		set($('queues-more'), queues?.omitted ? page('queues.more', group(queues.omitted)) : '');
+	}
+
+	function fillQueue(ol, q, here) {
+		const rows = new Map([...ol.children].map(li => [li.dataset.id, li]));
+		arrange(ol, q.tasks.map((t, i) => {
+			const li = rows.get(t.id) ?? taskRow(q.dim, t.id);
+			const b = li.firstElementChild;
+			if (here && i === 0) { // quella in corso, o che parte alla ripresa
+				b.setAttribute('aria-current', 'true');
+			} else {
+				b.removeAttribute('aria-current');
+			}
+			b.firstElementChild.style.background = t.color;
+			set(b.querySelector('.name'), taskName(t));
+			const left = t.first + t.xs.length - t.current;
+			set(b.querySelector('.detail'), t.kind === 'trail_follow' ? '' : goalCount(left));
+			return li;
+		}));
+	}
+
+	function taskRow(dim, id) {
+		const li = document.createElement('li');
+		li.dataset.id = id;
+		const b = document.createElement('button');
+		b.type = 'button';
+		b.title = page('queues.show');
+		b.append(span('swatch'), span('name'), span('detail'));
+		b.addEventListener('click', () => {
+			const t = queues?.list.find(q => q.dim === dim)?.tasks.find(e => e.id === id);
+			const i = t ? t.xs.findIndex((x, n) => n >= t.current - t.first && !Number.isNaN(x)) : -1;
+			if (i < 0) {
+				return; // finita adesso, o tutta in un'area nascosta
+			}
+			stopFollowing();
+			if (!scaleOf(dim) && viewOf(dim)) {
+				setView(viewOf(dim));
+			}
+			const scale = scaleOf(dim);
+			if (scale) {
+				view.x = (t.xs[i] + 0.5) * scale;
+				view.z = (t.zs[i] + 0.5) * scale;
+				redraw();
+			}
+		});
+		li.append(b);
+		return li;
+	}
+
+	const DOT_CELL = 12; // pixel CSS: al più un punto ogni quadretto, così da lontano non diventano una macchia
+	const BLACK = '#1d1d21'; // l'ultimo colore di NavLayer.PALETTE
+	const MIN_STEP = 1.5; // pixel veri: sotto, due goal vicini sono lo stesso punto della linea
+	const STRAIGHT = 0.3; // pixel veri di scarto per cui più goal in fila sono un tratto solo: le scansioni ne hanno migliaia
+
+	/**
+	 * Le code del giocatore scelto nella vista: una linea per azione, che si interrompe ai goal nascosti, e i goal. Come
+	 * nel gioco (NavLayer) i goal stanno sopra tutte le linee, le prime azioni sopra le altre, e il goal corrente della
+	 * testa di ogni coda è più grande, col bordo bianco.
+	 */
+	function drawQueues(w, h, s, dpr) {
+		if (!queues) {
+			return;
+		}
+		const cell = DOT_CELL * dpr;
+		const columns = Math.ceil(w / cell) + 4; // due quadretti oltre ogni bordo contengono il margine `m`
+		const taken = new Uint8Array(columns * (Math.ceil(h / cell) + 4));
+		const m = 16 * dpr;
+		const drawn = []; // {color, line, dots, big} per azione
+		for (const q of queues.list) {
+			const scale = scaleOf(q.dim);
+			if (!scale) {
+				continue;
+			}
+			const k = scale * s;
+			const ox = w / 2 - view.x * s + 0.5 * k; // il centro del blocco
+			const oz = h / 2 - view.z * s + 0.5 * k;
+			const inX = x => x >= -m && x <= w + m;
+			const inZ = z => z >= -m && z <= h + m;
+			let lastX = NaN; // l'ultimo goal dell'azione prima
+			let lastZ = NaN;
+			for (const t of q.tasks) {
+				const line = new Path2D();
+				const dots = new Path2D();
+				const big = new Path2D(); // il goal corrente della testa
+				const from = Math.min(t.current - t.first, t.xs.length - 1);
+				let px = lastX; // l'ultimo punto della linea
+				let pz = lastZ;
+				let open = false; // la linea arriva a (px, pz), che si scrive solo quando cambia direzione
+				let ax = 0; // da dove parte il tratto dritto in corso, e la sua direzione
+				let az = 0;
+				let ux = 0;
+				let uz = 0;
+				const turn = (x, z) => { // un tratto nuovo da (px, pz) verso (x, z)
+					const d = Math.hypot(x - px, z - pz) || 1;
+					ax = px;
+					az = pz;
+					ux = (x - px) / d;
+					uz = (z - pz) / d;
+				};
+				const close = () => {
+					if (open) {
+						line.lineTo(px, pz);
+						open = false;
+					}
+				};
+				const join = (x, z) => {
+					if (!Number.isNaN(px)) {
+						if (inX(px) && inZ(pz) && inX(x) && inZ(z)) {
+							if (!open) {
+								line.moveTo(px, pz);
+								turn(x, z);
+								open = true;
+							} else if (Math.abs((x - ax) * uz - (z - az) * ux) > STRAIGHT || (x - px) * ux + (z - pz) * uz < 0) {
+								line.lineTo(px, pz);
+								turn(x, z);
+							}
+						} else {
+							close();
+							const part = clip(px + m, pz + m, x + m, z + m, w + 2 * m, h + 2 * m);
+							if (part) {
+								line.moveTo(part[0] - m, part[1] - m);
+								line.lineTo(part[2] - m, part[3] - m);
+							}
+						}
+					}
+					px = x;
+					pz = z;
+				};
+				for (let i = from; i < t.xs.length; i++) {
+					if (i > from && i % BLOCK === 0) {
+						const b = t.boxes[i / BLOCK];
+						const next = Math.min(i + BLOCK, t.xs.length - 1);
+						if (next > i && (b[2] < b[0] || b[2] * k + ox < -m || b[0] * k + ox > w + m
+								|| b[3] * k + oz < -m || b[1] * k + oz > h + m)) {
+							// tutto fuori: si riparte dal suo ultimo goal, che è il primo del blocco dopo
+							if (!Number.isNaN(t.xs[i])) {
+								join(t.xs[i] * k + ox, t.zs[i] * k + oz);
+							}
+							close();
+							px = t.xs[next] * k + ox;
+							pz = t.zs[next] * k + oz;
+							i = next - 1;
+							continue;
+						}
+					}
+					const x = t.xs[i] * k + ox;
+					const z = t.zs[i] * k + oz;
+					if (Number.isNaN(x)) {
+						close();
+						px = NaN;
+						continue;
+					}
+					if (i === from || i === t.xs.length - 1 || !(Math.abs(x - px) < MIN_STEP && Math.abs(z - pz) < MIN_STEP)) {
+						join(x, z);
+					}
+					if (inX(x) && inZ(z)) {
+						const c = Math.floor(z / cell + 2) * columns + Math.floor(x / cell + 2);
+						if (i === from && t === q.tasks[0]) {
+							big.moveTo(x + 5 * dpr, z);
+							big.arc(x, z, 5 * dpr, 0, 2 * Math.PI);
+							taken[c] = 1;
+						} else if (!taken[c]) {
+							taken[c] = 1;
+							dots.rect(x - 2.5 * dpr, z - 2.5 * dpr, 5 * dpr, 5 * dpr);
+						}
+					}
+				}
+				close();
+				lastX = px;
+				lastZ = pz;
+				drawn.push({color: t.color, line, dots, big});
+			}
+		}
+		ctx.save();
+		ctx.lineJoin = 'round';
+		ctx.globalAlpha = 0.65;
+		ctx.lineWidth = 2 * dpr;
+		for (const {color, line} of drawn) {
+			ctx.strokeStyle = color;
+			ctx.stroke(line);
+		}
+		ctx.globalAlpha = 1;
+		for (const {color, dots, big} of drawn.reverse()) {
+			ctx.fillStyle = color;
+			ctx.lineWidth = dpr;
+			ctx.strokeStyle = color === BLACK ? '#a3a3b0' : '#000000'; // l'azione nera ha il bordo grigio
+			ctx.fill(dots);
+			ctx.stroke(dots);
+			ctx.lineWidth = 1.5 * dpr;
+			ctx.strokeStyle = '#ffffff';
+			ctx.fill(big);
+			ctx.stroke(big);
+		}
+		ctx.restore();
+	}
+
+	$('toggle').addEventListener('click', () => {
+		const closed = $('panel').classList.toggle('closed');
+		$('toggle').setAttribute('aria-expanded', String(!closed));
+	});
 
 	// ---------------------------------------------------------------- viste
 
@@ -602,6 +962,7 @@
 		if (ready) {
 			drawTiles(w, h, s, now);
 			const here = [...players.values()].filter(p => !p.hidden && scaleOf(p.dim));
+			drawQueues(w, h, s, dpr);
 			for (const p of here) { // sotto le frecce
 				if (p.activity?.goalX !== undefined) {
 					drawGoal(p, positionOf(p, now), w, h, s, dpr);
@@ -917,7 +1278,6 @@
 	let goalForm = 0; // cambia a ogni apertura: un esito in ritardo non chiude il modulo di un altro goal
 	let startTouched = false; // la casella l'ha cambiata chi guarda: non segue più lo stato del giocatore
 	let sending = false;
-	let lastPlayer = null; // l'ultimo a cui si è mandato un goal
 	let resultTimer = 0;
 
 	/** Apre il modulo per il punto `at` (blocchi della vista), al posto di quello eventualmente aperto. */
@@ -934,7 +1294,7 @@
 		const select = $('goal-player');
 		select.replaceChildren();
 		renderGoal();
-		select.value = [follow, lastPlayer].find(id => players.has(id)) ?? (players.size === 1 ? [...players.keys()][0] : '');
+		select.value = selected ?? '';
 		if (!sending) {
 			say('');
 		}
@@ -1018,7 +1378,6 @@
 		const mine = epoch;
 		const form = goalForm;
 		const pressed = document.activeElement === $('goal-add'); // spegnendolo perde il fuoco
-		lastPlayer = id;
 		sending = true;
 		renderGoal();
 		say(page('send.wait'));
