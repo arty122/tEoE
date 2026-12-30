@@ -157,8 +157,8 @@ final class MapLegend {
 
 		int x = x0 + PADDING;
 		int y = y0 + PADDING;
-		g.drawString(font, m.view().name(), x, y, MapTheme.ACCENT, false);
-		g.fill(x0 + 3, y + ROW, x0 + m.width() - 3, y + ROW + 1, MapTheme.BORDER);
+		g.drawString(font, m.view().name(), x, y, MapTheme.accent(), false);
+		g.fill(x0 + 3, y + ROW, x0 + m.width() - 3, y + ROW + 1, MapTheme.border());
 		y += ROW + TITLE_GAP;
 		for (ChunkLayer l : m.layers()) {
 			if (m.headers()) {
@@ -198,6 +198,10 @@ final class MapLegend {
 		g.renderOutline(x - 1, y - 1, SWATCH + 2, SWATCH + 2, SWATCH_FRAME);
 		if (style.inset() >= 1) {
 			g.fill(x, y, x + SWATCH, y + SWATCH, color);
+			if (!MapTheme.palette().plain()) { // WP-153: un filo di luce sopra e d'ombra sotto, il centro resta il colore
+				g.fill(x, y, x + SWATCH, y + 1, 0x40FFFFFF);
+				g.fill(x, y + SWATCH - 1, x + SWATCH, y + SWATCH, 0x40000000);
+			}
 			return;
 		}
 		int side = Math.max(1, Math.round(SWATCH * style.inset()));

@@ -57,7 +57,7 @@ final class MapNavButton {
 	 */
 	static void render(GuiCanvas g, Rect rect, boolean running, boolean hovered) {
 		MapCameraLock.drawBackground(g, rect, hovered);
-		MapCameraLock.drawIcon(g, rect, running ? PAUSE : PLAY, running ? MapTheme.ACCENT : MapTheme.TEXT);
+		MapCameraLock.drawIcon(g, rect, running ? PAUSE : PLAY, running ? MapTheme.accent() : MapTheme.TEXT);
 	}
 
 	/** Il tooltip del bottone, vicino al cursore: l'azione che farebbe un click. */

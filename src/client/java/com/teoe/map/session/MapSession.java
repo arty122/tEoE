@@ -13,6 +13,7 @@ import com.teoe.map.link.WorldLinkStore;
 import com.teoe.map.nav.follow.TrailLogs;
 import com.teoe.map.storage.DimensionStore;
 import com.teoe.map.storage.MapStorage;
+import com.teoe.map.style.DiscoveryLog;
 
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -309,6 +310,7 @@ public final class MapSession {
 				boolean written = store.reportInitial(cx, cz, state);
 				if (written) {
 					LinkBinding.offerCell(dim, cx, cz, state); // WP-117: solo le classificazioni locali scritte
+					DiscoveryLog.get().add(dim, cx, cz, state, System.nanoTime()); // WP-153: il chunk brilla
 				}
 				// WP-47: l'arrivo entra sempre nel registro (anche se il tile aveva già la cella).
 				trailLogs.add(dim, cx, cz, state);

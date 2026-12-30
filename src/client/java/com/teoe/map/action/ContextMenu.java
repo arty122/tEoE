@@ -28,10 +28,6 @@ public final class ContextMenu implements MapPopup {
 	static final int PADDING = 3;
 	static final int ROW_HEIGHT = 12;
 	private static final int HEADER_GAP = 3;
-	private static final int BACKGROUND = MapTheme.TOOLTIP;
-	private static final int BORDER = MapTheme.BORDER;
-	private static final int HOVER = MapTheme.alpha(MapTheme.ACCENT, 0x30);
-	private static final int HOVER_BAR = MapTheme.ACCENT;
 	private static final int TEXT = MapTheme.TEXT;
 	private static final int TEXT_DISABLED = MapTheme.TEXT_DISABLED;
 	private static final int TEXT_HEADER = MapTheme.TEXT_DIM;
@@ -86,19 +82,19 @@ public final class ContextMenu implements MapPopup {
 		int[] b = layout(font, width, height);
 		int x = b[0];
 		int y = b[1];
-		MapTheme.panel(g, x, y, x + b[2], y + b[3], BACKGROUND, BORDER);
+		MapTheme.panel(g, x, y, x + b[2], y + b[3], MapTheme.tooltipColor(), MapTheme.border());
 		int rowsTop = rowsTop(b);
 		if (header != null) {
 			g.drawString(font, header, x + PADDING + 1, y + PADDING + 2, TEXT_HEADER, false);
-			g.fill(x + 1, rowsTop - HEADER_GAP + 1, x + b[2] - 1, rowsTop - HEADER_GAP + 2, BORDER);
+			g.fill(x + 1, rowsTop - HEADER_GAP + 1, x + b[2] - 1, rowsTop - HEADER_GAP + 2, MapTheme.border());
 		}
 		int hovered = rowAt(b, mouseX, mouseY);
 		for (int i = 0; i < entries.size(); i++) {
 			Entry e = entries.get(i);
 			int ry = rowsTop + i * ROW_HEIGHT;
 			if (i == hovered && e.action() != null) {
-				g.fill(x + 1, ry, x + b[2] - 1, ry + ROW_HEIGHT, HOVER);
-				g.fill(x + 1, ry, x + 3, ry + ROW_HEIGHT, HOVER_BAR);
+				g.fill(x + 1, ry, x + b[2] - 1, ry + ROW_HEIGHT, MapTheme.alpha(MapTheme.accent(), 0x30));
+				g.fill(x + 1, ry, x + 3, ry + ROW_HEIGHT, MapTheme.accent());
 			}
 			g.drawString(font, e.label(), x + PADDING + 1, ry + 2, e.action() != null ? TEXT : TEXT_DISABLED, false);
 		}

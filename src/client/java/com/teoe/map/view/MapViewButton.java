@@ -38,7 +38,7 @@ final class MapViewButton {
 		// font.width conta anche la colonna vuota dopo il glifo
 		int x = rect.x() + (rect.w() - font.width(letter) + 1) / 2;
 		int y = rect.y() + (rect.h() - CAP_HEIGHT) / 2;
-		g.drawString(font, letter, x, y, hovered ? MapTheme.ACCENT : TEXT, false);
+		g.drawString(font, letter, x, y, hovered ? MapTheme.accent() : TEXT, false);
 	}
 
 	/** Il tooltip del bottone, vicino al cursore: "Vista successiva: End". */

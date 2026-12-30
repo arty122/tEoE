@@ -18,6 +18,7 @@ import com.teoe.map.render.GridLayer;
 import com.teoe.map.render.MapLayer;
 import com.teoe.map.render.OtherPlayersLayer;
 import com.teoe.map.render.PlayerLayer;
+import com.teoe.map.style.DiscoveryLayer;
 
 import net.minecraft.network.chat.Component;
 
@@ -71,6 +72,7 @@ public final class ViewManager {
 			if (MappedArea.supports(d)) {
 				layers.add(new MappedBlocksLayer(d)); // WP-128, sopra le celle
 			}
+			layers.add(new DiscoveryLayer()); // WP-153
 			layers.add(new HighwayLayer()); // WP-94
 			if (MappedArea.supports(d)) {
 				layers.add(new MappedAreaLayer()); // WP-126
@@ -95,6 +97,7 @@ public final class ViewManager {
 					new TrailFillLayer(overlayNetherAlpha, DimTransform.SCALE),
 					new ChunkLayer(DimKey.OVERWORLD, new ChunkLayerStyle(1f, overlayInset, 1)),
 					new MappedBlocksLayer(DimKey.OVERWORLD), // WP-128: a grandezza piena, senza overlayInset
+					new DiscoveryLayer(), // WP-153
 					new HighwayLayer(), // WP-94
 					new MappedAreaLayer(), // WP-126
 					new DrawingLayer(), // WP-95

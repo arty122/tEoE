@@ -8,14 +8,11 @@ import com.teoe.map.view.Camera;
 
 /**
  * Griglia (SPEC §7.3): linee ai bordi delle regioni L0 (256 chunk) e, a zoom alto, dei chunk. Quando le regioni sono
- * troppo fitte si disegna una linea ogni 2, 4, 8… regioni, così le linee restano al massimo qualche centinaio.
+ * troppo fitte si disegna una linea ogni 2, 4, 8… regioni, così le linee restano al massimo qualche centinaio. I colori
+ * sono quelli dello stile (WP-153).
  */
 public final class GridLayer implements MapLayer {
 	public static final String ID = "teoe_map:grid";
-	/** WP-70: un po' più tenue e appena azzurrata (prima {@code 0x50FFFFFF}). */
-	private static final int REGION_COLOR = 0x40C8DCFF;
-	/** WP-70: prima {@code 0x18FFFFFF}. */
-	private static final int CHUNK_COLOR = 0x14FFFFFF;
 	/** Distanza minima tra due linee delle regioni, in pixel della GUI. */
 	private static final double MIN_REGION_SPACING = 24;
 	/** Pixel per chunk da cui si disegnano anche i bordi dei chunk. */
@@ -38,13 +35,13 @@ public final class GridLayer implements MapLayer {
 		ChunkRect r = cam.visibleRect(ctx.width(), ctx.height());
 		double ppc = cam.pixelsPerChunk();
 		if (ppc >= CHUNK_LINES_FROM) {
-			lines(g, cam, r, 1, CHUNK_COLOR, ctx.width(), ctx.height());
+			lines(g, cam, r, 1, MapTheme.palette().gridChunk(), ctx.width(), ctx.height());
 		}
 		long step = Lod.TILE_SIZE;
 		while (step * ppc < MIN_REGION_SPACING && step < (1L << 24)) {
 			step <<= 1;
 		}
-		lines(g, cam, r, (int) step, REGION_COLOR, ctx.width(), ctx.height());
+		lines(g, cam, r, (int) step, MapTheme.palette().gridRegion(), ctx.width(), ctx.height());
 	}
 
 	private static void lines(GuiCanvas g, Camera cam, ChunkRect r, int step, int color, int w, int h) {

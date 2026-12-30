@@ -17,6 +17,8 @@ import com.teoe.map.render.MapTheme;
 import com.teoe.map.render.OtherPlayersLayer;
 import com.teoe.map.render.TileTextureCache;
 import com.teoe.map.session.MapSession;
+import com.teoe.map.style.MapBackdrop;
+import com.teoe.map.style.MapStyles;
 import com.teoe.map.view.Camera;
 import com.teoe.map.view.MapController;
 import com.teoe.map.view.MapView;
@@ -24,6 +26,7 @@ import com.teoe.map.view.ViewManager;
 
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.Identifier;
@@ -73,6 +76,8 @@ public final class Minimap {
 	private static final Minimap INSTANCE = new Minimap();
 	private static final Identifier HUD_ID = Identifier.fromNamespaceAndPath(TeoeMapClient.MOD_ID, "minimap");
 	private static final int BORDER = 0xFF0B0E13;
+	/** Lato della targhetta del nord (WP-153). */
+	private static final int NORTH_SIZE = 9;
 	/** Lato delle icone degli effetti di stato vanilla ({@code Gui.renderEffects}). */
 	private static final int EFFECT_ICON_SIZE = 24;
 	/** Distanza tra la riga degli effetti positivi e quella dei negativi. */
@@ -81,6 +86,7 @@ public final class Minimap {
 	private static final long BENCH_PERIOD_NANOS = 5_000_000_000L;
 
 	private final Camera camera = new Camera();
+	private final MapBackdrop backdrop = new MapBackdrop();
 	/** I layer della minimappa per ogni istanza di vista (l'overlay si ricrea quando cambia la config). */
 	private final Map<MapView, List<MapLayer>> layers = new WeakHashMap<>();
 	private final Set<String> failedLayers = new HashSet<>();
@@ -137,9 +143,7 @@ public final class Minimap {
 		MinimapLayout.Rect r = MinimapLayout.rect(config.minimapPosition, config.minimapSize, g.guiWidth(),
 				g.guiHeight(), reserved);
 		int inner = r.size() - 2;
-		if (inner > 0) {
-			g.fill(r.x() + 1, r.y() + 1, r.right() - 1, r.bottom() - 1, config.backgroundArgb());
-		}
+		MapStyles.beginFrame(view); // WP-153
 		// bordo senza i pixel d'angolo, come i pannelli del tema
 		g.fill(r.x() + 1, r.y(), r.right() - 1, r.y() + 1, BORDER);
 		g.fill(r.x() + 1, r.bottom() - 1, r.right() - 1, r.bottom(), BORDER);
@@ -166,6 +170,7 @@ public final class Minimap {
 		pose.pushMatrix();
 		pose.translate(x0, y0);
 		try {
+			backdrop.render(g, camera, inner, inner);
 			for (MapLayer layer : layers.computeIfAbsent(view, Minimap::mirror)) {
 				if (!layer.isEnabled()) {
 					continue;
@@ -183,9 +188,30 @@ public final class Minimap {
 			pose.popMatrix();
 			g.disableScissor();
 		}
+		if (!MapTheme.palette().plain()) {
+			frame(g, mc.font, r);
+		}
 		if (BENCH) {
 			bench(System.nanoTime() - started, uploadNanos, view, level);
 		}
+	}
+
+	/**
+	 * La cornice degli stili nuovi (WP-153), nel margine attorno al quadrato: ombra, bordo del tema con gli angoli
+	 * d'accento e la targhetta col nord in alto al centro.
+	 */
+	private static void frame(GuiCanvas g, Font font, MinimapLayout.Rect r) {
+		int x0 = r.x() - 1;
+		int y0 = r.y() - 1;
+		int x1 = r.right() + 1;
+		int y1 = r.bottom() + 1;
+		g.renderOutline(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2, 0x50000000);
+		g.renderOutline(x0, y0, x1 - x0, y1 - y0, MapTheme.border());
+		MapTheme.brackets(g, x0, y0, x1, y1, r.size() / 9, MapTheme.palette().ornament());
+		int nx = r.x() + (r.size() - NORTH_SIZE) / 2;
+		int ny = r.y() - 3;
+		MapTheme.panel(g, nx, ny, nx + NORTH_SIZE, ny + NORTH_SIZE + 1, MapTheme.tooltipColor(), MapTheme.border());
+		g.drawString(font, "N", nx + 2, ny + 1, MapTheme.accent(), false);
 	}
 
 	/**

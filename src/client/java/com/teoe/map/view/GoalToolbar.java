@@ -208,7 +208,7 @@ record GoalToolbar(Rect panel, List<Rect> tools, Rect exit) {
 			}
 		}
 		MapCameraLock.drawBackground(g, exit, exit.contains(mx, my));
-		MapCameraLock.drawIcon(g, exit, FLAG, MapTheme.ACCENT);
+		MapCameraLock.drawIcon(g, exit, FLAG, MapTheme.accent());
 	}
 
 	/**
@@ -239,7 +239,7 @@ record GoalToolbar(Rect panel, List<Rect> tools, Rect exit) {
 	/** Il bottone <i>Goal Manager</i> della riga dei controlli. */
 	static void renderEnterButton(GuiCanvas g, Rect rect, boolean hovered) {
 		MapCameraLock.drawBackground(g, rect, hovered);
-		MapCameraLock.drawIcon(g, rect, FLAG, hovered ? MapTheme.ACCENT : MapTheme.TEXT);
+		MapCameraLock.drawIcon(g, rect, FLAG, hovered ? MapTheme.accent() : MapTheme.TEXT);
 	}
 
 	static void renderEnterTooltip(GuiCanvas g, Font font, double mx, double my, int w, int h) {

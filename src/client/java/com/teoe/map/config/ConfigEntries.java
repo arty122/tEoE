@@ -10,6 +10,7 @@ import com.teoe.map.nav.ElytraEngine;
 import com.teoe.map.nav.baritone.BaritoneSupport;
 import com.teoe.map.nav.follow.FollowNavigatorType;
 import com.teoe.map.nav.follow.GoalSelector;
+import com.teoe.map.style.MapStyle;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -972,6 +973,10 @@ public final class ConfigEntries {
 				toggle("map.screenshot_pins", "screenshotPins", true, c -> c.screenshotPins,
 						(c, v) -> c.screenshotPins = v, d.screenshotPins),
 				new Group("map.visuals", key("map.visuals"), null, false, List.of(
+						enumField("map.style", "mapStyle", c -> c.mapStyle, (c, v) -> c.mapStyle = v, d.mapStyle,
+								ConfigEntries.<MapStyle>enumNames("map.style")), // WP-153
+						toggle("map.animations", "mapAnimations", true, c -> c.mapAnimations,
+								(c, v) -> c.mapAnimations = v, d.mapAnimations),
 						toggle("map.show_pins", "showPins", true, c -> c.showPins, (c, v) -> c.showPins = v,
 								d.showPins),
 						toggle("map.grid", "showGrid", false, c -> c.showGrid, (c, v) -> c.showGrid = v, d.showGrid),

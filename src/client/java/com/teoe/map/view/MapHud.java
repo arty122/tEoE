@@ -30,6 +30,10 @@ import com.teoe.map.render.MapTheme;
 import com.teoe.map.render.TileTextureCache;
 import com.teoe.map.select.AreaSelection;
 import com.teoe.map.session.MapSession;
+import com.teoe.map.style.MapBackdrop;
+import com.teoe.map.style.MapStyles;
+import com.teoe.map.style.ScaleBar;
+import com.teoe.map.style.ViewTitle;
 
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -83,6 +87,8 @@ import java.util.Set;
 final class MapHud {
 	private static final int TEXT = MapTheme.TEXT;
 	private static final int BAR_HEIGHT = 12;
+	/** Lunghezza massima della scala nella barra (WP-153). */
+	private static final int SCALE_MAX_WIDTH = 80;
 	private static final int NAV_STATUS_TEXT = 0xFFCDD5E0;
 	/** L'aiuto della costruzione del poligono (WP-84). */
 	static final String POLYGON_HELP = "teoe_map.select.polygon.help";
@@ -98,6 +104,8 @@ final class MapHud {
 	private final Set<String> failedLayers = new HashSet<>();
 	/** La larghezza disponibile per il riquadro dei bottoni (WP-125). */
 	private final MapLegend.NarrowestWidth buttonsWidth = new MapLegend.NarrowestWidth();
+	private final MapBackdrop backdrop = new MapBackdrop();
+	private final ViewTitle title = new ViewTitle();
 	private @Nullable MapControlsLayout controls;
 	/** Il blocco dei controlli del frame prima (WP-97: la colonna degli strumenti per l'evidenziazione delle forme). */
 	private @Nullable MapControlsLayout previousControls;
@@ -123,6 +131,11 @@ final class MapHud {
 		return controls;
 	}
 
+	/** La mappa si apre: srotolamento e nome della vista (WP-153). */
+	void onOpened() {
+		title.opened();
+	}
+
 	void render(GuiCanvas g, DeltaTracker delta) {
 		previousControls = controls; // durante il frame controls resta quello di prima: lo legge l'input (WP-144)
 		if (!controller.isOpen()) {
@@ -130,7 +143,23 @@ final class MapHud {
 			return;
 		}
 		long t0 = System.nanoTime();
-		renderOpen(g);
+		int w = g.guiWidth();
+		int h = g.guiHeight();
+		int unrolled = title.unrolled(w); // WP-153: la mappa si apre dal centro
+		if (unrolled < w) {
+			int x0 = (w - unrolled) / 2;
+			g.enableScissor(x0, 0, x0 + unrolled, h);
+			try {
+				renderOpen(g);
+			} finally {
+				g.disableScissor();
+			}
+			if (controls != null) {
+				ViewTitle.unrollEdges(g, unrolled, w, h);
+			}
+		} else {
+			renderOpen(g);
+		}
 		lastFrameNanos = System.nanoTime() - t0;
 	}
 
@@ -143,11 +172,11 @@ final class MapHud {
 		}
 		int w = g.guiWidth();
 		int h = g.guiHeight();
-		g.fill(0, 0, w, h, TeoeMapConfig.get().backgroundArgb());
 		MapSession session = MapSession.current().orElse(null);
 		MapView view = controller.currentView();
 		if (session == null || view == null) {
 			controls = null;
+			g.fill(0, 0, w, h, TeoeMapConfig.get().backgroundArgb());
 			g.drawCenteredString(mc.font, "tEoE Map: nessuna sessione", w / 2, h / 2, TEXT);
 			return;
 		}
@@ -159,6 +188,8 @@ final class MapHud {
 		double my = MapInputHooks.guiY(mc);
 		controller.updateCamera(cam, view); // spostamento animato (WP-70) o blocco sul giocatore (WP-62)
 		input.onFrame(mx, my);
+		MapStyles.beginFrame(view); // WP-153: prima di ogni disegno
+		backdrop.render(g, cam, w, h);
 		boolean goals = input.goalMode().active(); // WP-144
 		if (goals) {
 			GoalTools.get().update(view, w, h, 2 * BAR_HEIGHT, mx, my);
@@ -246,6 +277,7 @@ final class MapHud {
 			GoalTools.get().renderHologram(g, view, cam);
 		}
 
+		title.render(g, mc.font, view, w, h); // WP-153
 		drawInfoBar(g, mc.font, cam, view, level, mx, my, w, h);
 		drawNavStatus(g, mc.font, view, h);
 		drawControls(g, mc.font, view, session.activeDim(), cache, !popupOpen && !input.isSelecting() && draft == null,
@@ -402,13 +434,38 @@ final class MapHud {
 		String right = view.name().getString();
 		int y = h - BAR_HEIGHT;
 		// WP-70: fondo del tema con la linea del bordo in alto, nome della vista d'accento
-		g.fill(0, y + 1, w, h, MapTheme.PANEL);
-		g.fill(0, y, w, y + 1, MapTheme.BORDER);
+		g.fill(0, y + 1, w, h, MapTheme.panelColor());
+		g.fill(0, y, w, y + 1, MapTheme.border());
 		g.drawString(font, left, 4, y + 2, TEXT, false);
 		int rightX = w - font.width(right) - 4;
 		if (rightX > 4 + font.width(left) + 8) { // il nome della vista c'è anche nella legenda
-			g.drawString(font, right, rightX, y + 2, MapTheme.ACCENT, false);
+			g.drawString(font, right, rightX, y + 2, MapTheme.accent(), false);
 		}
+		if (!MapTheme.palette().plain()) {
+			drawScale(g, font, cam, 4 + font.width(left) + 12, rightX - 12, y);
+		}
+	}
+
+	/**
+	 * La scala nella barra (WP-153): un segmento graduato e la sua lunghezza in blocchi della vista, allineati a destra in
+	 * {@code [from, to)}; niente se non ci stanno.
+	 */
+	private static void drawScale(GuiCanvas g, Font font, Camera cam, int from, int to, int y) {
+		double pxPerBlock = cam.pixelsPerChunk() / 16;
+		int blocks = ScaleBar.blocks(pxPerBlock, SCALE_MAX_WIDTH);
+		int len = Math.max(2, (int) Math.round(blocks * pxPerBlock));
+		String label = Component.translatable("teoe_map.map.scale", CoordText.group(blocks)).getString();
+		int x1 = to;
+		int x0 = x1 - len;
+		int textX = x0 - 4 - font.width(label);
+		if (textX < from) {
+			return;
+		}
+		g.drawString(font, label, textX, y + 2, MapTheme.TEXT_DIM, false);
+		g.fill(x0, y + 7, x1, y + 8, MapTheme.accent());
+		g.fill(x0, y + 4, x0 + 1, y + 7, MapTheme.accent());
+		g.fill(x1 - 1, y + 4, x1, y + 7, MapTheme.accent());
+		g.fill((x0 + x1) / 2, y + 5, (x0 + x1) / 2 + 1, y + 7, MapTheme.accent());
 	}
 
 	/**
@@ -457,9 +514,9 @@ final class MapHud {
 					int y = h - 2 * BAR_HEIGHT;
 					int x1 = font.width(text) + 8;
 					// WP-70: linguetta appoggiata alla barra, bordo a destra e in alto con l'angolo smussato
-					g.fill(0, y + 1, x1 - 1, y + BAR_HEIGHT, MapTheme.PANEL);
-					g.fill(0, y, x1 - 1, y + 1, MapTheme.BORDER);
-					g.fill(x1 - 1, y + 1, x1, y + BAR_HEIGHT, MapTheme.BORDER);
+					g.fill(0, y + 1, x1 - 1, y + BAR_HEIGHT, MapTheme.panelColor());
+					g.fill(0, y, x1 - 1, y + 1, MapTheme.border());
+					g.fill(x1 - 1, y + 1, x1, y + BAR_HEIGHT, MapTheme.border());
 					g.drawString(font, text, 4, y + 2, NAV_STATUS_TEXT, false);
 				}
 				return;

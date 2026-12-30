@@ -41,7 +41,7 @@ final class MapConfigButton {
 	 */
 	static void render(GuiCanvas g, Rect rect, boolean hovered) {
 		MapCameraLock.drawBackground(g, rect, hovered);
-		MapCameraLock.drawIcon(g, rect, GEAR, hovered ? MapTheme.ACCENT : MapTheme.TEXT);
+		MapCameraLock.drawIcon(g, rect, GEAR, hovered ? MapTheme.accent() : MapTheme.TEXT);
 	}
 
 	/** Il tooltip del bottone, vicino al cursore. */

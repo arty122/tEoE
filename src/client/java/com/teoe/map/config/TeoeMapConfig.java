@@ -20,6 +20,7 @@ import com.teoe.map.render.ColorPalette;
 import com.teoe.map.session.SessionManager;
 import com.teoe.map.storage.AtomicFiles;
 import com.teoe.map.storage.IoExecutor;
+import com.teoe.map.style.MapStyle;
 import com.teoe.map.view.ViewManager;
 
 import net.fabricmc.loader.api.FabricLoader;
@@ -78,6 +79,7 @@ public final class TeoeMapConfig {
 	/** Colore dello sfondo senza alpha. */
 	public static final int BACKGROUND_RGB = 0x101014;
 	public static final float MIN_OVERLAY_INSET = 0.1f;
+	public static final MapStyle DEFAULT_MAP_STYLE = MapStyle.DIMENSIONS;
 
 	/** Lato della minimappa in pixel della GUI (WP-14). */
 	public static final int DEFAULT_MINIMAP_SIZE = 128;
@@ -180,6 +182,10 @@ public final class TeoeMapConfig {
 	public float overlayInset = DEFAULT_OVERLAY_INSET;
 	/** Opacità del pannello scuro sotto la mappa, 0..1. */
 	public float backgroundOpacity = DEFAULT_BACKGROUND_OPACITY;
+	/** WP-153: lo stile di mappa e minimappa; un valore sconosciuto nel JSON torna al default. Letto a ogni frame. */
+	public MapStyle mapStyle = DEFAULT_MAP_STYLE;
+	/** WP-153: le animazioni dello stile (non quelle della camera); nel classico non ce ne sono. Letto a ogni frame. */
+	public boolean mapAnimations = true;
 	public boolean showGrid = true;
 	/**
 	 * <i>Mostra le highway</i> (WP-94): le linee di {@code config/teoe_map_highways.json} sulla mappa e nella minimappa.
@@ -583,6 +589,9 @@ public final class TeoeMapConfig {
 		drawingLineColor = formatColor(drawingLineArgb());
 		drawingFillColor = formatColor(drawingFillArgb());
 		drawingLineWidth = Math.clamp(drawingLineWidth, MIN_DRAWING_LINE_WIDTH, MAX_DRAWING_LINE_WIDTH);
+		if (mapStyle == null) {
+			mapStyle = DEFAULT_MAP_STYLE;
+		}
 		if (minimapPosition == null) {
 			minimapPosition = DEFAULT_MINIMAP_POSITION;
 		}

@@ -64,7 +64,7 @@ public final class MappedAreaLayer implements MapLayer {
 
 	/** L'evidenziazione dell'area sotto il cursore: il bordo d'accento, come per i disegni. */
 	public static void renderHighlight(GuiCanvas g, MappedArea a, Camera cam, int w, int h) {
-		AreaSelection.renderShape(g, cam, a.shape(), w, h, 0, MapTheme.ACCENT, MapTheme.ACCENT);
+		AreaSelection.renderShape(g, cam, a.shape(), w, h, 0, MapTheme.accent(), MapTheme.accent());
 	}
 
 	/**

@@ -231,19 +231,19 @@ record MapDrawToolbar(Rect panel, List<Rect> tools, List<Rect> areaTools, Rect e
 			}
 		}
 		MapCameraLock.drawBackground(g, exit, exit.contains(mx, my));
-		MapCameraLock.drawIcon(g, exit, PENCIL, MapTheme.ACCENT);
+		MapCameraLock.drawIcon(g, exit, PENCIL, MapTheme.accent());
 	}
 
 	/** Un bottone di uno strumento disponibile (anche per {@link GoalToolbar}). */
 	static void renderTool(GuiCanvas g, Rect r, String[] icon, boolean selected, double mx, double my) {
 		if (selected) {
-			MapTheme.panel(g, r.x(), r.y(), r.right(), r.bottom(), MapTheme.alpha(MapTheme.ACCENT, 0x70),
-					MapTheme.ACCENT);
+			MapTheme.panel(g, r.x(), r.y(), r.right(), r.bottom(), MapTheme.alpha(MapTheme.accent(), 0x70),
+					MapTheme.accent());
 			MapCameraLock.drawIcon(g, r, icon, MapTheme.TEXT);
 		} else {
 			boolean hovered = r.contains(mx, my);
 			MapCameraLock.drawBackground(g, r, hovered);
-			MapCameraLock.drawIcon(g, r, icon, hovered ? MapTheme.ACCENT : MapTheme.TEXT);
+			MapCameraLock.drawIcon(g, r, icon, hovered ? MapTheme.accent() : MapTheme.TEXT);
 		}
 	}
 
@@ -275,7 +275,7 @@ record MapDrawToolbar(Rect panel, List<Rect> tools, List<Rect> areaTools, Rect e
 	/** Il bottone <i>Modalità mappa</i> della riga dei controlli: la matita, d'accento col cursore sopra. */
 	static void renderEnterButton(GuiCanvas g, Rect rect, boolean hovered) {
 		MapCameraLock.drawBackground(g, rect, hovered);
-		MapCameraLock.drawIcon(g, rect, PENCIL, hovered ? MapTheme.ACCENT : MapTheme.TEXT);
+		MapCameraLock.drawIcon(g, rect, PENCIL, hovered ? MapTheme.accent() : MapTheme.TEXT);
 	}
 
 	/** Il tooltip del bottone <i>Modalità mappa</i>. */

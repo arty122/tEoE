@@ -1,6 +1,7 @@
 package com.teoe.map.render;
 
 import com.teoe.map.compat.GuiCanvas;
+import com.teoe.map.style.MapStyles;
 import com.teoe.map.view.Camera;
 import com.teoe.map.view.MapView;
 
@@ -35,6 +36,10 @@ public final class PlayerLayer implements MapLayer {
 			"###...###",
 			"##.....##"};
 	private static final int PIVOT_X = 4;
+	private static final int BEAM_LENGTH = 22;
+	/** Ogni quanto parte un cerchio; si vede per {@code 1 / PING_PAUSE} del periodo. */
+	private static final long PING_NANOS = 2_800_000_000L;
+	private static final float PING_PAUSE = 1.6f;
 	/** La {@code y} locale della prima riga. */
 	private static final int TOP = -6;
 
@@ -61,7 +66,35 @@ public final class PlayerLayer implements MapLayer {
 		if (sx < -16 || sy < -16 || sx > ctx.width() + 16 || sy > ctx.height() + 16) {
 			return;
 		}
+		if (!MapTheme.palette().plain()) {
+			drawBeam(g, sx, sy, player.getViewYRot(partial));
+			if (MapStyles.animated()) {
+				drawPing(g, sx, sy);
+			}
+		}
 		drawArrow(g, sx, sy, player.getViewYRot(partial), FILL, SHADE);
+	}
+
+	/** Il fascio di luce davanti alla freccia (WP-153), nella direzione dello sguardo. */
+	private static void drawBeam(GuiCanvas g, float sx, float sy, float yaw) {
+		Matrix3x2fStack pose = g.pose();
+		pose.pushMatrix();
+		pose.translate(sx, sy);
+		pose.rotate((float) Math.toRadians(yaw + 180));
+		for (int i = 0; i < BEAM_LENGTH; i++) {
+			int half = 1 + i * 2 / 5;
+			int y = TOP - i;
+			g.fill(-half, y - 1, half + 1, y, MapTheme.alpha(MapTheme.accent(), 0x90 * (BEAM_LENGTH - i) / BEAM_LENGTH));
+		}
+		pose.popMatrix();
+	}
+
+	/** Il cerchio che si allarga dal giocatore e svanisce (WP-153). */
+	private static void drawPing(GuiCanvas g, float sx, float sy) {
+		float t = Math.floorMod(System.nanoTime(), PING_NANOS) / (float) PING_NANOS * PING_PAUSE;
+		if (t < 1) {
+			MapTheme.ring(g, sx, sy, 5 + 17 * t, MapTheme.alpha(MapTheme.accent(), Math.round(170 * (1 - t) * (1 - t))));
+		}
 	}
 
 	/**
