@@ -594,7 +594,7 @@ public final class ConsoleServer implements AutoCloseable {
 	/** Le code intere del giocatore del parametro {@code player} (WP-149), con il filtro di adesso. */
 	private void queues(HttpExchange x) throws IOException, StatusException {
 		String query = x.getRequestURI().getQuery();
-		if (query == null || !query.startsWith("player=")) {
+		if (query == null || !query.startsWith("player=") || query.length() == "player=".length()) {
 			throw new StatusException(400);
 		}
 		try {

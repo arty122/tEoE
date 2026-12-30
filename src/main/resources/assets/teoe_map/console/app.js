@@ -278,13 +278,15 @@
 		if (follow !== null && (!followed || followed.hidden)) {
 			follow = null; // la mappa si ferma dov'è
 		}
-		if (!players.has(selected)) {
+		// Mentre cambia mondo manca anche quello dell'istanza: si aspetta che torni, senza passare a un altro.
+		const self = list.find(p => p.self);
+		if (!players.has(selected) && self) {
 			if (selected !== null) {
 				say(page('queues.gone', selectedName), true);
 			}
-			selected = list.find(p => p.self)?.id ?? list[0]?.id ?? null;
+			selected = self.id;
 		}
-		selectedName = players.get(selected)?.name ?? '';
+		selectedName = players.get(selected)?.name ?? selectedName;
 	}
 
 	function positionOf(p, now) {
@@ -303,20 +305,30 @@
 		$('server').textContent = server;
 		const ul = $('players');
 		const rows = new Map([...ul.children].map(li => [li.dataset.id, li]));
-		let i = 0;
-		for (const p of players.values()) {
-			let li = rows.get(p.id);
-			if (!li) {
-				li = playerRow(p.id);
-			}
-			rows.delete(p.id);
-			if (ul.children[i] !== li) {
-				ul.insertBefore(li, ul.children[i] ?? null);
-			}
-			i++;
+		arrange(ul, [...players.values()].map(p => {
+			const li = rows.get(p.id) ?? playerRow(p.id);
 			fillRow(li, p);
+			return li;
+		}));
+	}
+
+	/** I figli di `parent` diventano `wanted`: si spostano solo quelli fuori posto, senza perdere il fuoco. */
+	function arrange(parent, wanted) {
+		const focused = document.activeElement;
+		const keep = new Set(wanted);
+		for (const e of [...parent.children]) { // prima si toglie: finita la prima riga, le altre sono già a posto
+			if (!keep.has(e)) {
+				e.remove();
+			}
 		}
-		rows.forEach(li => li.remove());
+		wanted.forEach((e, i) => {
+			if (parent.children[i] !== e) {
+				parent.insertBefore(e, parent.children[i] ?? null);
+			}
+		});
+		if (document.activeElement !== focused && parent.contains(focused)) {
+			focused.focus({preventScroll: true});
+		}
 	}
 
 	function playerRow(id) {
@@ -450,7 +462,9 @@
 			if (mine === epoch) {
 				if (r.status === 401) {
 					leave();
-				} else if (body && !body.hidden && id === selected) {
+				} else if (body?.hidden && id === selected) {
+					queues = null; // entrato in un'area nascosta dopo l'ultimo stato
+				} else if (body && id === selected) {
 					queues = {id, version: body.version, omitted: body.omitted, list: body.queues.map(readQueue)};
 					if (players.get(id)?.queues?.version === body.version) {
 						updateQueues(); // lo stato può essere più avanti
@@ -514,32 +528,24 @@
 			: !queues ? page('loading') : list.length === 0 ? page('queues.none') : '');
 		const box = $('queue-list');
 		const sections = new Map([...box.children].map(s => [s.dataset.dim, s]));
-		list.forEach((q, i) => {
+		arrange(box, list.map(q => {
 			let s = sections.get(q.dim);
 			if (!s) {
 				s = document.createElement('section');
 				s.dataset.dim = q.dim;
 				s.append(document.createElement('h3'), document.createElement('ol'));
 			}
-			sections.delete(q.dim);
-			if (box.children[i] !== s) {
-				box.insertBefore(s, box.children[i] ?? null);
-			}
 			set(s.firstElementChild, dimName(q.dim));
 			fillQueue(s.lastElementChild, q, p.dim === q.dim);
-		});
-		sections.forEach(s => s.remove());
+			return s;
+		}));
 		set($('queues-more'), queues?.omitted ? page('queues.more', group(queues.omitted)) : '');
 	}
 
 	function fillQueue(ol, q, here) {
 		const rows = new Map([...ol.children].map(li => [li.dataset.id, li]));
-		q.tasks.forEach((t, i) => {
+		arrange(ol, q.tasks.map((t, i) => {
 			const li = rows.get(t.id) ?? taskRow(q.dim, t.id);
-			rows.delete(t.id);
-			if (ol.children[i] !== li) {
-				ol.insertBefore(li, ol.children[i] ?? null);
-			}
 			const b = li.firstElementChild;
 			if (here && i === 0) { // quella in corso, o che parte alla ripresa
 				b.setAttribute('aria-current', 'true');
@@ -550,8 +556,8 @@
 			set(b.querySelector('.name'), taskName(t));
 			const left = t.first + t.xs.length - t.current;
 			set(b.querySelector('.detail'), t.kind === 'trail_follow' ? '' : goalCount(left));
-		});
-		rows.forEach(li => li.remove());
+			return li;
+		}));
 	}
 
 	function taskRow(dim, id) {
@@ -583,19 +589,24 @@
 	}
 
 	const DOT_CELL = 12; // pixel CSS: al più un punto ogni quadretto, così da lontano non diventano una macchia
+	const BLACK = '#1d1d21'; // l'ultimo colore di NavLayer.PALETTE
 	const MIN_STEP = 1.5; // pixel veri: sotto, due goal vicini sono lo stesso punto della linea
+	const STRAIGHT = 0.3; // pixel veri di scarto per cui più goal in fila sono un tratto solo: le scansioni ne hanno migliaia
 
-	/** Le code del giocatore scelto nella vista: una linea per azione, che si interrompe ai goal nascosti, e i goal. */
+	/**
+	 * Le code del giocatore scelto nella vista: una linea per azione, che si interrompe ai goal nascosti, e i goal. Come
+	 * nel gioco (NavLayer) i goal stanno sopra tutte le linee, le prime azioni sopra le altre, e il goal corrente della
+	 * testa di ogni coda è più grande, col bordo bianco.
+	 */
 	function drawQueues(w, h, s, dpr) {
 		if (!queues) {
 			return;
 		}
 		const cell = DOT_CELL * dpr;
-		const columns = Math.ceil(w / cell) + 2;
-		const taken = new Uint8Array(columns * (Math.ceil(h / cell) + 2));
+		const columns = Math.ceil(w / cell) + 4; // due quadretti oltre ogni bordo contengono il margine `m`
+		const taken = new Uint8Array(columns * (Math.ceil(h / cell) + 4));
 		const m = 16 * dpr;
-		ctx.save();
-		ctx.lineJoin = 'round';
+		const drawn = []; // {color, line, dots, big} per azione
 		for (const q of queues.list) {
 			const scale = scaleOf(q.dim);
 			if (!scale) {
@@ -611,26 +622,46 @@
 			for (const t of q.tasks) {
 				const line = new Path2D();
 				const dots = new Path2D();
-				const big = new Path2D(); // il goal corrente
+				const big = new Path2D(); // il goal corrente della testa
 				const from = Math.min(t.current - t.first, t.xs.length - 1);
 				let px = lastX; // l'ultimo punto della linea
 				let pz = lastZ;
-				let open = false; // la linea è già in (px, pz)
+				let open = false; // la linea arriva a (px, pz), che si scrive solo quando cambia direzione
+				let ax = 0; // da dove parte il tratto dritto in corso, e la sua direzione
+				let az = 0;
+				let ux = 0;
+				let uz = 0;
+				const turn = (x, z) => { // un tratto nuovo da (px, pz) verso (x, z)
+					const d = Math.hypot(x - px, z - pz) || 1;
+					ax = px;
+					az = pz;
+					ux = (x - px) / d;
+					uz = (z - pz) / d;
+				};
+				const close = () => {
+					if (open) {
+						line.lineTo(px, pz);
+						open = false;
+					}
+				};
 				const join = (x, z) => {
 					if (!Number.isNaN(px)) {
 						if (inX(px) && inZ(pz) && inX(x) && inZ(z)) {
 							if (!open) {
 								line.moveTo(px, pz);
+								turn(x, z);
+								open = true;
+							} else if (Math.abs((x - ax) * uz - (z - az) * ux) > STRAIGHT || (x - px) * ux + (z - pz) * uz < 0) {
+								line.lineTo(px, pz);
+								turn(x, z);
 							}
-							line.lineTo(x, z);
-							open = true;
 						} else {
+							close();
 							const part = clip(px + m, pz + m, x + m, z + m, w + 2 * m, h + 2 * m);
 							if (part) {
 								line.moveTo(part[0] - m, part[1] - m);
 								line.lineTo(part[2] - m, part[3] - m);
 							}
-							open = false;
 						}
 					}
 					px = x;
@@ -646,9 +677,9 @@
 							if (!Number.isNaN(t.xs[i])) {
 								join(t.xs[i] * k + ox, t.zs[i] * k + oz);
 							}
+							close();
 							px = t.xs[next] * k + ox;
 							pz = t.zs[next] * k + oz;
-							open = false;
 							i = next - 1;
 							continue;
 						}
@@ -656,16 +687,16 @@
 					const x = t.xs[i] * k + ox;
 					const z = t.zs[i] * k + oz;
 					if (Number.isNaN(x)) {
+						close();
 						px = NaN;
-						open = false;
 						continue;
 					}
 					if (i === from || i === t.xs.length - 1 || !(Math.abs(x - px) < MIN_STEP && Math.abs(z - pz) < MIN_STEP)) {
 						join(x, z);
 					}
 					if (inX(x) && inZ(z)) {
-						const c = Math.floor(z / cell + 1) * columns + Math.floor(x / cell + 1);
-						if (i === from) {
+						const c = Math.floor(z / cell + 2) * columns + Math.floor(x / cell + 2);
+						if (i === from && t === q.tasks[0]) {
 							big.moveTo(x + 5 * dpr, z);
 							big.arc(x, z, 5 * dpr, 0, 2 * Math.PI);
 							taken[c] = 1;
@@ -675,23 +706,31 @@
 						}
 					}
 				}
+				close();
 				lastX = px;
 				lastZ = pz;
-				ctx.globalAlpha = 0.65;
-				ctx.strokeStyle = t.color;
-				ctx.lineWidth = 2 * dpr;
-				ctx.stroke(line);
-				ctx.globalAlpha = 1;
-				ctx.fillStyle = t.color;
-				ctx.lineWidth = dpr;
-				ctx.strokeStyle = t.color === '#1d1d21' ? '#a3a3b0' : '#000000'; // l'azione nera ha il bordo grigio
-				ctx.fill(dots);
-				ctx.stroke(dots);
-				ctx.lineWidth = 1.5 * dpr;
-				ctx.strokeStyle = '#ffffff';
-				ctx.fill(big);
-				ctx.stroke(big);
+				drawn.push({color: t.color, line, dots, big});
 			}
+		}
+		ctx.save();
+		ctx.lineJoin = 'round';
+		ctx.globalAlpha = 0.65;
+		ctx.lineWidth = 2 * dpr;
+		for (const {color, line} of drawn) {
+			ctx.strokeStyle = color;
+			ctx.stroke(line);
+		}
+		ctx.globalAlpha = 1;
+		for (const {color, dots, big} of drawn.reverse()) {
+			ctx.fillStyle = color;
+			ctx.lineWidth = dpr;
+			ctx.strokeStyle = color === BLACK ? '#a3a3b0' : '#000000'; // l'azione nera ha il bordo grigio
+			ctx.fill(dots);
+			ctx.stroke(dots);
+			ctx.lineWidth = 1.5 * dpr;
+			ctx.strokeStyle = '#ffffff';
+			ctx.fill(big);
+			ctx.stroke(big);
 		}
 		ctx.restore();
 	}
