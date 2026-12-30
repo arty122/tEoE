@@ -25,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -180,9 +181,11 @@ public final class ConsoleServer implements AutoCloseable {
 	private final Semaphore tileSlots = new Semaphore(TILES_AT_ONCE);
 	private final Semaphore queueSlots = new Semaphore(QUEUES_AT_ONCE);
 	private final Semaphore goalSlots = new Semaphore(GOALS_AT_ONCE);
+	/** Gli esiti che arrivano dopo la risposta a {@code /api/command} (WP-151): li porta {@code /api/state}. */
+	private final LateOutcomes late;
 
 	private ConsoleServer(HttpsServer server, ExecutorService executor, ScheduledExecutorService deadlines,
-			ConsoleSource source, ConsoleAuth auth, ConsoleClients clients, Map<String, StaticFile> files) {
+			ConsoleSource source, ConsoleAuth auth, ConsoleClients clients, Map<String, StaticFile> files, LateOutcomes late) {
 		this.server = server;
 		this.executor = executor;
 		this.deadlines = deadlines;
@@ -190,6 +193,7 @@ public final class ConsoleServer implements AutoCloseable {
 		this.auth = auth;
 		this.clients = clients;
 		this.files = files;
+		this.late = late;
 	}
 
 	/**
@@ -231,7 +235,8 @@ public final class ConsoleServer implements AutoCloseable {
 				}
 			});
 		});
-		ConsoleServer out = new ConsoleServer(server, executor, deadlines, source, auth, clients, files);
+		ConsoleServer out = new ConsoleServer(server, executor, deadlines, source, auth, clients, files,
+				new LateOutcomes(clock));
 		server.createContext("/", out::handle);
 		server.start();
 		return out;
@@ -278,12 +283,14 @@ public final class ConsoleServer implements AutoCloseable {
 	/** Chiude tutti gli accessi: alla prossima richiesta ogni pagina torna al token. */
 	public void closeSessions() {
 		auth.closeAll();
+		late.clear();
 	}
 
 	/** Chiude porta, connessioni e accessi. */
 	@Override
 	public void close() {
 		auth.closeAll();
+		late.clear();
 		executor.shutdownNow(); // prima: libera chi è fermo su una connessione, che stop() altrimenti aspetterebbe
 		server.stop(0);
 		deadlines.shutdownNow();
@@ -335,6 +342,7 @@ public final class ConsoleServer implements AutoCloseable {
 					throw new StatusException(401);
 				}
 				auth.logout(session);
+				late.forget(session);
 				x.getResponseHeaders().set("Set-Cookie", cookie("", "; Max-Age=0"));
 				x.getResponseHeaders().set("Connection", "close");
 				x.sendResponseHeaders(204, -1);
@@ -415,7 +423,11 @@ public final class ConsoleServer implements AutoCloseable {
 		}
 	}
 
-	/** Un comando per un giocatore (WP-150): aspetta l'esito al più {@value #GOAL_TIMEOUT_MILLIS} ms. */
+	/**
+	 * Un comando per un giocatore (WP-150): aspetta l'esito al più {@value #GOAL_TIMEOUT_MILLIS} ms. Se richiede un calcolo
+	 * (WP-151) la risposta è subito {@code planning} con un {@code id}, e l'esito definitivo arriva una volta con
+	 * {@link #state} alla stessa sessione.
+	 */
 	private void command(HttpExchange x) throws IOException, StatusException {
 		byte[] body = order(x);
 		ConsoleCommand c;
@@ -428,24 +440,31 @@ public final class ConsoleServer implements AutoCloseable {
 		if (before == null || !before.ready()) {
 			throw new StatusException(503);
 		}
-		if (before.player(c.player()) == null) {
+		ConsoleState.Player target = before.player(c.player());
+		if (target == null) {
 			json(x, ConsoleState.json(GoalMessage.Outcome.of(GoalMessage.Result.GONE), true));
 			return;
 		}
 		if (!goalSlots.tryAcquire()) {
 			throw new StatusException(429);
 		}
+		String session = Objects.requireNonNull(session(x)); // già controllata
+		long id = late.nextId();
 		GoalMessage.Outcome outcome;
 		try {
-			outcome = outcome(source.command(c.player(), c.order(), o -> {
-			}));
+			outcome = outcome(source.command(c.player(), c.order(), o -> late.add(session,
+					new LateOutcomes.Late(id, c.player(), target.name(), c.order(), o))));
 		} finally {
 			goalSlots.release();
 		}
 		// Prima e dopo: intanto il giocatore può essere entrato in un'area nascosta, o uscito.
 		ConsoleState now = source.state();
-		json(x, ConsoleState.json(outcome, before.hides(c.player(), c.order(), outcome) || now == null || !now.ready()
-				|| now.hides(c.player(), c.order(), outcome)));
+		JsonObject answer = ConsoleState.answer(outcome, before.hides(c.player(), c.order(), outcome) || now == null
+				|| !now.ready() || now.hides(c.player(), c.order(), outcome));
+		if (outcome.result() == GoalMessage.Result.PLANNING) {
+			answer.addProperty("id", id);
+		}
+		json(x, answer.toString());
 	}
 
 	/** Il corpo di una richiesta che cambia qualcosa nel gioco, dopo i controlli su chi la manda. */
@@ -515,7 +534,8 @@ public final class ConsoleServer implements AutoCloseable {
 			// aree o colori cambiati proprio adesso: i tile controllati col filtro di prima non si elencano
 			since = new TileChanges.Since(true, List.of(), since.cursor());
 		}
-		json(x, now.json(since));
+		// Prima di essere pronti non si sa che cosa è nascosto: gli esiti aspettano.
+		json(x, now.json(since, now.ready() ? late.take(Objects.requireNonNull(session(x))) : List.of()));
 	}
 
 	/** Le code intere del giocatore del parametro {@code player} (WP-149), con il filtro di adesso. */

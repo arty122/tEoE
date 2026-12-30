@@ -227,6 +227,10 @@ aside h2 { font-size: 13px; font-weight: 600; margin: 8px 0 6px; }
 #goal-result:empty { padding: 0; }
 #goal-result.error { color: var(--error); }
 
+/* ---- strumenti d'area (WP-151) */
+#area-gap-row { display: grid; grid-template-columns: 1fr 72px; align-items: center; gap: 8px; }
+#goal-result { white-space: pre-line; } /* più esiti definitivi insieme, uno per riga */
+
 #coords, #banner {
 	position: absolute;
 	bottom: 10px;
