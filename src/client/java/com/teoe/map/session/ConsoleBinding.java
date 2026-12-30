@@ -67,7 +67,7 @@ import java.util.stream.Collectors;
  * <b>Thread:</b> stato e istantanee solo dal main thread; avvio, certificato e chiusura sul thread daemon
  * {@value #THREAD_NAME} (uno, in ordine: la porta si chiude prima di riaprirla), il file del certificato su
  * {@code teoe-map-io}. I thread del server leggono solo i campi {@code volatile} di {@link Source}; un
- * goal (WP-139) passa al main thread con {@link Source#goal}.
+ * comando (WP-150) passa al main thread con {@link Source#command}.
  */
 public final class ConsoleBinding {
 	static final String THREAD_NAME = "teoe-map-console";
@@ -391,27 +391,7 @@ public final class ConsoleBinding {
 			return strings;
 		}
 
-		/** Passa al main thread (WP-139). Se il task si perde o arriva tardi, chi aspetta smette da solo. */
-		@Override
-		public CompletableFuture<GoalMessage.Outcome> goal(String player, GoalMessage.Goal goal) {
-			CompletableFuture<GoalMessage.Outcome> outcome = new CompletableFuture<>();
-			Minecraft.getInstance().execute(() -> {
-				if (outcome.isDone()) {
-					return; // la pagina ha già avuto TIMEOUT: non si accoda in ritardo
-				}
-				try {
-					if (LinkBinding.serverSession() == session) {
-						LinkBinding.sendGoal(player.equals(SELF) ? null : Long.parseUnsignedLong(player, 16), goal, outcome);
-					} else {
-						outcome.complete(GoalMessage.Outcome.of(GoalMessage.Result.NOT_READY));
-					}
-				} catch (RuntimeException e) {
-					outcome.completeExceptionally(e);
-				}
-			});
-			return outcome;
-		}
-
+		/** Passa al main thread. Se il task si perde o arriva tardi, chi aspetta smette da solo. */
 		@Override
 		public CompletableFuture<GoalMessage.Outcome> command(String player, GoalMessage.Order order,
 				Consumer<GoalMessage.Outcome> later) {

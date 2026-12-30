@@ -28,13 +28,7 @@ public interface ConsoleSource {
 	Strings strings();
 
 	/**
-	 * Accoda un goal al giocatore {@code player} ({@link ConsoleState.Player#id}) di questa istanza o di un'altra (WP-139).
-	 * Un esito già completato da chi chiede (non aspetta più) annulla la richiesta, se non è ancora partita.
-	 */
-	CompletableFuture<GoalMessage.Outcome> goal(String player, GoalMessage.Goal goal);
-
-	/**
-	 * Manda un comando al giocatore {@code player} di questa istanza o di un'altra (WP-150). Il future riceve il primo
+	 * Manda un comando al giocatore {@code player} ({@link ConsoleState.Player#id}) di questa istanza o di un'altra (WP-150). Il future riceve il primo
 	 * esito; se chi chiede lo completa prima (non aspetta più), un comando non ancora partito non parte.
 	 *
 	 * @param later riceve l'esito definitivo quando il primo è {@code PLANNING}, al più dopo 2 minuti; altrimenti non si

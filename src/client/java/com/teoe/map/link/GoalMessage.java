@@ -12,14 +12,14 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Un goal mandato dalla console web a un'istanza (WP-139), un comando del Goal Manager (WP-146, WP-147) e la risposta a
- * entrambi (guida §7.1): il contenuto di un {@link LinkProtocol.Direct}, big-endian. Versione {@code u8}, tipo {@code u8}
- * (1 richiesta della console, 2 risposta, 3 comando del Goal Manager), id della richiesta {@code i64}, poi:
+ * Un comando del Goal Manager per un'altra istanza (WP-146, WP-147), dalla mappa o dalla console web (WP-150), e la
+ * risposta (guida §7.1): il contenuto di un {@link LinkProtocol.Direct}, big-endian. Versione {@code u8}, tipo {@code u8}
+ * (2 risposta, 3 comando; l'1 era la richiesta della console del WP-139, mai uscita in una release: si scarta e l'id non si
+ * riusa), id della richiesta {@code i64}, poi:
  * <ul>
- *   <li>richiesta: vista {@code u8}, X e Z {@code i32}, indicatori {@code u8} (1 = avvia la navigazione);</li>
  *   <li>risposta: esito {@code u8}, coda {@code u8} (0 = nessuna), posizione {@code i32}, quando parte {@code u8} (0 = non
  *   si sa), indicatori {@code u8} (1 = <i>Segui la trail</i> interrotto, 2 = segue l'id dell'azione, 4 = seguono i
- *   conti), id dell'azione accodata {@code 2 × i64}, goal e azioni tolti {@code i32} (id e conti solo ai comandi);</li>
+ *   conti), id dell'azione accodata {@code 2 × i64}, goal e azioni tolti {@code i32};</li>
  *   <li>comando: che cosa {@code u8}; da 1 a 6 un'azione da mettere in coda: vista {@code u8}, dove {@code u8} (0 in
  *   fondo, 1 all'inizio, 2 dopo un'azione, e allora il suo id {@code 2 × i64}), poi i dati dell'azione ({@link Action});
  *   da 7 a 13 una modifica (WP-147), con i dati di {@link Edit}.</li>
@@ -38,10 +38,7 @@ public sealed interface GoalMessage {
 	/** L'id della richiesta, casuale: lo sceglie chi chiede e torna nella risposta. */
 	long id();
 
-	record Request(long id, Goal goal) implements GoalMessage {
-	}
-
-	/** @param task l'azione messa in coda da un {@link Command}; {@code null} con un rifiuto e per la console */
+	/** @param task l'azione messa in coda da un {@link Command}; {@code null} con un rifiuto o per una modifica */
 	record Reply(long id, Outcome outcome, @Nullable UUID task) implements GoalMessage {
 		public Reply(long id, Outcome outcome) {
 			this(id, outcome, null);
@@ -237,18 +234,6 @@ public sealed interface GoalMessage {
 		}
 	}
 
-	/**
-	 * Un punto scelto nella pagina.
-	 *
-	 * @param x     in blocchi delle coordinate della vista (nell'overlay dell'Overworld), come {@code z}
-	 * @param start riprende la navigazione se è in pausa
-	 */
-	record Goal(Space space, int x, int z, boolean start) {
-		public Goal {
-			checkBlock(x, z);
-		}
-	}
-
 	/** La vista in cui il punto è stato scelto. */
 	enum Space {
 		OVERWORLD(1, DimKey.OVERWORLD), NETHER(2, DimKey.NETHER), END(3, DimKey.END), OVERLAY(4, DimKey.OVERWORLD);
@@ -303,7 +288,7 @@ public sealed interface GoalMessage {
 		WRONG_DIM(4),
 		/** Troppe richieste in poco tempo. */
 		TOO_MANY(5),
-		/** Solo ai comandi (WP-146): il percorso si sta calcolando, con lo stesso id arriva un altro esito. */
+		/** WP-146: il percorso si sta calcolando, con lo stesso id arriva un altro esito. */
 		PLANNING(6),
 		/** C'è già una scansione delle trail in corso. */
 		BUSY(7),
@@ -319,9 +304,9 @@ public sealed interface GoalMessage {
 		MISSING(12),
 		/** <i>Riprendi</i> con la coda della dimensione del giocatore vuota, o senza una coda. */
 		EMPTY(13),
-		/** Solo dalla console: il giocatore non è più collegato. */
+		/** Non viaggia, lo dice chi comanda: il giocatore non è più collegato. */
 		GONE(0),
-		/** Solo dalla console: nessuna risposta; il goal può essere in coda lo stesso. */
+		/** Non viaggia, lo dice chi comanda: nessuna risposta; il comando può essere stato eseguito lo stesso. */
 		TIMEOUT(0);
 
 		private final int id;
@@ -389,11 +374,6 @@ public sealed interface GoalMessage {
 		ByteBuffer b = ByteBuffer.allocate(LinkProtocol.MAX_DIRECT);
 		b.put((byte) VERSION);
 		switch (m) {
-			case Request r -> {
-				Goal g = r.goal();
-				b.put((byte) 1).putLong(r.id()).put((byte) g.space().id).putInt(g.x()).putInt(g.z())
-						.put((byte) (g.start() ? 1 : 0));
-			}
 			case Reply r -> {
 				Outcome o = r.outcome();
 				Space queue = o.queue() == null ? null : Space.of(o.queue());
@@ -586,13 +566,6 @@ public sealed interface GoalMessage {
 			int type = b.get();
 			long id = b.getLong();
 			return switch (type) {
-				case 1 -> {
-					Space space = Space.byId(b.get());
-					int x = b.getInt();
-					int z = b.getInt();
-					boolean start = (b.get() & 1) != 0;
-					yield space == null ? null : new Request(id, new Goal(space, x, z, start));
-				}
 				case 2 -> {
 					Result result = Result.byId(b.get());
 					Space queue = Space.byId(b.get());

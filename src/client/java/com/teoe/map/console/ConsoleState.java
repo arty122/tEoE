@@ -71,39 +71,58 @@ public record ConsoleState(String server, boolean ready, HiddenFilter filter, Co
 	}
 
 	/**
-	 * {@code true} se l'esito di un goal mandato al giocatore {@code id} direbbe qualcosa che questo stato nasconde
-	 * (WP-139): il giocatore è in un'area nascosta, non c'è più, o dall'esito risulta in una dimensione diversa da quella
-	 * pubblicata, che può essere nascosta.
-	 *
-	 * @param overlay il punto è stato scelto nell'overlay: la coda è quella della dimensione del giocatore
+	 * {@code true} se l'esito del comando {@code order} mandato al giocatore {@code id} direbbe qualcosa che questo stato
+	 * nasconde (WP-139): il giocatore è in un'area nascosta, non c'è più, o dall'esito risulta in una dimensione diversa da
+	 * quella pubblicata, che può essere nascosta.
 	 */
-	boolean hides(String id, boolean overlay, GoalMessage.Outcome o) {
+	boolean hides(String id, GoalMessage.Order order, GoalMessage.Outcome o) {
 		Player p = player(id);
 		if (p == null || filter.hides(p.dim(), p.x(), p.z())) {
 			return true;
 		}
+		GoalMessage.Add add = order instanceof GoalMessage.Add a ? a : null;
 		if (o.result() == GoalMessage.Result.WRONG_DIM) {
-			return p.dim().equals(DimKey.OVERWORLD) || p.dim().equals(DimKey.NETHER);
+			// dalla vista End (solo Segui la trail) la dimensione giusta è l'End, da ogni altra Overworld e Nether
+			return add != null && add.view() == GoalMessage.Space.END ? p.dim().equals(DimKey.END)
+					: p.dim().equals(DimKey.OVERWORLD) || p.dim().equals(DimKey.NETHER);
 		}
+		if (o.result() == GoalMessage.Result.EMPTY) {
+			return p.queues() != null && p.queues().has(p.dim()); // vuota è la coda di un'altra dimensione
+		}
+		// la coda è quella della dimensione del giocatore
+		boolean here = add == null ? order instanceof GoalMessage.Pause || order instanceof GoalMessage.Resume
+				: add.view() == GoalMessage.Space.OVERLAY && !(add.action() instanceof GoalMessage.ScanArea
+						|| add.action() instanceof GoalMessage.ScanTrails) || add.action() instanceof GoalMessage.Follow;
 		boolean inQueueDim = p.dim().equals(o.queue());
-		return o.queue() != null && (overlay || o.when() == GoalMessage.When.NOW ? !inQueueDim
+		return o.queue() != null && (here || o.when() == GoalMessage.When.NOW ? !inQueueDim
 				: o.when() == GoalMessage.When.ON_ENTER && inQueueDim);
 	}
 
 	/**
-	 * La risposta di {@code /api/goal}. Con {@code hidden} solo l'esito, e {@code WRONG_DIM} diventa un rifiuto generico:
-	 * coda e quando parte direbbero in che dimensione è il giocatore.
+	 * La risposta di {@code /api/command}. Con {@code hidden} solo l'esito, e {@code WRONG_DIM} ed {@code EMPTY} diventano un
+	 * rifiuto generico: come coda e quando parte, direbbero in che dimensione è il giocatore.
 	 */
 	static String json(GoalMessage.Outcome o, boolean hidden) {
-		GoalMessage.Result result = hidden && o.result() == GoalMessage.Result.WRONG_DIM ? GoalMessage.Result.REFUSED
-				: o.result();
+		GoalMessage.Result result = hidden && (o.result() == GoalMessage.Result.WRONG_DIM
+				|| o.result() == GoalMessage.Result.EMPTY) ? GoalMessage.Result.REFUSED : o.result();
 		JsonObject out = new JsonObject();
 		out.addProperty("result", result.name().toLowerCase(Locale.ROOT));
-		if (!hidden && o.queue() != null && o.when() != null) {
+		if (hidden) {
+			return out.toString();
+		}
+		if (o.queue() != null) {
 			out.addProperty("queue", o.queue().id());
-			out.addProperty("position", o.position());
-			out.addProperty("when", o.when().name().toLowerCase(Locale.ROOT));
+			if (o.position() > 0) {
+				out.addProperty("position", o.position());
+			}
+			if (o.when() != null) {
+				out.addProperty("when", o.when().name().toLowerCase(Locale.ROOT));
+			}
 			out.addProperty("followerStopped", o.followerStopped());
+		}
+		if (o.result() == GoalMessage.Result.DONE) { // i conti di una modifica (WP-147)
+			out.addProperty("goals", o.goals());
+			out.addProperty("tasks", o.tasks());
 		}
 		return out.toString();
 	}
