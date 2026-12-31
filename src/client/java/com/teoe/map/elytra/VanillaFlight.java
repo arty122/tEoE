@@ -173,7 +173,8 @@ public final class VanillaFlight {
 		final double[] margins = {2 * params.minimumAvoidance(), params.minimumAvoidance(), 0};
 		for (int relaxation = 0; relaxation < margins.length; relaxation++) {
 			final double margin = margins[relaxation];
-			for (int i = from; i > near; i--) {
+			for (int i = from; i > near && i >= attempts.reachedTract; i--) {
+				attempts.tract = i;
 				Vec3 dest = point(path, i, complete && i == last);
 				Command c = attempts.toward(dest, margin, complete && i == last);
 				if (c != null) {
@@ -182,7 +183,11 @@ public final class VanillaFlight {
 				Vec3 dest0 = point(path, i - 1, false);
 				if (relaxation == 1) {
 					for (double interp : INTERPOLATIONS) {
-						c = attempts.toward(dest.scale(interp).add(dest0.scale(1 - interp)), margin);
+						Vec3 p = dest.scale(interp).add(dest0.scale(1 - interp));
+						if (attempts.behind(p, dest)) {
+							break;
+						}
+						c = attempts.toward(p, margin);
 						if (c != null) {
 							return c;
 						}
@@ -195,6 +200,9 @@ public final class VanillaFlight {
 					Vec3 p = dest;
 					for (int k = 1; k < steps; k++) {
 						p = p.subtract(step);
+						if (attempts.behind(p, dest)) {
+							break;
+						}
 						c = attempts.toward(p, margin);
 						if (c != null) {
 							return c;
@@ -203,9 +211,15 @@ public final class VanillaFlight {
 				}
 			}
 		}
+		if (attempts.reached != null) {
+			return attempts.reached;
+		}
 		Command c = attempts.toward(point(path, near, complete && near == last), 0, complete && near == last);
 		if (c != null) {
 			return c;
+		}
+		if (attempts.reached != null) {
+			return attempts.reached;
 		}
 		return attempts.blocked ? Command.BLOCKED : Command.HOVER;
 	}
@@ -217,6 +231,14 @@ public final class VanillaFlight {
 		private final World world;
 		private final double fallSinceRise;
 		boolean blocked;
+		/** Il tratto che si sta provando: l'indice del suo nodo finale. */
+		int tract;
+		/**
+		 * WP-156: fermi sul punto intermedio in cui si è già, da usare se con nessun margine se ne raggiunge uno più avanti.
+		 */
+		@Nullable Command reached;
+		/** Il tratto di quel punto; −1 se non c'è. */
+		int reachedTract = -1;
 
 		Attempts(Vec3 feet, Params params, World world, double fallSinceRise) {
 			this.feet = feet;
@@ -234,7 +256,9 @@ public final class VanillaFlight {
 		 * @param arrival {@code dest} è l'arrivo del percorso completo. WP-42: un punto intermedio già raggiunto (il
 		 *                giocatore ci sta sopra e nessun punto più avanti è libero) vale come fermo per un ostacolo,
 		 *                così dopo {@code HOVER_RECALC_TICKS} il percorso si ricalcola; prima restava fermo lì senza
-		 *                ricalcoli fino ai 100 tick senza progressi
+		 *                ricalcoli fino ai 100 tick senza progressi. WP-156: quel punto però non chiude la ricerca
+		 *                ({@link #reached}): con il margine intermedio vinceva sui nodi dopo, raggiungibili solo senza
+		 *                margine (soffitto basso), e il volo restava lì a ricalcolare lo stesso percorso
 		 */
 		@Nullable Command toward(Vec3 dest, double margin, boolean arrival) {
 			if (!loadedAlong(this.feet, dest, this.params.chunkMargin(), this.world)) {
@@ -256,9 +280,22 @@ public final class VanillaFlight {
 			if (c == null) {
 				this.blocked = true;
 			} else if (arrived && !arrival) {
-				c = new Command(c.velocity(), c.aim(), true);
+				if (this.reached == null) {
+					this.reached = new Command(c.velocity(), c.aim(), true);
+					this.reachedTract = this.tract;
+				}
+				this.blocked = true;
+				return null;
 			}
 			return c;
+		}
+
+		/**
+		 * WP-156: {@code p}, sul tratto che finisce in {@code dest}, non è più avanti del punto già raggiunto: andarci
+		 * riporterebbe indietro il giocatore, che al tick dopo tornerebbe qui.
+		 */
+		boolean behind(Vec3 p, Vec3 dest) {
+			return this.tract == this.reachedTract && p.distanceToSqr(dest) >= this.feet.distanceToSqr(dest);
 		}
 
 		/** Il passo del tick verso {@code dest} ({@link VanillaFlight#toward}), {@code null} se le collisioni lo fermano. */
