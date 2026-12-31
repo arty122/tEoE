@@ -18,7 +18,8 @@
  * dimensione, minY e altezza passati da chi lo crea) e senza cache delle regioni; nessun volo sopra il tetto (altezza
  * massima 128 nel Nether); thread degli executor con un nome; block update come BlockChanges; conversione delle
  * sezioni spostata in SectionPacker; partenza dai piedi del giocatore (WP-43); coordinate dei chunk da
- * com.teoe.map.compat (WP-55, Minecraft 26.x); modo della ricerca e ripiego (WP-156).
+ * com.teoe.map.compat (WP-55, Minecraft 26.x); modo della ricerca, ripiego e
+ * passaggi stretti quando la ricerca normale si esaurisce (WP-156).
  */
 
 package com.teoe.map.elytra;
@@ -40,6 +41,7 @@ import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.phys.Vec3;
 
 import java.lang.ref.SoftReference;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -196,22 +198,34 @@ public final class NetherPathfinderContext implements IElytraPathFinder {
         return CompletableFuture.supplyAsync(() -> {
             l.lock();
             try {
-                final PathSegment segment = this.context.pathFind(
-                        adjustedSrc.getX(), adjustedSrc.getY(), adjustedSrc.getZ(),
-                        adjustedDst.getX(), adjustedDst.getY(), adjustedDst.getZ(),
-                        mode.atLeastX4(this.settings), // atleastX4
-                        false, // refine
-                        10000, // timeoutMs
-                        !generate, // useAirIfChunkNotLoaded
-                        // TODO: Determine appropriate cost value
-                        8.0, // fakeChunkCost
-                        adjustedFrom // WP-43
-                );
-                if (segment == null) {
-                    throw new PathCalculationException("Path calculation failed");
+                final int timeoutMs = 10000;
+                final boolean airIfUnknown = !generate; // useAirIfChunkNotLoaded
+                // TODO: Determine appropriate cost value
+                final double fakeChunkCost = 8.0;
+                final int x1 = adjustedSrc.getX(), y1 = adjustedSrc.getY(), z1 = adjustedSrc.getZ();
+                final int x2 = adjustedDst.getX(), y2 = adjustedDst.getY(), z2 = adjustedDst.getZ();
+                final NetherPathfinder.Search search;
+                if (mode == SearchMode.TIGHT) {
+                    search = new NetherPathfinder.Search(this.context.pathFindTight(x1, y1, z1, x2, y2, z2,
+                            false, timeoutMs, airIfUnknown, fakeChunkCost, adjustedFrom), false);
+                } else if (mode == SearchMode.NORMAL && mode.atLeastX4(this.settings)) {
+                    // WP-156: una tasca da cui coi cubi da 4 non si esce non deve fermare nessuna ricerca
+                    search = this.context.pathFindOrTight(x1, y1, z1, x2, y2, z2,
+                            false, timeoutMs, airIfUnknown, fakeChunkCost, adjustedFrom);
+                } else {
+                    search = new NetherPathfinder.Search(this.context.pathFind(x1, y1, z1, x2, y2, z2,
+                            mode.atLeastX4(this.settings), // atleastX4
+                            false, // refine
+                            timeoutMs, airIfUnknown, fakeChunkCost,
+                            adjustedFrom // WP-43
+                    ), false);
+                }
+                final List<SearchMode> tried = search.tightTried() ? List.of(mode, SearchMode.TIGHT) : List.of(mode);
+                if (search.segment() == null) {
+                    throw new PathCalculationException("Path calculation failed", tried);
                 }
 
-                return new UnpackedSegment(UnpackedSegment.from(segment).collect().stream().map(pos -> pos.above(minY)), segment.finished, segment.fallback);
+                return UnpackedSegment.from(search.segment(), minY, mode, tried);
             } finally {
                 l.unlock();
             }

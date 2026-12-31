@@ -21,15 +21,35 @@ import net.minecraft.core.BlockPos;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * I tentativi di trovare il segmento successivo dall'ultimo nodo del percorso (WP-156), in Java puro. Baritone, con il
  * giocatore vicino a quel nodo, segnava il percorso completo anche a centinaia di blocchi dalla meta e il pilota
  * restava lì fermo per sempre. Qui il percorso vale completo solo vicino alla meta; altrimenti dallo stesso nodo si
- * prova un {@link SearchMode} dopo l'altro, mai due volte lo stesso, e finiti quelli il segmento non c'è. Main thread.
+ * prova un {@link SearchMode} dopo l'altro, mai due volte lo stesso, e finiti quelli il segmento non c'è.
+ * <p>
+ * I tentativi si ricordano per nodo ({@value #MAX_NODES} nodi, esce quello usato da più tempo): con il giocatore fermo
+ * un ricalcolo rimette come ultimo nodo uno di prima, e con la memoria di un nodo solo il giro "ricalcolo → A →
+ * segmento → B → fallito" ripartiva ogni volta dal modo normale, 22 volte in 15 secondi (log del 2026-12-31, 18:36). Per
+ * lo stesso motivo un modo che dal nodo ha dato solo un ripiego non si riprova, e uno che ha dato un segmento vero si
+ * ripete al massimo {@value #MAX_FOUND} volte. Dura quanto il {@code PathManager}: un {@code pathTo} riparte da zero. Main
+ * thread.
  */
 final class SegmentAttempts {
+	/** Nodi ricordati: molti più di quelli tra cui può girare un giocatore fermo. */
+	static final int MAX_NODES = 64;
+	/**
+	 * Segmenti veri dallo stesso nodo prima di chiudere il modo che li ha trovati. In volo un ricalcolo può tornare a un
+	 * nodo da cui si era già cercato, quindi una ripetizione è normale; tante no.
+	 */
+	static final int MAX_FOUND = 3;
+
 	/** Cosa fare dopo una ricerca senza risultato. */
 	enum Outcome {
 		/** Il nodo è vicino alla meta: il percorso è completo. */
@@ -40,42 +60,71 @@ final class SegmentAttempts {
 		FAILED
 	}
 
+	private static final class Node {
+		/** I modi che da qui non si provano più. */
+		final Set<SearchMode> closed = EnumSet.noneOf(SearchMode.class);
+		int found;
+	}
+
 	private final List<SearchMode> modes;
-	private @Nullable BlockPos node;
-	/** Quanti modi sono già falliti dal nodo. */
-	private int failed;
+	private final Map<BlockPos, Node> nodes = new LinkedHashMap<>(16, 0.75f, true) {
+		@Override
+		protected boolean removeEldestEntry(Map.Entry<BlockPos, Node> eldest) {
+			return this.size() > MAX_NODES;
+		}
+	};
 
 	SegmentAttempts(List<SearchMode> modes) {
 		this.modes = List.copyOf(modes);
 	}
 
-	/** Il modo con cui cercare da {@code from}, l'ultimo nodo del percorso; {@code null} se sono già falliti tutti. */
+	/** Il modo con cui cercare da {@code from}, l'ultimo nodo del percorso; {@code null} se non ne restano. */
 	@Nullable SearchMode next(BlockPos from) {
-		if (!from.equals(this.node)) {
-			this.node = from.immutable();
-			this.failed = 0;
+		Node node = this.node(from);
+		for (SearchMode mode : this.modes) {
+			if (!node.closed.contains(mode)) {
+				return mode;
+			}
 		}
-		return this.failed < this.modes.size() ? this.modes.get(this.failed) : null;
+		return null;
 	}
 
-	/** La ricerca chiesta con l'ultimo {@link #next} non ha trovato niente. */
-	Outcome onFailure(BlockPos destination) {
-		this.failed++;
-		if (isNearDestination(this.node, destination)) {
+	/** La ricerca da {@code from} non ha trovato niente in nessuno dei modi {@code tried}. */
+	Outcome onFailure(BlockPos from, List<SearchMode> tried, BlockPos destination) {
+		this.node(from).closed.addAll(tried);
+		return this.outcome(from, destination);
+	}
+
+	/**
+	 * La ricerca da {@code from} ha trovato un segmento.
+	 *
+	 * @param tried    i modi provati, compreso quello che l'ha trovato
+	 * @param fallback è un ripiego: se si torna qui, con quei modi si rifarebbe lo stesso vicolo cieco
+	 */
+	void onFound(BlockPos from, List<SearchMode> tried, boolean fallback) {
+		Node node = this.node(from);
+		if (fallback || ++node.found >= MAX_FOUND) {
+			node.closed.addAll(tried);
+			node.found = 0;
+		}
+	}
+
+	/** Cosa fare da {@code from} quando la ricerca non ha dato niente, o quando non restano modi. */
+	Outcome outcome(BlockPos from, BlockPos destination) {
+		if (isNearDestination(from, destination)) {
 			return Outcome.COMPLETE;
 		}
-		return this.failed < this.modes.size() ? Outcome.RETRY : Outcome.FAILED;
+		return this.next(from) != null ? Outcome.RETRY : Outcome.FAILED;
 	}
 
-	/** La ricerca ha trovato il segmento: dallo stesso nodo, se il percorso ci torna, si riparte dal modo normale. */
-	void onSuccess() {
-		this.node = null;
-		this.failed = 0;
+	/** I modi che da {@code from} non si provano più, in ordine, per la diagnostica. */
+	List<SearchMode> closedModes(BlockPos from) {
+		Node node = this.nodes.get(from);
+		return node == null ? List.of() : new ArrayList<>(node.closed);
 	}
 
-	/** I modi falliti dall'ultimo nodo, in ordine, per la diagnostica. */
-	List<SearchMode> failedModes() {
-		return this.modes.subList(0, this.failed);
+	private Node node(BlockPos from) {
+		return this.nodes.computeIfAbsent(from.immutable(), pos -> new Node());
 	}
 
 	/**
