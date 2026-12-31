@@ -4,6 +4,8 @@ import com.teoe.map.core.CellState;
 import com.teoe.map.core.Lod;
 import com.teoe.map.storage.StateTile;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
@@ -26,8 +28,16 @@ public final class ChunkCounts {
 		/** I tile che esistono adesso. */
 		long[] tiles() throws Exception;
 
-		/** I chunk del tile, uno per tipo. */
+		/** I chunk del tile, uno per tipo. L'array non si modifica più. */
 		int[] count(long tile) throws Exception;
+
+		/**
+		 * I conteggi già noti e ancora validi, dal conteggio di una sessione prima ({@link ChunkCountCache}). Chiesti una
+		 * volta, dopo {@link #tiles()}; un tile segnato con {@link ChunkCounts#markChanged} nel frattempo si riconta.
+		 */
+		default Long2ObjectMap<int[]> known() throws Exception {
+			return Long2ObjectMaps.emptyMap();
+		}
 	}
 
 	private final Long2ObjectOpenHashMap<int[]> byTile = new Long2ObjectOpenHashMap<>();
@@ -76,7 +86,7 @@ public final class ChunkCounts {
 	}
 
 	/**
-	 * Conta i tile cambiati dall'ultima volta; la prima volta tutti quelli della sorgente. I tile che cambiano intanto
+	 * Conta i tile cambiati dall'ultima volta; la prima volta tutti quelli della sorgente non {@link Source#known noti}. I tile che cambiano intanto
 	 * restano per la prossima volta. Con {@code stop} vero, o con un errore della sorgente, quelli non ancora contati
 	 * restano da contare.
 	 *
@@ -85,9 +95,15 @@ public final class ChunkCounts {
 	public int refresh(Source source, BooleanSupplier stop) throws Exception {
 		if (!listed) {
 			long[] tiles = source.tiles();
+			Long2ObjectMap<int[]> known = source.known();
 			synchronized (this) {
 				for (long tile : tiles) {
-					stale.add(tile);
+					int[] counts = known.get(tile);
+					if (counts == null) {
+						stale.add(tile);
+					} else {
+						put(tile, counts); // se intanto è cambiato è già tra quelli da ricontare
+					}
 				}
 				listed = true;
 			}

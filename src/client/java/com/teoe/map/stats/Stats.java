@@ -34,7 +34,8 @@ import java.util.concurrent.Executors;
  * <p>
  * I contatori si scrivono al massimo ogni {@link WorldStatsStore#WRITE_INTERVAL}, al cambio di dimensione e all'uscita. Al
  * DISCONNECT la scrittura parte dal thread di rete, perché il task accodato sul main thread può essere scartato mentre il
- * mondo si chiude; alla chiusura del client parte prima che {@code SessionManager} chiuda il thread di IO.
+ * mondo si chiude; alla chiusura del client parte prima che {@code SessionManager} chiuda il thread di IO. Negli stessi
+ * momenti si salvano i conteggi dei chunk ({@link ChunkCounter#save}).
  * <p>
  * Solo main thread.
  */
@@ -51,7 +52,7 @@ public final class Stats {
 
 	private static volatile @Nullable WorldStatsStore store;
 	private static @Nullable MapSession session;
-	private static @Nullable ChunkCounter chunks;
+	private static volatile @Nullable ChunkCounter chunks;
 	private static @Nullable DimKey lastDim;
 
 	private Stats() {
@@ -67,6 +68,10 @@ public final class Stats {
 			if (s != null) {
 				s.flushNow();
 			}
+			ChunkCounter c = chunks;
+			if (c != null) {
+				c.save();
+			}
 			client.execute(Stats::closeIfStale);
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(client -> tick());
@@ -75,6 +80,10 @@ public final class Stats {
 			WorldStatsStore s = store;
 			if (s != null) {
 				s.release();
+			}
+			ChunkCounter c = chunks;
+			if (c != null) {
+				c.save();
 			}
 		});
 	}
@@ -193,6 +202,10 @@ public final class Stats {
 		WorldStatsStore s = store;
 		if (s != null) {
 			s.release();
+		}
+		ChunkCounter c = chunks;
+		if (c != null) {
+			c.save();
 		}
 		store = null;
 		session = null;

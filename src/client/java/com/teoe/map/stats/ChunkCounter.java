@@ -11,6 +11,8 @@ import com.teoe.map.storage.MapStorage;
 import com.teoe.map.storage.StateTile;
 import com.teoe.map.storage.TileFiles;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
@@ -31,20 +33,25 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 
 /**
  * Conta in background i chunk di un mondo (WP-157): quelli dei tile L0 di ogni dimensione, per tipo, e quelli mappati
  * ({@link BlockStore}) di Overworld ed End. Uno per sessione; {@link #refresh} a ogni apertura della schermata: la prima
- * volta conta tutto, poi solo i tile cambiati ({@link ChunkCounts}).
+ * volta conta i tile il cui file è cambiato dall'ultimo conteggio salvato ({@link ChunkCountCache}), poi solo i tile
+ * cambiati ({@link ChunkCounts}).
  * <p>
- * <b>Dimensioni:</b> le tre vanilla e quelle già aperte passano dal loro store, che vede anche i chunk non ancora
- * scritti; lo store di una vanilla si apre solo se la sua cartella esiste. Le altre cartelle con dei tile sono di
+ * <b>Da dove:</b> un tile senza modifiche in RAM si legge dal suo file, e il conteggio si può salvare; uno con modifiche
+ * dal suo store, che vede anche i chunk non ancora scritti, e il conteggio non si salva.
+ * <p>
+ * <b>Dimensioni:</b> le tre vanilla e quelle già aperte passano dal loro store; lo store di una vanilla si apre solo se la sua cartella esiste. Le altre cartelle con dei tile sono di
  * dimensioni custom non aperte: si leggono i file direttamente ({@link TileFiles}), perché dal nome della cartella non si
  * ricava l'id che serve allo store. Il nome viene dalle dimensioni dichiarate dal server, se c'è. Se lo store di una
  * dimensione cambia (cancellata con {@code /teoemap wipe}, custom aperta dopo) i suoi conteggi ripartono da zero.
  * <p>
  * <b>Thread:</b> {@link #refresh} e {@link #dims()} dal main thread; il lavoro sta sull'executor passato (in gioco il
- * thread {@code teoe-map-stats}). Il thread di IO legge un tile per task, quindi gli altri lavori passano in mezzo.
+ * thread {@code teoe-map-stats}), letture dei file comprese. Dal thread di IO passano solo l'elenco dei tile, i tile con
+ * modifiche in RAM, uno per task, e il file dei conteggi.
  */
 public final class ChunkCounter {
 	/** Le dimensioni sempre presenti, nell'ordine della schermata. */
@@ -71,6 +78,7 @@ public final class ChunkCounter {
 	private final Function<DimKey, BlockStore> blocks;
 	private final BooleanSupplier closed;
 	private final Executor worker;
+	private final ChunkCountCache cache;
 
 	// solo sul thread di lavoro
 	private final Map<String, Counted> counted = new LinkedHashMap<>();
@@ -86,6 +94,13 @@ public final class ChunkCounter {
 	 */
 	public ChunkCounter(MapStorage storage, IoExecutor io, Function<DimKey, BlockStore> blocks, BooleanSupplier closed,
 			Executor worker) {
+		this(storage, io, blocks, closed, worker, System::currentTimeMillis);
+	}
+
+	/** @param millis l'ora di sistema, per l'età dei file (nei test una finta) */
+	ChunkCounter(MapStorage storage, IoExecutor io, Function<DimKey, BlockStore> blocks, BooleanSupplier closed,
+			Executor worker, LongSupplier millis) {
+		this.cache = new ChunkCountCache(storage.root(), io, millis);
 		this.storage = storage;
 		this.io = io;
 		this.blocks = blocks;
@@ -128,10 +143,19 @@ public final class ChunkCounter {
 		}
 	}
 
+	/**
+	 * Salva i conteggi dei file, se ce ne sono di nuovi; all'uscita dal mondo, anche a conteggio non finito. Non attende.
+	 * Qualsiasi thread.
+	 */
+	public void save() {
+		cache.save();
+	}
+
 	private void run(Set<DimKey> serverDims) {
 		long start = System.nanoTime();
 		int tiles = 0;
 		try {
+			cache.load();
 			tiles += countDimensions(serverDims);
 			tiles += countMapped();
 		} catch (Exception e) {
@@ -144,6 +168,8 @@ public final class ChunkCounter {
 				TeoeMapClient.LOGGER.warn("Statistiche: conteggio dei chunk non finito, riprende alla prossima apertura", e);
 			}
 			return;
+		} finally {
+			cache.save(); // anche a metà: i tile già contati non si perdono
 		}
 		if (tiles > 0) {
 			TeoeMapClient.LOGGER.info("Statistiche: {} tile contati in {} ms", tiles,
@@ -217,6 +243,8 @@ public final class ChunkCounter {
 				counts.markChanged(ChunkCounts.pack(key.x(), key.z()));
 			}
 		});
+		Path dir = storage.root().resolve(dim.folderName());
+		ChunkCountCache.Section saved = cache.section(TileFiles.l0(dir), ChunkCounts.STATES);
 		return new Counted(store, new ChunkCounts.Source() {
 			@Override
 			public long[] tiles() throws Exception {
@@ -224,8 +252,15 @@ public final class ChunkCounter {
 			}
 
 			@Override
+			public Long2ObjectMap<int[]> known() throws IOException {
+				return saved.known(tile -> store.isUnsaved(key(tile)));
+			}
+
+			@Override
 			public int[] count(long tile) throws Exception {
-				return ChunkCounts.ofStates((StateTile) store.loadTile(key(tile)).get());
+				int[] counts = store.isUnsaved(key(tile)) ? null : countFile(saved, dir, tile);
+				// un file illeggibile lo tratta lo store: tile vuoto, il file diventa .corrupt
+				return counts != null ? counts : ChunkCounts.ofStates((StateTile) store.loadTile(key(tile)).get());
 			}
 		}, new Dim(dim, dim.folderName(), counts));
 	}
@@ -236,6 +271,7 @@ public final class ChunkCounter {
 			return old;
 		}
 		Path dir = storage.root().resolve(folder);
+		ChunkCountCache.Section saved = cache.section(TileFiles.l0(dir), ChunkCounts.STATES);
 		return new Counted(folder, new ChunkCounts.Source() {
 			@Override
 			public long[] tiles() throws Exception {
@@ -243,10 +279,22 @@ public final class ChunkCounter {
 			}
 
 			@Override
+			public Long2ObjectMap<int[]> known() throws IOException {
+				return saved.known(tile -> false);
+			}
+
+			@Override
 			public int[] count(long tile) {
-				return ChunkCounts.ofStates((StateTile) TileFiles.read(dir, key(tile)));
+				int[] counts = countFile(saved, dir, tile);
+				return counts != null ? counts : new int[ChunkCounts.STATES]; // illeggibile: vuoto, come sulla mappa
 			}
 		}, new Dim(dim, folder, new ChunkCounts(ChunkCounts.STATES)));
+	}
+
+	private static int @Nullable [] countFile(ChunkCountCache.Section saved, Path dir, long tile) {
+		TileKey key = key(tile);
+		return saved.count(tile, TileFiles.file(dir, key),
+				() -> ChunkCounts.ofStates((StateTile) TileFiles.read(dir, key)));
 	}
 
 	/** Una dimensione vanilla senza dati: zero chunk, senza aprire il suo store. */
@@ -278,12 +326,14 @@ public final class ChunkCounter {
 		return tiles;
 	}
 
-	private static ChunkCounts.Source mappedSource(BlockStore store, ChunkCounts counts) {
+	private ChunkCounts.Source mappedSource(BlockStore store, ChunkCounts counts) throws Exception {
+		store.tilesB0().get(); // letta la cartella, lo store notifica tutti i tile: il listener si aggiunge dopo
 		store.addListener(key -> {
 			if (key.level() == 0) {
 				counts.markChanged(ChunkCounts.pack(key.x(), key.z()));
 			}
 		});
+		ChunkCountCache.Section saved = cache.section(store.dirB0(), 1);
 		return new ChunkCounts.Source() {
 			@Override
 			public long[] tiles() throws Exception {
@@ -291,11 +341,23 @@ public final class ChunkCounter {
 			}
 
 			@Override
+			public Long2ObjectMap<int[]> known() throws Exception {
+				Set<BlockTile.Key> unsaved = store.unsavedB0().get();
+				return saved.known(tile -> unsaved.contains(blockKey(tile)));
+			}
+
+			@Override
 			public int[] count(long tile) throws Exception {
-				return new int[] {store.capturedChunks(new BlockTile.Key(0, ChunkCounts.unpackX(tile),
-						ChunkCounts.unpackZ(tile))).get()};
+				BlockTile.Key key = blockKey(tile);
+				int[] counts = store.unsavedB0().get().contains(key) ? null
+						: saved.count(tile, store.file(key), () -> new int[] {store.capturedInFile(key)});
+				return counts != null ? counts : new int[] {store.capturedChunks(key).get()};
 			}
 		};
+	}
+
+	private static BlockTile.Key blockKey(long tile) {
+		return new BlockTile.Key(0, ChunkCounts.unpackX(tile), ChunkCounts.unpackZ(tile));
 	}
 
 	private static TileKey key(long tile) {
