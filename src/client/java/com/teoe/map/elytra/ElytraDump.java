@@ -1,5 +1,6 @@
 /*
- * Questo file fa parte di tEoE Map, package com.teoe.map.elytra (WP-42).
+ * Questo file fa parte di tEoE Map, package com.teoe.map.elytra (WP-42; WP-156: tipo d'aria e tentativi del
+ * segmento successivo).
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as published by
@@ -130,6 +131,9 @@ public final class ElytraDump {
 		o.addProperty("pitch", player.getXRot());
 		o.addProperty("blockPos", pos(player.blockPosition()));
 		o.addProperty("pilotFeet", pos(ElytraWorld.playerFeet(player)));
+		// WP-156: i blocchi d'aria non sono nell'elenco dei blocchi, ma il loro tipo conta (aria o cave air)
+		o.addProperty("feetBlock", block(level, player.blockPosition()));
+		o.addProperty("eyesBlock", block(level, BlockPos.containing(player.getEyePosition())));
 		AABB box = player.getBoundingBox();
 		o.addProperty("box", vec(new Vec3(box.minX, box.minY, box.minZ)) + " → " + vec(new Vec3(box.maxX, box.maxY, box.maxZ)));
 		o.addProperty("onGround", player.onGround());
@@ -167,6 +171,8 @@ public final class ElytraDump {
 		o.addProperty("near", pm.getNear());
 		o.addProperty("complete", pm.isComplete());
 		o.addProperty("recalculating", pm.isRecalculating());
+		o.addProperty("lastNodeToDestination", Math.round(pm.lastNodeToDestination()));
+		o.add("failedSegmentModes", modes(pm.failedSegmentModes()));
 		o.addProperty("ticksNearUnchanged", pm.ticksNearUnchanged());
 		o.addProperty("blockedHoverTicks", pm.blockedHoverTicks());
 		BlockPos aim = behavior.aimPos();
@@ -174,6 +180,15 @@ public final class ElytraDump {
 		o.addProperty("destination", behavior.destination == null ? null : pos(behavior.destination));
 		o.add("nodes", nodes(pm.getPath()));
 		return o;
+	}
+
+	/** WP-156: i modi di cercare il segmento successivo già falliti dall'ultimo nodo, in ordine. */
+	static JsonArray modes(List<SearchMode> modes) {
+		JsonArray a = new JsonArray();
+		for (SearchMode mode : modes) {
+			a.add(mode.label);
+		}
+		return a;
 	}
 
 	/** I percorsi sostituiti, dal più recente. */
@@ -214,6 +229,10 @@ public final class ElytraDump {
 			a.add(pos(p));
 		}
 		return a;
+	}
+
+	private static String block(ClientLevel level, BlockPos p) {
+		return BlockStateParser.serialize(level.getBlockState(p));
 	}
 
 	private static JsonObject blocks(ClientLevel level, BlockPos center, int radius,

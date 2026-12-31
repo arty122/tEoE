@@ -15,7 +15,8 @@
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  *
  * Modificato per tEoE Map (2026): package rinominato (era baritone.process.elytra.pathfinder);
- * tolta la lettura della cache delle regioni di Baritone (BaritoneRegion); WP-43: partenza scelta dal giocatore.
+ * tolta la lettura della cache delle regioni di Baritone (BaritoneRegion); WP-43: partenza scelta dal giocatore;
+ * WP-156: ripiego nel risultato.
  */
 
 package com.teoe.map.elytra.pathfinder;
@@ -215,7 +216,7 @@ public final class NetherPathfinder implements AutoCloseable {
             if (path == null) {
                 return null;
             }
-            return new PathSegment(path.type == PathFinder.Path.Type.FINISHED, refine ? Raytracer.refine(this, path.blocks) : path.blocks);
+            return new PathSegment(path.type == PathFinder.Path.Type.FINISHED, refine ? Raytracer.refine(this, path.blocks) : path.blocks, path.fallback);
         } finally {
             this.cancelFlag.set(false);
         }

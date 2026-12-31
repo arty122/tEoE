@@ -15,7 +15,7 @@
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  *
  * Modificato per tEoE Map (2026): package rinominato; BetterBlockPos di Baritone sostituito da BlockPos (stessa
- * uguaglianza per coordinate).
+ * uguaglianza per coordinate); WP-156: ripiego.
  */
 
 package com.teoe.map.elytra;
@@ -37,19 +37,25 @@ public final class UnpackedSegment {
 
     private final Stream<BlockPos> path;
     private final boolean finished;
+    private final boolean fallback;
 
     public UnpackedSegment(Stream<BlockPos> path, boolean finished) {
+        this(path, finished, false);
+    }
+
+    public UnpackedSegment(Stream<BlockPos> path, boolean finished, boolean fallback) {
         this.path = path;
         this.finished = finished;
+        this.fallback = fallback;
     }
 
     public UnpackedSegment append(Stream<BlockPos> other, boolean otherFinished) {
         // The new segment is only finished if the one getting added on is
-        return new UnpackedSegment(Stream.concat(this.path, other), otherFinished);
+        return new UnpackedSegment(Stream.concat(this.path, other), otherFinished, this.fallback);
     }
 
     public UnpackedSegment prepend(Stream<BlockPos> other) {
-        return new UnpackedSegment(Stream.concat(other, this.path), this.finished);
+        return new UnpackedSegment(Stream.concat(other, this.path), this.finished, this.fallback);
     }
 
     public List<BlockPos> collect() {
@@ -78,10 +84,16 @@ public final class UnpackedSegment {
         return this.finished;
     }
 
+    /** WP-156: la ricerca è arrivata al nodo più vicino alla meta, non al pezzo migliore ({@link PathSegment#fallback}). */
+    public boolean isFallback() {
+        return this.fallback;
+    }
+
     public static UnpackedSegment from(final PathSegment segment) {
         return new UnpackedSegment(
                 segment.blocks.stream().map(BlockPos::immutable),
-                segment.finished
+                segment.finished,
+                segment.fallback
         );
     }
 }

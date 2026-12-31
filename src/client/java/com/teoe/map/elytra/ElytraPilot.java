@@ -20,7 +20,8 @@
  * in LandingSearch; tick dagli eventi Fabric; uno stato per il driver della navigazione; messaggi tradotti; modalità di
  * volo senza fuochi (WP-37) e con l'elytra aperta e chiusa a ogni tick (WP-41, PacketGlide); eventi, messaggi e
  * centro del blocco uguali su Minecraft 1.21.11, 26.1 e 26.2 (WP-55, com.teoe.map.compat); con i setback continui
- * toglie e rimette l'elytra e riparte (WP-59, SetbackWatch e SetbackRecovery).
+ * toglie e rimette l'elytra e riparte (WP-59, SetbackWatch e SetbackRecovery); segmento successivo non trovato,
+ * ricerca dell'atterraggio non più a ogni tick, stato del volo per il controllo del pilota fermo (WP-156).
  */
 
 package com.teoe.map.elytra;
@@ -101,6 +102,8 @@ public final class ElytraPilot {
     static final int READY_HINT_TICKS = 200;
     /** Ogni quanti millisecondi al massimo si ripete "nessun fuoco" (Baritone lo scriveva a ogni tentativo). */
     static final long NO_FIREWORKS_MESSAGE_MILLIS = 10_000;
+    /** Il punto d'atterraggio si cerca a meno di tanti blocchi dall'ultimo nodo del percorso (Baritone). */
+    static final double LANDING_SEARCH_DISTANCE = 48;
     /** Quota della destinazione di una {@code GoalXZ} in Baritone: il pathfinder la sposta. */
     public static final int DESTINATION_Y = 64;
 
@@ -115,6 +118,10 @@ public final class ElytraPilot {
     private int landingColumnHeight = LandingSearch.SHORT_LANDING_COLUMN_HEIGHT;
     private final Set<BlockPos> badLandingSpots = new HashSet<>();
     private LandingSearch landingSearchState;
+    /** WP-156: attesa dopo una ricerca del punto d'atterraggio esaurita. */
+    private final LandingRetry landingRetry = new LandingRetry();
+    /** WP-156: coda finita, nessun driver ritenta più: senza un percorso il pilota atterra dove si trova. */
+    private boolean unattended;
     /** Atterraggio d'emergenza iniziato: alla fine il driver si ferma con un errore. */
     private boolean emergency;
     private int readyHintTicks;
@@ -175,6 +182,7 @@ public final class ElytraPilot {
         this.destinationX = x;
         this.destinationZ = z;
         this.hasDestination = true;
+        this.unattended = false;
         this.setbackWatch.reset();
         if (this.recovery != null && !this.recovery.cancelled()) {
             // WP-59: elytra tolta, il protocollo riparte verso la destinazione nuova appena l'ha rimessa
@@ -222,6 +230,7 @@ public final class ElytraPilot {
         this.stopPacketGlide(player());
         this.onLostControl();
         this.emergency = false;
+        this.unattended = false;
         this.status = Status.IDLE;
         ElytraInput.clearAll();
         RotationControl.clearTarget();
@@ -229,6 +238,34 @@ public final class ElytraPilot {
 
     public Status status() {
         return this.status;
+    }
+
+    /** WP-156: ultimo goal raggiunto, il driver non segue più il pilota, che va avanti fino alla destinazione e atterra. */
+    public void finish() {
+        this.unattended = true;
+    }
+
+    /**
+     * WP-156, per il controllo del pilota fermo: la posizione del giocatore, o {@code null} quando star fermi è normale
+     * (non in volo, decollo, atterraggio, recupero dai setback).
+     */
+    public @Nullable Vec3 cruisePosition() {
+        LocalPlayer player = player();
+        if (player == null || this.behavior == null || this.recovery != null || this.takeoff != null
+                || this.state == State.LANDING || !isFlying(player)) {
+            return null;
+        }
+        return player.position();
+    }
+
+    /** WP-156: è in corso la ricerca del segmento successivo. */
+    public boolean isSearchingNextSegment() {
+        return this.behavior != null && this.behavior.pathManager.isSearchingNext();
+    }
+
+    /** WP-156: un messaggio del driver per la diagnostica. */
+    public void note(String message) {
+        this.trace.event(System.currentTimeMillis(), message);
     }
 
     /** Cambio di level o disconnect: come {@link #stop}, ma il protocollo dei setback si abbandona (WP-59). */
@@ -375,9 +412,30 @@ public final class ElytraPilot {
     }
 
     /** {@link ElytraBehavior} non ha trovato il percorso verso la destinazione (main thread). */
-    void onPathFailed() {
-        if (this.behavior != null && this.behavior.pathManager.getPath().isEmpty()) {
+    void onPathFailed(ElytraBehavior from) {
+        if (this.behavior == from && from.pathManager.getPath().isEmpty()) {
             this.status = Status.PATH_FAILED;
+        }
+    }
+
+    /**
+     * WP-156: dall'ultimo nodo del percorso, lontano dalla meta, nessun modo di cercare trova altro (main thread). Il
+     * driver riparte dalla posizione del giocatore; il pilota intanto continua sul percorso che ha.
+     */
+    void onSegmentFailed(ElytraBehavior from) {
+        if (this.behavior != from) {
+            return;
+        }
+        this.status = Status.PATH_FAILED;
+        if (this.goingToLandingSpot) {
+            this.landingSpotIsBad(from.destination);
+        }
+    }
+
+    /** WP-156: segmento trovato (main thread), per esempio da un nodo diverso dopo un ricalcolo. */
+    void onSegmentFound(ElytraBehavior from) {
+        if (this.behavior == from && this.status == Status.PATH_FAILED) {
+            this.status = Status.WORKING;
         }
     }
 
@@ -396,6 +454,7 @@ public final class ElytraPilot {
         this.landingSpot = null;
         this.publishedLandingSpot = null;
         this.landingSearchState = null;
+        this.landingRetry.reset();
         this.state = State.FLYING;
     }
 
@@ -461,10 +520,13 @@ public final class ElytraPilot {
                 TeoeMapClient.LOGGER.debug("Elytra: pochi fuochi o elytra quasi rotta, ma l'atterraggio d'emergenza è spento");
             }
         }
-        if (isFlying(player) && this.state != State.LANDING && (this.behavior.pathManager.isComplete() || safetyLanding)) {
+        // WP-156: a coda finita nessuno ritenta, quindi un percorso che non va avanti finisce qui
+        final boolean landHere = this.unattended && this.status == Status.PATH_FAILED;
+        if (isFlying(player) && this.state != State.LANDING && (this.behavior.pathManager.isComplete() || safetyLanding || landHere)) {
             final BlockPos last = this.behavior.pathManager.path.getLast();
-            if (last != null && (player.position().distanceToSqr(Vec3.atCenterOf(last)) < (48 * 48) || safetyLanding) && (!goingToLandingSpot || (safetyLanding && this.landingSpot == null))) {
-                if (this.landingSearchState == null) {
+            if (last != null && (player.position().distanceToSqr(Vec3.atCenterOf(last)) < (LANDING_SEARCH_DISTANCE * LANDING_SEARCH_DISTANCE) || safetyLanding) && (!goingToLandingSpot || (safetyLanding && this.landingSpot == null))
+                    && this.landingRetry.ready(this.ticks)) {
+                if (this.landingRetry.announce()) {
                     TeoeMapClient.LOGGER.info("Elytra: percorso completo, cerco un punto d'atterraggio sicuro");
                 }
                 BlockPos landingSpot = findSafeLandingSpot(ElytraWorld.playerFeet(player));
@@ -849,6 +911,7 @@ public final class ElytraPilot {
         this.landingSpot = null;
         this.publishedLandingSpot = null;
         this.landingSearchState = null;
+        this.landingRetry.reset();
         this.publishedPath = List.of();
         ElytraBehavior b = this.behavior;
         if (b != null) {
@@ -899,6 +962,9 @@ public final class ElytraPilot {
             this.landingColumnHeight = this.landingSearchState.landingColumnHeight();
         }
         if (landingSpot != null || this.landingSearchState.isExhausted()) {
+            if (landingSpot == null) {
+                this.landingRetry.onExhausted(this.ticks);
+            }
             this.landingSearchState = null;
         }
         return landingSpot;

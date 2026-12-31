@@ -17,7 +17,8 @@
  * Modificato per tEoE Map (2026): la ricerca del punto d'atterraggio di ElytraProcess (LandingSearchState,
  * checkLandingSpot, isAtEdge, isColumnAir, hasAirBubble, isInBounds) in una classe a sé, sopra un'interfaccia del
  * terreno (Terrain) invece del level, per poterla testare; l'altezza della colonna si legge dopo advance invece di
- * scriverla nel processo; BetterBlockPos sostituito da BlockPos.
+ * scriverla nel processo; BetterBlockPos sostituito da BlockPos; WP-156: la cave air vale come aria anche per
+ * l'espansione e per la discesa.
  */
 
 package com.teoe.map.elytra;
@@ -43,7 +44,10 @@ final class LandingSearch {
         enum Kind {
             /** {@code Blocks.AIR} (esattamente). */
             AIR,
-            /** Un altro {@code AirBlock} (cave air, void air): aria per le colonne e le bolle, non per la discesa. */
+            /**
+             * Un altro {@code AirBlock} (cave air, void air): vale come {@link #AIR}. Le grotte del Nether sono scavate con
+             * la cave air: finché bloccava l'espansione e la discesa, da lì dentro la ricerca finiva subito (WP-156).
+             */
             OTHER_AIR,
             /** Un blocco su cui si può atterrare ({@code isSafeBlock}). */
             SAFE,
@@ -139,7 +143,7 @@ final class LandingSearch {
     }
 
     private BlockPos advanceUnderground(BlockPos pos) {
-        if (isInBounds(pos) && terrain.kind(pos.getX(), pos.getY(), pos.getZ()) == Terrain.Kind.AIR) {
+        if (isInBounds(pos) && isAir(pos.getX(), pos.getY(), pos.getZ())) {
             BlockPos actualLandingSpot = checkLandingSpot(pos);
             if (actualLandingSpot != null) {
                 landingColumnHeight = SHORT_LANDING_COLUMN_HEIGHT;
@@ -160,7 +164,7 @@ final class LandingSearch {
     private BlockPos advanceHeightmap(BlockPos qPos, int playerFeetY) {
         int height = terrain.motionBlockingHeight(qPos.getX(), qPos.getZ());
         BlockPos pos = new BlockPos(qPos.getX(), height + 1, qPos.getZ());
-        if (isInBounds(pos) && terrain.kind(pos.getX(), pos.getY(), pos.getZ()) == Terrain.Kind.AIR) {
+        if (isInBounds(pos) && isAir(pos.getX(), pos.getY(), pos.getZ())) {
             BlockPos actualLandingSpot = checkLandingSpot(pos);
             if (actualLandingSpot != null) {
                 landingColumnHeight = playerFeetY - actualLandingSpot.getY() < LONG_LANDING_COLUMN_HEIGHT ? SHORT_LANDING_COLUMN_HEIGHT : LONG_LANDING_COLUMN_HEIGHT;
@@ -189,8 +193,11 @@ final class LandingSearch {
     }
 
     private boolean isAir(int x, int y, int z) {
-        Terrain.Kind k = terrain.kind(x, y, z);
-        return k == Terrain.Kind.AIR || k == Terrain.Kind.OTHER_AIR;
+        return isAir(terrain.kind(x, y, z));
+    }
+
+    private static boolean isAir(Terrain.Kind kind) {
+        return kind == Terrain.Kind.AIR || kind == Terrain.Kind.OTHER_AIR;
     }
 
     private boolean isAtEdge(BlockPos pos) {
@@ -242,7 +249,7 @@ final class LandingSearch {
                     return mut.immutable();
                 }
                 return null;
-            } else if (kind != Terrain.Kind.AIR) {
+            } else if (!isAir(kind)) {
                 return null;
             }
             mut.set(mut.getX(), mut.getY() - 1, mut.getZ());

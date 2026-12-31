@@ -22,7 +22,8 @@
  * pathfindAroundObstacles spostata in PathObstacles, con il nodo nel muro, l'hitbox e il fermo in aria (WP-38);
  * percorsi dal giocatore con i suoi piedi, per il cubo di partenza (WP-43); raggi dell'hitbox da una griglia sulla
  * superficie e altezza dell'hitbox della modalità nel volo con la velocità impostata e negli ostacoli (WP-48); click
- * dell'inventario e centro del blocco uguali su Minecraft 1.21.11, 26.1 e 26.2 (WP-55, com.teoe.map.compat).
+ * dell'inventario e centro del blocco uguali su Minecraft 1.21.11, 26.1 e 26.2 (WP-55, com.teoe.map.compat); segmento
+ * successivo non trovato: altri modi di cercarlo, percorso completo solo vicino alla meta (WP-156, SegmentAttempts).
  */
 
 package com.teoe.map.elytra;
@@ -146,7 +147,7 @@ public final class ElytraBehavior {
     private final Queue<Runnable> invTransactionQueue = new LinkedList<>();
 
     public ElytraBehavior(ElytraPilot process, NetherPathfinderContext npf, BlockPos destination, boolean appendDestination) {
-        this.pathManager = this.new PathManager();
+        this.pathManager = this.new PathManager(npf.getSettings());
         this.process = process;
         this.destination = destination.immutable();
         this.appendDestination = appendDestination;
@@ -279,8 +280,12 @@ public final class ElytraBehavior {
         // WP-42: chi ha calcolato il percorso e quando, per la diagnostica (ElytraTrace)
         private String createdBy = "";
         private long createdMillis;
+        // WP-156: i modi già provati per il segmento successivo, e la sua ricerca in corso
+        private final SegmentAttempts attempts;
+        private boolean searchingNext;
 
-        public PathManager() {
+        public PathManager(final ElytraSettings pathfinderSettings) {
+            this.attempts = new SegmentAttempts(SearchMode.sequence(pathfinderSettings));
             // lol imagine initializing fields normally
             this.clear();
         }
@@ -315,7 +320,7 @@ public final class ElytraBehavior {
 
         public CompletableFuture<Void> pathToDestination(final BlockPos from, final Vec3 fromPos) {
             final long start = System.nanoTime();
-            return this.path0(from, fromPos, destinationFixed(), UnaryOperator.identity(), "destinazione")
+            return this.path0(from, fromPos, destinationFixed(), SearchMode.NORMAL, UnaryOperator.identity(), "destinazione")
                     .thenRun(() -> {
                         final double distance = dist(this.path.get(0), this.path.get(this.path.size() - 1));
                         if (this.completePath) {
@@ -334,7 +339,7 @@ public final class ElytraBehavior {
                             } else {
                                 TeoeMapClient.LOGGER.error("Elytra: errore nel calcolo del percorso", cause);
                             }
-                            Minecraft.getInstance().execute(process::onPathFailed);
+                            Minecraft.getInstance().execute(() -> process.onPathFailed(ElytraBehavior.this));
                         }
                     });
         }
@@ -354,7 +359,7 @@ public final class ElytraBehavior {
             final List<BlockPos> after = upToIncl.isPresent() ? this.path.subList(upToIncl.getAsInt() + 1, this.path.size()) : Collections.emptyList();
             final boolean complete = this.completePath;
 
-            return this.path0(ElytraWorld.playerFeet(player()), player().position(), upToIncl.isPresent() ? fixDestination(this.path.get(upToIncl.getAsInt())) : destinationFixed(), segment -> joinRecalc(segment, after, complete, upToIncl.isPresent()), reason)
+            return this.path0(ElytraWorld.playerFeet(player()), player().position(), upToIncl.isPresent() ? fixDestination(this.path.get(upToIncl.getAsInt())) : destinationFixed(), SearchMode.NORMAL, segment -> joinRecalc(segment, after, complete, upToIncl.isPresent()), reason)
                     .whenComplete((result, ex) -> {
                         this.recalculating = false;
                         if (ex != null) {
@@ -374,13 +379,24 @@ public final class ElytraBehavior {
                 return;
             }
 
+            final BlockPos pathStart = this.path.get(afterIncl);
+            final SearchMode mode = this.attempts.next(pathStart);
+            if (mode == null) {
+                return; // WP-156: da qui si è già provato tutto, il pilota ha detto PATH_FAILED
+            }
             this.recalculating = true;
+            this.searchingNext = true;
             final List<BlockPos> before = this.path.subList(0, afterIncl + 1);
             final long start = System.nanoTime();
-            final BlockPos pathStart = this.path.get(afterIncl);
 
-            this.path0(pathStart, null, destinationFixed(), segment -> segment.prepend(before.stream()), "segmento successivo")
+            this.path0(pathStart, null, destinationFixed(), mode, segment -> segment.prepend(before.stream()),
+                            mode == SearchMode.NORMAL ? "segmento successivo" : "segmento successivo, " + mode.label)
                     .thenRun(() -> {
+                        this.attempts.onSuccess();
+                        if (mode != SearchMode.NORMAL) {
+                            trace("segmento successivo trovato (" + mode.label + ")");
+                        }
+                        process.onSegmentFound(ElytraBehavior.this);
                         final int recompute = this.path.size() - before.size() - 1;
                         final double distance = recompute > 0 ? dist(this.path.get(0), this.path.get(recompute)) : 0;
 
@@ -390,22 +406,42 @@ public final class ElytraBehavior {
                             logVerbose(String.format("Computed segment (Next %.1f blocks in %.4f seconds)", distance, (System.nanoTime() - start) / 1e9d));
                         }
                     })
-                    .whenComplete((result, ex) -> {
+                    // una ricerca fallita si completa sul thread del pathfinder: i tentativi sono del main thread
+                    .whenCompleteAsync((result, ex) -> {
                         this.recalculating = false;
-                        if (ex != null) {
+                        this.searchingNext = false;
+                        if (ex != null && process.behavior() == ElytraBehavior.this) {
                             final Throwable cause = ex.getCause();
-                            if (cause instanceof PathCalculationException) {
-                                TeoeMapClient.LOGGER.info("Elytra: segmento successivo non trovato");
-                                trace("segmento successivo non trovato");
-                                if (player().distanceToSqr(Vec3.atCenterOf(pathStart)) < 16 * 16) {
-                                    logVerbose("Player is near the segment start, therefore repeating this calculation is pointless. Marking as complete");
-                                    completePath = true;
-                                }
-                            } else {
+                            if (!(cause instanceof PathCalculationException)) {
                                 TeoeMapClient.LOGGER.error("Elytra: errore nel calcolo del segmento successivo", cause);
                             }
+                            this.onNextSegmentFailed(pathStart, mode);
                         }
+                    }, Minecraft.getInstance()::execute);
+        }
+
+        /**
+         * WP-156: Baritone, con il giocatore entro 16 blocchi da {@code from}, segnava il percorso completo anche lontano
+         * dalla meta (e più lontano ripeteva la stessa ricerca). Il tentativo dopo parte dal prossimo tick
+         * ({@link #attemptNextSegment}).
+         */
+        private void onNextSegmentFailed(final BlockPos from, final SearchMode mode) {
+            final BlockPos dest = destinationFixed();
+            final SegmentAttempts.Outcome outcome = this.attempts.onFailure(dest);
+            final String message = String.format(Locale.ROOT, "segmento successivo non trovato (%s, da %s, %.0f blocchi dalla meta): %s",
+                    mode.label, from.toShortString(), SegmentAttempts.horizontalDistance(from, dest), switch (outcome) {
+                        case COMPLETE -> "percorso completo";
+                        case RETRY -> "provo in un altro modo";
+                        case FAILED -> "provati tutti i modi";
                     });
+            TeoeMapClient.LOGGER.info("Elytra: {}", message);
+            trace(message);
+            switch (outcome) {
+                case COMPLETE -> this.completePath = true;
+                case FAILED -> process.onSegmentFailed(ElytraBehavior.this);
+                case RETRY -> {
+                }
+            }
         }
 
         public void clear() {
@@ -426,6 +462,11 @@ public final class ElytraBehavior {
 
         private void setPath(final UnpackedSegment segment, final String reason) {
             this.retire(reason);
+            if (segment.isFallback()) {
+                final String message = "ripiego sul nodo più vicino alla meta (" + reason + ")";
+                TeoeMapClient.LOGGER.info("Elytra: {}", message);
+                trace(message);
+            }
             this.createdBy = reason;
             this.createdMillis = System.currentTimeMillis();
             List<BlockPos> path = segment.collect();
@@ -472,10 +513,24 @@ public final class ElytraBehavior {
             return this.createdBy;
         }
 
+        // WP-156: per il pilota fermo e per la diagnostica
+        boolean isSearchingNext() {
+            return this.searchingNext;
+        }
+
+        List<SearchMode> failedSegmentModes() {
+            return this.attempts.failedModes();
+        }
+
+        /** Distanza orizzontale dell'ultimo nodo dalla meta; −1 senza percorso. */
+        double lastNodeToDestination() {
+            return this.path.isEmpty() ? -1 : SegmentAttempts.horizontalDistance(this.path.getLast(), destinationFixed());
+        }
+
         // mickey resigned
         // WP-43: srcPos = i piedi del giocatore quando src è il suo blocco (cubo di partenza raggiungibile), se no null
-        private CompletableFuture<Void> path0(BlockPos src, Vec3 srcPos, BlockPos dst, UnaryOperator<UnpackedSegment> operator, String reason) {
-            return ElytraBehavior.this.pathFinder.pathFindAsync(src, dst, srcPos)
+        private CompletableFuture<Void> path0(BlockPos src, Vec3 srcPos, BlockPos dst, SearchMode mode, UnaryOperator<UnpackedSegment> operator, String reason) {
+            return ElytraBehavior.this.pathFinder.pathFindAsync(src, dst, srcPos, mode)
                     .thenApply(operator)
                     .thenAcceptAsync(segment -> this.setPath(segment, reason), Minecraft.getInstance()::execute);
         }

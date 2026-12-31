@@ -18,7 +18,7 @@
  * dimensione, minY e altezza passati da chi lo crea) e senza cache delle regioni; nessun volo sopra il tetto (altezza
  * massima 128 nel Nether); thread degli executor con un nome; block update come BlockChanges; conversione delle
  * sezioni spostata in SectionPacker; partenza dai piedi del giocatore (WP-43); coordinate dei chunk da
- * com.teoe.map.compat (WP-55, Minecraft 26.x).
+ * com.teoe.map.compat (WP-55, Minecraft 26.x); modo della ricerca e ripiego (WP-156).
  */
 
 package com.teoe.map.elytra;
@@ -186,11 +186,11 @@ public final class NetherPathfinderContext implements IElytraPathFinder {
     }
 
     @Override
-    public CompletableFuture<UnpackedSegment> pathFindAsync(final BlockPos src, final BlockPos dst, final Vec3 from) {
+    public CompletableFuture<UnpackedSegment> pathFindAsync(final BlockPos src, final BlockPos dst, final Vec3 from, final SearchMode mode) {
         final BlockPos adjustedSrc = src.below(minY);
         final BlockPos adjustedDst = dst.below(minY);
         final Vec3 adjustedFrom = from != null ? from.subtract(0, minY, 0) : null;
-        boolean generate = this.settings.predictTerrain() && this.dimension == NetherPathfinder.Dimension.NETHER;
+        boolean generate = mode.predictTerrain(this.settings) && this.dimension == NetherPathfinder.Dimension.NETHER;
         Lock l = generate ? writeLock : readLock;
         ExecutorService exec = generate ? writeExecutor : readExecutor;
         return CompletableFuture.supplyAsync(() -> {
@@ -199,7 +199,7 @@ public final class NetherPathfinderContext implements IElytraPathFinder {
                 final PathSegment segment = this.context.pathFind(
                         adjustedSrc.getX(), adjustedSrc.getY(), adjustedSrc.getZ(),
                         adjustedDst.getX(), adjustedDst.getY(), adjustedDst.getZ(),
-                        !this.settings.allowTightSpaces(), // atleastX4
+                        mode.atLeastX4(this.settings), // atleastX4
                         false, // refine
                         10000, // timeoutMs
                         !generate, // useAirIfChunkNotLoaded
@@ -211,7 +211,7 @@ public final class NetherPathfinderContext implements IElytraPathFinder {
                     throw new PathCalculationException("Path calculation failed");
                 }
 
-                return new UnpackedSegment(UnpackedSegment.from(segment).collect().stream().map(pos -> pos.above(minY)), segment.finished);
+                return new UnpackedSegment(UnpackedSegment.from(segment).collect().stream().map(pos -> pos.above(minY)), segment.finished, segment.fallback);
             } finally {
                 l.unlock();
             }
