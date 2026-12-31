@@ -343,12 +343,14 @@ final class MapHud {
 		boolean onConfig = tooltips && layout.configBtn().contains(mx, my);
 		boolean onDraw = tooltips && layout.drawBtn().contains(mx, my);
 		boolean onGoals = tooltips && layout.goalsBtn().contains(mx, my);
+		boolean onStats = tooltips && layout.statsBtn().contains(mx, my);
 		MapCameraLock.render(g, layout.lock(), locked, onLock);
 		MapViewButton.render(g, font, layout.viewBtn(), view, onView);
 		MapNavButton.render(g, layout.navBtn(), running, onNav);
 		MapConfigButton.render(g, layout.configBtn(), onConfig);
 		MapDrawToolbar.renderEnterButton(g, layout.drawBtn(), onDraw);
 		GoalToolbar.renderEnterButton(g, layout.goalsBtn(), onGoals);
+		MapStatsButton.render(g, layout.statsBtn(), onStats);
 		if (onLock) {
 			MapCameraLock.renderTooltip(g, font, locked, mx, my, w, h);
 		} else if (onView) {
@@ -361,6 +363,8 @@ final class MapHud {
 			MapDrawToolbar.renderEnterTooltip(g, font, mx, my, w, h);
 		} else if (onGoals) {
 			GoalToolbar.renderEnterTooltip(g, font, mx, my, w, h);
+		} else if (onStats) {
+			MapStatsButton.renderTooltip(g, font, mx, my, w, h);
 		}
 	}
 

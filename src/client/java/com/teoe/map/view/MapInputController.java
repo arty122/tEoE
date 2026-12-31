@@ -38,7 +38,8 @@ import java.util.function.Supplier;
  * <i>pausa/riprendi</i> e non inizia pan né selezione, anche con {@code Shift}.
  * <p>
  * <b>Bottone delle opzioni (WP-76):</b> il tasto sinistro premuto su {@link MapConfigButton} chiama il gestore di
- * {@link #setConfigButtonHandler} (la schermata di config) e non inizia pan né selezione, anche con {@code Shift}.
+ * {@link #setConfigButtonHandler} (la schermata di config) e non inizia pan né selezione, anche con {@code Shift}. Lo stesso {@link MapStatsButton}
+ * (WP-157) con {@link #setStatsButtonHandler} (la schermata delle statistiche).
  * <p>
  * <b>Inerzia (WP-70, {@link PanInertia}):</b> lasciato il trascinamento la mappa continua a scivolare e rallenta. Un
  * tasto qualsiasi premuto, il blocco della camera e {@link #reset()} fermano la scivolata; la rotellina no.
@@ -220,6 +221,8 @@ public final class MapInputController {
 	};
 	private Runnable configButtonHandler = () -> {
 	};
+	private Runnable statsButtonHandler = () -> {
+	};
 	private Supplier<DrawMode.@Nullable Target> drawTarget = () -> null;
 	private DrawHandler drawHandler = shape -> {
 	};
@@ -313,6 +316,11 @@ public final class MapInputController {
 	/** Il click sul bottone delle opzioni (WP-76); di default non fa nulla. */
 	public void setConfigButtonHandler(Runnable handler) {
 		configButtonHandler = Objects.requireNonNull(handler);
+	}
+
+	/** Il click sul bottone delle statistiche (WP-157); di default non fa nulla. */
+	public void setStatsButtonHandler(Runnable handler) {
+		statsButtonHandler = Objects.requireNonNull(handler);
 	}
 
 	/**
@@ -629,6 +637,8 @@ public final class MapInputController {
 			enterDrawMode();
 		} else if (c.goalsBtn().contains(x, y)) {
 			enterGoalMode();
+		} else if (c.statsBtn().contains(x, y)) {
+			statsButtonHandler.run();
 		} else {
 			return c.buttonsPanel().contains(x, y); // WP-96: margine e distacchi non fanno nulla
 		}

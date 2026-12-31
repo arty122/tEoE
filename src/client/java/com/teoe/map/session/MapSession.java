@@ -84,7 +84,7 @@ public final class MapSession {
 	private long lastFlushNanos = System.nanoTime();
 	/** La condivisione tra istanze su questo storage (WP-117): una sola, creata alla prima richiesta. */
 	private WorldLinkStore linkStore;
-	/** Le dimensioni dichiarate dal server al login (WP-136), per {@link #linkStore}. */
+	/** Le dimensioni dichiarate dal server al login (WP-136), per {@link #linkStore} e per i nomi nelle statistiche. */
 	private Set<DimKey> serverDimensions = Set.of();
 
 	MapSession(WorldId worldId, MapStorage storage, Executor worker, TrailLogs trailLogs) {
@@ -132,6 +132,11 @@ public final class MapSession {
 		if (linkStore != null) {
 			linkStore.setServerDimensions(serverDimensions);
 		}
+	}
+
+	/** Main thread: le dimensioni dichiarate dal server al login; vuoto prima. */
+	public Set<DimKey> serverDimensions() {
+		return serverDimensions;
 	}
 
 	/**

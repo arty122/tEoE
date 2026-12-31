@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /**
  * Le code di navigazione di un mondo (WP-20, SPEC §15.1): una {@link NavQueue} per ciascuna delle dimensioni
@@ -151,6 +152,13 @@ public final class NavQueues {
 		listeners.add(Objects.requireNonNull(r));
 		for (NavQueue q : queues.values()) {
 			q.addListener(r);
+		}
+	}
+
+	/** Registra {@code l} su tutte le code: riceve ogni azione nuova ({@link NavQueue#addTaskAddedListener}, WP-157). */
+	public void addTaskAddedListener(Consumer<NavTask> l) {
+		for (NavQueue q : queues.values()) {
+			q.addTaskAddedListener(l);
 		}
 	}
 

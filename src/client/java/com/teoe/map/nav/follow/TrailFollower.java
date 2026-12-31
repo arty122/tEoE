@@ -117,6 +117,13 @@ public final class TrailFollower {
 		/** Il follower si è fermato ({@link Stop}); la sua azione non è più in coda. */
 		void stopped(Stop reason);
 
+		/**
+		 * Il navigatore ha detto finito il goal corrente di {@code task} e l'azione non è più in coda (WP-157, le
+		 * statistiche): non per i goal abbandonati dal watchdog. Una volta per azione.
+		 */
+		default void goalReached(NavTask task) {
+		}
+
 		/** Il watchdog ha rinunciato a {@code goal} dopo {@code ticks} tick senza avvicinarsi. */
 		void goalAbandoned(GoalSelector.Goal goal, int ticks);
 
@@ -377,7 +384,8 @@ public final class TrailFollower {
 		navigator.onTick(ctx);
 		GoalSelector.Goal current = Objects.requireNonNull(currentGoal);
 		boolean next;
-		if (navigator.isGoalReached(ctx, current)) {
+		boolean reached = navigator.isGoalReached(ctx, current);
+		if (reached) {
 			next = true;
 			abandoned.clear(); // goal finished cleanly, previous dead ends no longer matter
 		} else if (head.mode() == NavTask.Mode.ELYTRA) {
@@ -389,6 +397,10 @@ public final class TrailFollower {
 		}
 		if (next) {
 			replace(queues, q, head, playerDim, log, s);
+		}
+		// Se il navigatore ha ridato lo stesso goal l'azione è ancora in coda: non è raggiunto, e potrà farlo il runner.
+		if (reached && q.get(head.id()) == null) {
+			feedback.goalReached(head);
 		}
 	}
 

@@ -20,6 +20,7 @@ import com.teoe.map.nav.follow.TrailFollower;
 import com.teoe.map.nav.follow.TrailLogs;
 import com.teoe.map.session.MapSession;
 import com.teoe.map.session.SessionManager;
+import com.teoe.map.stats.Stats;
 import com.teoe.map.view.ViewManager;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -381,6 +382,7 @@ public final class Navigation {
 			}
 			ETA.reset();
 			RUNNING_TIME.stop();
+			Stats.navigationIdle();
 			return;
 		}
 		RUNNING_TIME.tick(s.worldId(), s.queues().isRunning());
@@ -394,6 +396,8 @@ public final class Navigation {
 		boolean worldReady = !(Client.screen() instanceof LevelLoadingScreen);
 		NavReadyGate g = gate;
 		boolean gateOpen = g != null && g.wouldOpen(worldReady, dim, levelChanged);
+		// WP-157: prima di follower e runner, con l'azione che si eseguiva durante lo spostamento.
+		Stats.navigationTick(s.queues(), dim, player, levelChanged);
 		// WP-47: il follower prima del runner, così il runner vede già il goal nuovo.
 		tickFollower(s.queues(), dim, gateOpen, player.getX(), player.getZ());
 		r.tick(dim, worldReady, player.getX(), player.getZ());
@@ -525,6 +529,11 @@ public final class Navigation {
 
 	/** I messaggi del follower: avvio e arresto in chat, goal nuovi nel log, trail finita → disconnessione. */
 	private static final class FollowFeedback implements TrailFollower.Feedback {
+		@Override
+		public void goalReached(NavTask task) {
+			Stats.goalReached(task);
+		}
+
 		@Override
 		public void newGoal(NavTask task, GoalSelector.Goal goal, String navigatorStatus) {
 			BlockXZ b = TrailFollower.goalBlock(goal);
@@ -705,6 +714,11 @@ public final class Navigation {
 	 * <i>Nascondi coordinate</i> ({@link #shownLabel}); nel log quelle vere.
 	 */
 	private static final class ChatFeedback implements NavFeedback {
+		@Override
+		public void goalReached(NavTask task, BlockXZ goal) {
+			Stats.goalReached(task);
+		}
+
 		@Override
 		public void wrongDimension(NavTask head, DimKey playerDim) {
 			error(hidden -> Component.translatable("teoe_map.nav.wrong_dim", shownLabel(head, hidden),

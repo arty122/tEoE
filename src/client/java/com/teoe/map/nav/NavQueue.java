@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
@@ -35,6 +36,7 @@ public final class NavQueue {
 	private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 	/** Chiamato prima dei listener a ogni modifica: il salvataggio di {@link NavQueueStore}. */
 	private final Runnable persister;
+	private final List<Consumer<NavTask>> addedListeners = new CopyOnWriteArrayList<>();
 	private volatile List<NavTask> tasks = List.of();
 
 	/** Una coda vuota della dimensione {@code dim}, senza persistenza (per i test e per chi la salva da sé). */
@@ -212,6 +214,7 @@ public final class NavQueue {
 		List<NavTask> list = new ArrayList<>(tasks);
 		list.add(colored(task, list));
 		replace(list);
+		fireAdded(task);
 		return list.size();
 	}
 
@@ -229,6 +232,7 @@ public final class NavQueue {
 		int at = indexAfter(list, after);
 		list.add(at, colored(task, list));
 		replace(list);
+		fireAdded(task);
 		return at + 1;
 	}
 
@@ -486,7 +490,25 @@ public final class NavQueue {
 		listeners.add(Objects.requireNonNull(r));
 	}
 
+	/**
+	 * {@code l} riceve sul main thread ogni azione che entra nella coda con {@link #enqueue} o {@link #insert} (WP-157, le
+	 * statistiche), dopo i listener di {@link #addListener}. Il caricamento dal file e gli spostamenti non lo chiamano.
+	 */
+	void addTaskAddedListener(Consumer<NavTask> l) {
+		addedListeners.add(Objects.requireNonNull(l));
+	}
+
 	// ------------------------------------------------------------------ interno
+
+	private void fireAdded(NavTask task) {
+		for (Consumer<NavTask> l : addedListeners) {
+			try {
+				l.accept(task);
+			} catch (RuntimeException e) {
+				TeoeMapClient.LOGGER.error("Errore in un listener delle azioni accodate", e);
+			}
+		}
+	}
 
 	/**
 	 * {@link NavQueueStore}, main thread: sostituisce il contenuto con quello unito al file e notifica una volta (anche

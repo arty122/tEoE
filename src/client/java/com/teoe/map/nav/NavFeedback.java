@@ -53,6 +53,13 @@ public interface NavFeedback {
 	 */
 	void queueEmptied(NavQueue queue);
 
+	/**
+	 * Raggiunto il goal corrente {@code goal} di {@code task}, prima di avanzare la coda e degli altri callback dell'arrivo
+	 * (WP-157, le statistiche). Una volta per goal; un goal saltato non lo chiama.
+	 */
+	default void goalReached(NavTask task, BlockXZ goal) {
+	}
+
 	/** L'azione {@code task} è finita (tutti i goal raggiunti). */
 	void taskCompleted(NavTask task);
 
