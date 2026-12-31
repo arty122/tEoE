@@ -14,17 +14,23 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  *
- * Modificato per tEoE Map (2026): package rinominato.
+ * Modificato per tEoE Map (2026): package rinominato; WP-156: modi di ricerca provati.
  */
 
 package com.teoe.map.elytra;
+
+import java.util.List;
 
 /**
  * @author Brady
  */
 public final class PathCalculationException extends RuntimeException {
 
-    public PathCalculationException(final String message) {
+    /** WP-156: i modi in cui si è cercato. */
+    final List<SearchMode> tried;
+
+    public PathCalculationException(final String message, final List<SearchMode> tried) {
         super(message);
+        this.tried = tried;
     }
 }

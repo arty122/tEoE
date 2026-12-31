@@ -14,7 +14,8 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  *
- * Modificato per tEoE Map (2026): package rinominato (era baritone.process.elytra.pathfinder); WP-156: ripiego.
+ * Modificato per tEoE Map (2026): package rinominato (era baritone.process.elytra.pathfinder); WP-156: ripiego e
+ * passaggi stretti.
  */
 
 package com.teoe.map.elytra.pathfinder;
@@ -27,10 +28,13 @@ public class PathSegment {
     public final List<BlockPos> blocks;
     /** WP-156: il pezzo arriva al nodo visitato più vicino alla meta ({@code PathFinder.bestPathSoFar}). */
     public final boolean fallback;
+    /** WP-156: trovato con i cubi da 2 dopo che quelli da 4 si erano esauriti ({@link NetherPathfinder#pathFindOrTight}). */
+    public final boolean tight;
 
-    public PathSegment(boolean finished, List<BlockPos> blocks, boolean fallback) {
+    public PathSegment(boolean finished, List<BlockPos> blocks, boolean fallback, boolean tight) {
         this.finished = finished;
         this.blocks = blocks;
         this.fallback = fallback;
+        this.tight = tight;
     }
 }

@@ -19,10 +19,14 @@ package com.teoe.map.elytra;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /** Come si cerca un segmento del percorso (WP-156): normale, o in un altro modo quando la ricerca normale non trova niente. */
 public enum SearchMode {
-	/** Con le impostazioni del contesto ({@link ElytraSettings}). */
+	/**
+	 * Con le impostazioni del contesto ({@link ElytraSettings}). Se i cubi da 4 blocchi si esauriscono senza un pezzo
+	 * valido prosegue da sola con {@link #TIGHT} ({@code NetherPathfinder.pathFindOrTight}).
+	 */
 	NORMAL("normale"),
 	/** Anche per i passaggi più stretti di 4 blocchi ({@code atLeastX4} falso). */
 	TIGHT("passaggi stretti"),
@@ -56,5 +60,10 @@ public enum SearchMode {
 	/** Se la ricerca genera i chunk che mancano (solo nel Nether, lo controlla chi cerca). */
 	boolean predictTerrain(ElytraSettings settings) {
 		return settings.predictTerrain() && this != NO_PREDICTION;
+	}
+
+	/** I nomi di {@code modes}, per il log e la diagnostica. */
+	static String labels(List<SearchMode> modes) {
+		return modes.stream().map(mode -> mode.label).collect(Collectors.joining(", "));
 	}
 }

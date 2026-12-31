@@ -16,7 +16,7 @@
  *
  * Modificato per tEoE Map (2026): package rinominato (era baritone.process.elytra.pathfinder);
  * tolta la lettura della cache delle regioni di Baritone (BaritoneRegion); WP-43: partenza scelta dal giocatore;
- * WP-156: ripiego nel risultato.
+ * WP-156: ripiego nel risultato, passaggi stretti quando i cubi da 4 si esauriscono.
  */
 
 package com.teoe.map.elytra.pathfinder;
@@ -198,6 +198,45 @@ public final class NetherPathfinder implements AutoCloseable {
      * raggiunge, non il primo di findAir, che può stare dietro un muro. Senza, come la libreria nativa.
      */
     public PathSegment pathFind(int x1, int y1, int z1, int x2, int y2, int z2, boolean atLeastX4, boolean refine, int failTimeoutInMillis, boolean defaultAirElseGenerate, double fakeChunkCost, Vec3 from) {
+        return this.pathFind(x1, y1, z1, x2, y2, z2, atLeastX4 ? Cubes.X4 : Cubes.X2, false, refine, failTimeoutInMillis, defaultAirElseGenerate, fakeChunkCost, from).segment();
+    }
+
+    /**
+     * WP-156: come {@link #pathFind} con i cubi da 2, ma solo dove passa il giocatore in piedi
+     * ({@code PathFinder.hasHeadroom}): per i passaggi stretti che il pilota sceglie da solo.
+     */
+    public PathSegment pathFindTight(int x1, int y1, int z1, int x2, int y2, int z2, boolean refine, int failTimeoutInMillis, boolean defaultAirElseGenerate, double fakeChunkCost, Vec3 from) {
+        return this.pathFind(x1, y1, z1, x2, y2, z2, Cubes.X2_STANDING, false, refine, failTimeoutInMillis, defaultAirElseGenerate, fakeChunkCost, from).segment();
+    }
+
+    /** I cubi più piccoli in cui passa una ricerca. */
+    private enum Cubes {
+        X4,
+        X2,
+        /** Da 2, con l'altezza per il giocatore in piedi. */
+        X2_STANDING
+    }
+
+    /**
+     * WP-156: il risultato di {@link #pathFindOrTight}.
+     *
+     * @param segment    il segmento, {@code null} se non c'è
+     * @param tightTried si sono provati anche i cubi da 2 blocchi
+     */
+    public record Search(PathSegment segment, boolean tightTried) {
+    }
+
+    /**
+     * WP-156: come {@link #pathFind} con {@code atLeastX4}, ma se i cubi da 4 blocchi raggiungibili finiscono senza un
+     * pezzo valido (niente, o solo un ripiego) il giocatore è in una tasca da cui così non si esce, e si cerca subito
+     * anche con quelli da 2 ({@link #pathFindTight}). Vince la seconda ricerca se trova di meglio: un pezzo vero, o un ripiego più vicino alla
+     * meta. Una ricerca fermata dal tempo non è esaurita e resta com'è. Un {@link #cancel} ferma tutte e due.
+     */
+    public Search pathFindOrTight(int x1, int y1, int z1, int x2, int y2, int z2, boolean refine, int failTimeoutInMillis, boolean defaultAirElseGenerate, double fakeChunkCost, Vec3 from) {
+        return this.pathFind(x1, y1, z1, x2, y2, z2, Cubes.X4, true, refine, failTimeoutInMillis, defaultAirElseGenerate, fakeChunkCost, from);
+    }
+
+    private Search pathFind(int x1, int y1, int z1, int x2, int y2, int z2, Cubes cubes, boolean tightIfExhausted, boolean refine, int failTimeoutInMillis, boolean defaultAirElseGenerate, double fakeChunkCost, Vec3 from) {
         if (!inBounds(y1) || !inBounds(y2)) {
             throw new IllegalArgumentException("Invalid y1 or y2");
         }
@@ -207,19 +246,40 @@ public final class NetherPathfinder implements AutoCloseable {
         // timeout holding the lock. Clearing on the way out instead means a cancellation is
         // honoured by the search it was aimed at and never leaks into the search after it.
         try {
-            final Size size = atLeastX4 ? Size.X4 : Size.X2;
-            final NodePos start = from != null
-                    ? PathFinder.findStart(this, size, x1, y1, z1, from.x, from.y, from.z, defaultAirElseGenerate)
-                    : PathFinder.findAir(this, size, x1, y1, z1, defaultAirElseGenerate);
-            final NodePos goal = PathFinder.findAir(this, size, x2, y2, z2, defaultAirElseGenerate);
-            final PathFinder.Path path = PathFinder.findPathSegment(this, start, goal, atLeastX4, failTimeoutInMillis, defaultAirElseGenerate, fakeChunkCost);
-            if (path == null) {
-                return null;
+            final PathFinder.Result first = this.search(x1, y1, z1, x2, y2, z2, cubes, failTimeoutInMillis, defaultAirElseGenerate, fakeChunkCost, from);
+            PathFinder.Path path = first.path();
+            boolean tight = false;
+            final boolean trapped = tightIfExhausted && first.exhausted() && (path == null || path.fallback);
+            if (trapped) {
+                final PathFinder.Path other = this.search(x1, y1, z1, x2, y2, z2, Cubes.X2_STANDING, failTimeoutInMillis, defaultAirElseGenerate, fakeChunkCost, from).path();
+                if (this.isCancelled()) {
+                    return new Search(null, true);
+                }
+                if (other != null && (path == null || !other.fallback || distSqr(other, x2, y2, z2) < distSqr(path, x2, y2, z2))) {
+                    path = other;
+                    tight = true;
+                }
             }
-            return new PathSegment(path.type == PathFinder.Path.Type.FINISHED, refine ? Raytracer.refine(this, path.blocks) : path.blocks, path.fallback);
+            if (path == null) {
+                return new Search(null, trapped);
+            }
+            return new Search(new PathSegment(path.type == PathFinder.Path.Type.FINISHED, refine ? Raytracer.refine(this, path.blocks) : path.blocks, path.fallback, tight), trapped);
         } finally {
             this.cancelFlag.set(false);
         }
+    }
+
+    private PathFinder.Result search(int x1, int y1, int z1, int x2, int y2, int z2, Cubes cubes, int failTimeoutInMillis, boolean defaultAirElseGenerate, double fakeChunkCost, Vec3 from) {
+        final Size size = cubes == Cubes.X4 ? Size.X4 : Size.X2;
+        final NodePos start = from != null
+                ? PathFinder.findStart(this, size, x1, y1, z1, from.x, from.y, from.z, defaultAirElseGenerate)
+                : PathFinder.findAir(this, size, x1, y1, z1, defaultAirElseGenerate);
+        final NodePos goal = PathFinder.findAir(this, size, x2, y2, z2, defaultAirElseGenerate);
+        return PathFinder.search(this, start, goal, cubes == Cubes.X4, cubes == Cubes.X2_STANDING, failTimeoutInMillis, defaultAirElseGenerate, fakeChunkCost);
+    }
+
+    private static double distSqr(PathFinder.Path path, int x, int y, int z) {
+        return path.getEndPos().distToLowCornerSqr(x, y, z);
     }
 
     /** Asks a running search to stop. Returns whether it had already been asked. */
