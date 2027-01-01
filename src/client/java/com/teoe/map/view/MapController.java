@@ -17,6 +17,8 @@ import com.teoe.map.render.TileCacheOptions;
 import com.teoe.map.render.TileTextureCache;
 import com.teoe.map.session.MapSession;
 import com.teoe.map.session.SessionManager;
+import com.teoe.map.stats.Stats;
+import com.teoe.map.stats.StatsScreen;
 import com.teoe.map.style.DiscoveryLog;
 import com.teoe.map.storage.DimensionStore;
 
@@ -105,6 +107,7 @@ public final class MapController {
 
 	private MapController() {
 		input.setConfigButtonHandler(this::openConfig); // WP-76
+		input.setStatsButtonHandler(this::openStats); // WP-157
 		input.setDrawTarget(this::drawTarget); // WP-95
 	}
 
@@ -229,6 +232,14 @@ public final class MapController {
 	 */
 	void openConfig() {
 		Client.setScreen(ConfigScreen.forMap());
+	}
+
+	/** Il bottone delle statistiche (WP-157): come {@link #openConfig}, anche alla chiusura. */
+	void openStats() {
+		StatsScreen screen = Stats.openScreen();
+		if (screen != null) {
+			Client.setScreen(screen);
+		}
 	}
 
 	/** Chiude la mappa e riaggancia il mouse al gioco (se non c'è una {@code Screen} che lo gestisce). */

@@ -44,6 +44,11 @@ public final class CoordText {
 		return group(Integer.toString(v));
 	}
 
+	/** Come {@link #group(int)} per un {@code long} (WP-157, le statistiche). */
+	public static String group(long v) {
+		return group(Long.toString(v));
+	}
+
 	/**
 	 * Un intero già scritto in cifre ({@code -?\d+}, anche più lungo di un {@code int}) con il punto ogni tre cifre da
 	 * destra; il segno resta davanti e gli zeri iniziali restano ("007").

@@ -11,7 +11,7 @@ import java.util.Objects;
  * Il blocco dei controlli della mappa aperta (WP-68): la riga dei bottoni (lucchetto della camera,
  * {@link MapCameraLock}, a destra il bottone delle viste, {@link MapViewButton}, e ancora a destra quello di pausa e
  * ripresa della navigazione, {@link MapNavButton}, WP-72, poi quello delle opzioni, {@link MapConfigButton},
- * WP-76, <i>Modalità mappa</i>, WP-95 e WP-126, e in fondo il Goal Manager, WP-144) dentro il suo riquadro (WP-96: pannello del tema con {@value #PAD} px di
+ * WP-76, <i>Modalità mappa</i>, WP-95 e WP-126, il Goal Manager, WP-144, e in fondo le statistiche, {@link MapStatsButton}, WP-157) dentro il suo riquadro (WP-96: pannello del tema con {@value #PAD} px di
  * margine interno) e, staccata di {@value #GAP} px sotto il riquadro, la legenda. Il blocco sta nella posizione scelta
  * per la minimappa ({@code minimapPosition}): con la mappa aperta la minimappa è nascosta, quindi non si sovrappongono.
  * Java puro, coordinate in pixel della GUI.
@@ -57,7 +57,9 @@ record MapControlsLayout(Rect legend, Rect buttonsPanel, List<Rect> buttons, Map
 		/** <i>Modalità mappa</i> (WP-95). */
 		DRAW,
 		/** Il Goal Manager (WP-144). */
-		GOALS
+		GOALS,
+		/** Le statistiche del mondo (WP-157). */
+		STATS
 	}
 
 	/** Distanza del blocco dai bordi dello schermo (e dalle barre in basso). */
@@ -132,6 +134,11 @@ record MapControlsLayout(Rect legend, Rect buttonsPanel, List<Rect> buttons, Map
 		return button(Button.GOALS);
 	}
 
+	/** Il bottone delle statistiche (WP-157). */
+	Rect statsBtn() {
+		return button(Button.STATS);
+	}
+
 	/** Come l'altro metodo, con la larghezza della legenda come larghezza disponibile per i bottoni. */
 	static MapControlsLayout compute(MinimapPosition position, int legendW, int legendH, int screenW, int screenH,
 			int bottomReserved) {
@@ -182,7 +189,7 @@ record MapControlsLayout(Rect legend, Rect buttonsPanel, List<Rect> buttons, Map
 
 	/**
 	 * Il lato del riquadro con {@code n} bottoni in fila su quell'asse: i bottoni, i distacchi e il margine interno
-	 * (98 px con sei bottoni, 18 con uno).
+	 * (114 px con sette bottoni, 18 con uno).
 	 */
 	static int panelSize(int n) {
 		return n * BUTTON + (n - 1) * BUTTON_GAP + 2 * PAD;

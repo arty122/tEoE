@@ -323,6 +323,14 @@ final class TileStore implements DimensionStore {
 	}
 
 	@Override
+	public boolean isUnsaved(TileKey key) {
+		synchronized (lock) {
+			Tile t = tiles.get(key);
+			return t != null && (t.dirty || t.writesInFlight > 0);
+		}
+	}
+
+	@Override
 	public void addListener(TileChangeListener l) {
 		synchronized (lock) {
 			TileChangeListener[] cur = listeners;

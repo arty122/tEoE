@@ -27,6 +27,7 @@ import com.teoe.map.pin.Pins;
 import com.teoe.map.session.ConsoleBinding;
 import com.teoe.map.session.LinkBinding;
 import com.teoe.map.session.SessionManager;
+import com.teoe.map.stats.Stats;
 import com.teoe.map.view.MapController;
 
 import net.fabricmc.api.ClientModInitializer;
@@ -55,6 +56,7 @@ public class TeoeMapClient implements ClientModInitializer {
 		ElytraWorld.init(); // contesto del pathfinder elytra del Nether (WP-32)
 		RotationControl.init(); // rotazioni del pilota elytra con free look (WP-33)
 		ElytraPilot.init(); // dopo RotationControl: l'aim processor fa tick prima del pilota (WP-33)
+		Stats.init(); // statistiche del mondo (WP-157), dopo SessionManager, Navigation e ElytraPilot
 		ElytraWorldRenderer.init(); // volo e anteprima elytra disegnati nel mondo (WP-36)
 		MapController.init();
 		Minimap.init(); // dopo MapController: ne usa vista, zoom e cache

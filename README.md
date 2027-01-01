@@ -41,7 +41,7 @@ The mod keeps its data in the game folder:
 
 | Path | Content |
 |---|---|
-| `teoe_map/<world>/` | the map of each server or world, checkpoints, pins, drawings, hidden areas (`hidden-areas.json`), mapped areas (`mapped-areas.json`), navigation queues |
+| `teoe_map/<world>/` | the map of each server or world, checkpoints, pins, drawings, hidden areas (`hidden-areas.json`), mapped areas (`mapped-areas.json`), navigation queues, [statistics](#statistics) (`stats.json`, `chunk-counts.bin`) |
 | `teoe_map/session.lock` | an empty file that keeps two clients from writing the map at the same time (see below); don't delete it |
 | `config/teoe_map.json` | settings |
 | `config/teoe_map_console.p12` | certificate and private key of the [web console](#web-console), created the first time it opens; don't share it |
@@ -77,6 +77,7 @@ With the map open you can use these buttons:
 - **Options** (gear): opens the settings; closing them brings the map back.
 - **Map editing mode** (pencil): [drawings](#drawings) and [mapped areas](#mapped-areas).
 - **Goal Manager** (flag): reorder, add and delete the goals of your queues (see [Goal Manager](#goal-manager)).
+- **Statistics** (bars): the numbers of the current world (see [Statistics](#statistics)).
 
 ### Mouse on the map
 
@@ -214,6 +215,20 @@ their name above.
   other's chunks and players in real time (see [Sharing between instances](#sharing-between-instances)).
 - **Web console**: the map and the linked players in a browser, also from a phone on the LAN, to
   command the navigation queues of your players (see [Web console](#web-console)).
+- <a name="statistics"></a>**Statistics** (bars button): the numbers of the current world, separate for every server or
+  world. Closing the screen brings the map back.
+  - **Chunks**: the chunks on your map for each dimension (click one to see them by type) and the chunks drawn block by
+    block inside [mapped areas](#mapped-areas). They are counted from the map files, so worlds you explored before this
+    version are right too, and chunks received through [sharing](#sharing-between-instances) or
+    [imported from XaeroPlus](#import-from-xaeroplus) are included. The first count runs in the background and
+    can take a while on a large map; the counts are then saved in `teoe_map/<world>/chunk-counts.bin` and only the
+    parts of the map that changed are counted again. You can delete that file: everything is counted again.
+  - **Navigation**: goals added and reached. Every point of a spiral or of an area counts as one; skipped goals are not
+    reached. The goals of the trail follower are on their own row, created / reached.
+  - **Flight**: distance flown with the elytra pilot and by you towards a goal, the part of it made following a trail,
+    flight time, longest uninterrupted flight and setbacks. Distances are horizontal, in blocks of the dimension you are
+    in.
+  - Navigation and flight are counted from the date shown under the title, and saved in `teoe_map/<world>/stats.json`.
 - **API** for other client mods (see [For developers](#api)).
 
 ## Configuration

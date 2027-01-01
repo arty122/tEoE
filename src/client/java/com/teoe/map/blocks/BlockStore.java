@@ -219,12 +219,7 @@ public final class BlockStore implements BlockTiles {
 			long chunks = 0;
 			List<BlockTile.Key> keys = indexed();
 			for (BlockTile.Key key : keys) {
-				byte[] pixels = acquire(key).pixels;
-				for (int i = 0; i < CHUNK * CHUNK; i++) {
-					if (pixels[offset(i & 15, i >> 4)] != MapShade.NOT_CAPTURED) {
-						chunks++;
-					}
-				}
+				chunks += captured(key);
 				trim();
 			}
 			long bytes = 0;
@@ -235,6 +230,68 @@ public final class BlockStore implements BlockTiles {
 			}
 			return new Stats(chunks, keys.size(), bytes);
 		});
+	}
+
+	/** I tile B0 non vuoti (WP-157), dopo la lettura della cartella e le scritture accodate prima. */
+	public CompletableFuture<List<BlockTile.Key>> tilesB0() {
+		return submit(this::indexed);
+	}
+
+	/** Quanti chunk mappati ha il tile B0 (WP-157): un task per tile, per non occupare a lungo il thread di IO. */
+	public CompletableFuture<Integer> capturedChunks(BlockTile.Key key) {
+		if (key.level() != 0) {
+			throw new IllegalArgumentException("Non è un tile B0: " + key);
+		}
+		return submit(() -> hasTile(key) ? captured(key) : 0);
+	}
+
+	/** I tile B0 con modifiche che il loro file non ha ancora (WP-157), dopo le scritture accodate prima. */
+	public CompletableFuture<Set<BlockTile.Key>> unsavedB0() {
+		return submit(() -> {
+			Set<BlockTile.Key> out = new HashSet<>();
+			for (Tile t : tiles.values()) {
+				if (t.dirty && t.key.level() == 0) {
+					out.add(t.key);
+				}
+			}
+			return out;
+		});
+	}
+
+	/** La cartella dei file dei tile B0 (WP-157). */
+	public Path dirB0() {
+		return BlockTileFormat.levelDir(dir, 0);
+	}
+
+	/** Il file di un tile, che può non esserci (WP-157). */
+	public Path file(BlockTile.Key key) {
+		return BlockTileFormat.path(dir, key);
+	}
+
+	/**
+	 * Quanti chunk mappati ha il <b>file</b> di un tile B0 (WP-157), senza passare dalla RAM né dal thread di IO; 0 se
+	 * manca. Mai su main o render thread.
+	 *
+	 * @throws IOException se il file è illeggibile o non valido; resta dov'è
+	 */
+	public int capturedInFile(BlockTile.Key key) throws IOException {
+		byte[] pixels = BlockTileFormat.read(dir, key);
+		return pixels == null ? 0 : captured(pixels);
+	}
+
+	/** Thread di IO: i chunk mappati di un tile B0. */
+	private int captured(BlockTile.Key key) {
+		return captured(acquire(key).pixels);
+	}
+
+	private static int captured(byte[] pixels) {
+		int chunks = 0;
+		for (int i = 0; i < CHUNK * CHUNK; i++) {
+			if (pixels[offset(i & 15, i >> 4)] != MapShade.NOT_CAPTURED) {
+				chunks++;
+			}
+		}
+		return chunks;
 	}
 
 	/** I conteggi di {@link #stats()}. */

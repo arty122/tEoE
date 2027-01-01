@@ -161,6 +161,7 @@ public final class NavRunner {
 		}
 		BlockXZ goal = head.currentGoal();
 		if (reached(head, goal, x, z)) {
+			feedback.goalReached(head, goal);
 			if (head.kind() == NavTask.Kind.FINISH) {
 				finishReached(queue, head, goal);
 				return;

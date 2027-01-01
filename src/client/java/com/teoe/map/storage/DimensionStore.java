@@ -102,6 +102,17 @@ public interface DimensionStore extends AutoCloseable {
 		throw new UnsupportedOperationException("tilesL0");
 	}
 
+	/**
+	 * {@code true} se il tile ha modifiche in RAM che il suo file non ha ancora, o non si sa (WP-157): con {@code false} il
+	 * file, se c'è, è il dato. Senza IO, da qualsiasi thread. I listener sono avvisati di una modifica dopo che qui è già
+	 * {@code true}.
+	 * <p>
+	 * Default: {@code true} (per gli store di prova).
+	 */
+	default boolean isUnsaved(TileKey key) {
+		return true;
+	}
+
 	/** Notifica i {@link TileKey} (tutti i livelli) modificati. */
 	void addListener(TileChangeListener l);
 

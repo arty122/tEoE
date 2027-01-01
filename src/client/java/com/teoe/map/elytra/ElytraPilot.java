@@ -21,7 +21,8 @@
  * volo senza fuochi (WP-37) e con l'elytra aperta e chiusa a ogni tick (WP-41, PacketGlide); eventi, messaggi e
  * centro del blocco uguali su Minecraft 1.21.11, 26.1 e 26.2 (WP-55, com.teoe.map.compat); con i setback continui
  * toglie e rimette l'elytra e riparte (WP-59, SetbackWatch e SetbackRecovery); segmento successivo non trovato,
- * ricerca dell'atterraggio non più a ogni tick, stato del volo per il controllo del pilota fermo (WP-156).
+ * ricerca dell'atterraggio non più a ogni tick, stato del volo per il controllo del pilota fermo (WP-156); setback in
+ * volo segnalati alle statistiche (WP-157).
  */
 
 package com.teoe.map.elytra;
@@ -36,6 +37,7 @@ import com.teoe.map.elytra.look.RotationControl;
 import com.teoe.map.elytra.look.RotationUtils;
 import com.teoe.map.elytra.render.ElytraRenderData;
 
+import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
@@ -151,6 +153,9 @@ public final class ElytraPilot {
     /** Per la mappa: percorso, punto mirato e punto d'atterraggio (letti dal render thread). */
     private volatile List<BlockPos> publishedPath = List.of();
     private volatile @Nullable BlockPos publishedLandingSpot;
+
+    private static BooleanConsumer setbackListener = piloted -> {
+    };
 
     private ElytraPilot() {
     }
@@ -334,6 +339,22 @@ public final class ElytraPilot {
     }
 
     /**
+     * WP-157: il giocatore è in volo con l'elytra, chiunque lo guidi: come {@link #isFlying}, ma vale anche la planata del
+     * client quando il pilota della mod non vola (motore Baritone).
+     */
+    public boolean isGliding(LocalPlayer player) {
+        return player.isFallFlying() || isFlying(player);
+    }
+
+    /**
+     * WP-157, le statistiche: {@code listener} riceve sul main thread ogni setback del server arrivato col giocatore in
+     * volo, con {@code true} se vola il pilota della mod.
+     */
+    public static void setSetbackListener(BooleanConsumer listener) {
+        setbackListener = listener;
+    }
+
+    /**
      * WP-41, all'inizio del tick del pilota: il volo {@code PACKET} parte quando il giocatore plana (decollo finito o
      * elytra aperta in caduta) e resta finché è in aria, fuori dall'acqua (il server non apre l'elytra in acqua) e con
      * un'elytra usabile ({@code canGlideUsing}, come {@code canGlide} del server); manda la correzione dell'ordine.
@@ -404,6 +425,10 @@ public final class ElytraPilot {
      * WP-59: il setback va anche a {@link SetbackWatch}; se conta (opzione accesa, pilota in volo) lo decide il tick.
      */
     public void onSetback() {
+        LocalPlayer player = player();
+        if (player != null && isGliding(player)) {
+            setbackListener.accept(this.behavior != null && isFlying(player)); // WP-157: anche col recupero spento
+        }
         this.setbackWatch.onSetback(this.ticks);
         if (this.behavior != null) {
             TeoeMapClient.LOGGER.debug("Elytra: setback del server ({})", this.settings.flightMode());
