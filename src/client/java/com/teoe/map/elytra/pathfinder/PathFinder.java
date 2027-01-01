@@ -15,7 +15,8 @@
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  *
  * Modificato per tEoE Map (2026): package rinominato (era baritone.process.elytra.pathfinder);
- * tolta la lettura della cache delle regioni di Baritone (BaritoneRegion); WP-43: findStart.
+ * tolta la lettura della cache delle regioni di Baritone (BaritoneRegion); WP-43: findStart; WP-156: ripiego sul nodo
+ * visitato più vicino alla meta quando il pezzo migliore è alla partenza, ricerca esaurita distinta da quella a tempo.
  */
 
 package com.teoe.map.elytra.pathfinder;
@@ -44,6 +45,11 @@ final class PathFinder {
 
     static final double MIN_DIST_PATH = 5; // might want to increase this
     private static final double MIN_IMPROVEMENT = 0.01;
+    /**
+     * WP-156: dopo tanti millisecondi una ricerca senza un pezzo migliore si ferma, se ha un ripiego valido; senza
+     * ripiego va avanti fino a {@code timeoutMs}. Tarato sul caso dello stallo del 2026-12-31 (WP-156, <i>Esito</i>).
+     */
+    static final long FALLBACK_TIMEOUT = 2000;
     // The native PathFinder.cpp's order rather than Direction.values(), so the search expands
     // neighbours as it always has.
     private static final Direction[] ALL_FACES = {Direction.UP, Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
@@ -58,18 +64,32 @@ final class PathFinder {
         final BlockPos start;
         final BlockPos goal; // where the path wants to go, not necessarily where it ends
         final List<BlockPos> blocks;
+        /** WP-156: il pezzo arriva al nodo visitato più vicino alla meta, non a quello di costo combinato minore. */
+        final boolean fallback;
 
         Path(Type type, BlockPos start, BlockPos goal, List<BlockPos> blocks) {
+            this(type, start, goal, blocks, false);
+        }
+
+        Path(Type type, BlockPos start, BlockPos goal, List<BlockPos> blocks, boolean fallback) {
             this.type = type;
             this.start = start;
             this.goal = goal;
             this.blocks = blocks;
+            this.fallback = fallback;
         }
 
         BlockPos getEndPos() {
             // this should basically never be empty
             return !this.blocks.isEmpty() ? this.blocks.get(this.blocks.size() - 1) : this.start;
         }
+    }
+
+    /**
+     * WP-156: il risultato di una ricerca. {@code exhausted}: i cubi raggiungibili sono finiti, quindi con cubi della
+     * stessa misura altro tempo non servirebbe; falso se si è fermata per il tempo, per i chunk sconosciuti o annullata.
+     */
+    record Result(Path path, boolean exhausted) {
     }
 
     private PathFinder() {}
@@ -83,13 +103,13 @@ final class PathFinder {
         return node;
     }
 
-    private static Path createPath(PathNode end, BlockPos startPos, BlockPos goal, Path.Type type) {
+    private static Path createPath(PathNode end, BlockPos startPos, BlockPos goal, Path.Type type, boolean fallback) {
         final List<BlockPos> blocks = new ArrayList<>();
         for (PathNode current = end; current != null; current = current.previous) {
             blocks.add(current.pos.absolutePosCenter());
         }
         Collections.reverse(blocks);
-        return new Path(type, startPos, goal, blocks);
+        return new Path(type, startPos, goal, blocks, fallback);
     }
 
     static boolean isInBounds(int worldHeight, int y) {
@@ -109,10 +129,22 @@ final class PathFinder {
                 goal.getZ() >= z && goal.getZ() <= z + w;
     }
 
-    private static Path bestPathSoFar(PathNode end, BlockPos startPos, BlockPos goal) {
-        final double distSq = end.pos.centerDistSqr(startPos);
-        if (distSq > MIN_DIST_PATH * MIN_DIST_PATH) {
-            return createPath(end, startPos, goal, Path.Type.SEGMENT);
+    private static boolean leavesStart(PathNode end, BlockPos startPos) {
+        return end.pos.centerDistSqr(startPos) > MIN_DIST_PATH * MIN_DIST_PATH;
+    }
+
+    /**
+     * WP-156: {@code closest} è il ripiego, usato solo se {@code end} (il costo combinato minore) è rimasto alla
+     * partenza: nei chunk previsti un passo costa più di quanto avvicina, quindi una ricerca arrivata quasi alla meta
+     * può avere ancora la partenza come nodo migliore. {@code closest} è la partenza se nessun nodo visitato è più
+     * vicino alla meta.
+     */
+    private static Path bestPathSoFar(PathNode end, PathNode closest, BlockPos startPos, BlockPos goal) {
+        if (leavesStart(end, startPos)) {
+            return createPath(end, startPos, goal, Path.Type.SEGMENT, false);
+        }
+        if (leavesStart(closest, startPos)) {
+            return createPath(closest, startPos, goal, Path.Type.SEGMENT, true);
         }
         // the path took too long and got nowhere
         return null;
@@ -191,25 +223,41 @@ final class PathFinder {
 
     // ---- the search ----
 
+    /**
+     * WP-156: sopra il cubo da 2 c'è un altro strato d'aria. I nodi sono i centri dei cubi, quindi con i piedi sul nodo
+     * di un cubo da 2 sotto un soffitto resta un blocco solo, e il giocatore in piedi dei voli {@code PACKET} (1,8) non
+     * passa: il volo restava fermo davanti e {@code PathObstacles} ricalcolava lo stesso percorso a ogni tick.
+     */
+    private static boolean hasHeadroom(Chunk chunk, NodePos pos) {
+        final int x = pos.minX() & 15, y = pos.minY() + 2, z = pos.minZ() & 15;
+        return y < Chunk.HEIGHT && !chunk.isSolid(x, y, z) && !chunk.isSolid(x + 1, y, z)
+                && !chunk.isSolid(x, y, z + 1) && !chunk.isSolid(x + 1, y, z + 1);
+    }
+
     private static final class Search implements Callback {
         final Map<NodePos, PathNode> map = new HashMap<>();
         final BinaryHeapOpenSet openSet = new BinaryHeapOpenSet();
         final BlockPos goalCenter;
         final BlockPos startCenter;
         final double fakeChunkCost;
+        final boolean headroom;
         PathNode currentNode;
         PathNode bestSoFar;
         double bestHeuristicSoFar;
         boolean failing = true;
 
-        Search(BlockPos goalCenter, BlockPos startCenter, double fakeChunkCost) {
+        Search(BlockPos goalCenter, BlockPos startCenter, double fakeChunkCost, boolean headroom) {
             this.goalCenter = goalCenter;
             this.startCenter = startCenter;
             this.fakeChunkCost = fakeChunkCost;
+            this.headroom = headroom;
         }
 
         @Override
         public void accept(NodePos neighborPos, Chunk chunk, boolean fromCaller) {
+            if (this.headroom && neighborPos.size == Size.X2 && !hasHeadroom(chunk, neighborPos)) {
+                return;
+            }
             final PathNode neighborNode = getNodeAtPosition(this.map, neighborPos, this.goalCenter);
             final double cost = fromCaller ? 1 : this.fakeChunkCost;
             final double tentativeCost = this.currentNode.cost + cost;
@@ -239,15 +287,25 @@ final class PathFinder {
     /**
      * One segment of a path from start towards goal. Returns a FINISHED path if it reached the
      * goal, a SEGMENT if it ran out of time but got somewhere, and null if it got nowhere or was
-     * cancelled.
+     * cancelled. WP-156: "somewhere" is also the visited node closest to the goal, when it is closer
+     * than the start ({@link #bestPathSoFar}); with one, the search waits only {@link #FALLBACK_TIMEOUT}.
      */
     static Path findPathSegment(NetherPathfinder ctx, NodePos start, NodePos goal, boolean x4Min, int timeoutMs, boolean airIfFake, double fakeChunkCost) {
+        return search(ctx, start, goal, x4Min, false, timeoutMs, airIfFake, fakeChunkCost).path();
+    }
+
+    /**
+     * {@link #findPathSegment}, che dice anche se la ricerca si è esaurita (WP-156).
+     *
+     * @param headroom nei cubi da 2 solo se ci passa il giocatore in piedi ({@link #hasHeadroom})
+     */
+    static Result search(NetherPathfinder ctx, NodePos start, NodePos goal, boolean x4Min, boolean headroom, int timeoutMs, boolean airIfFake, double fakeChunkCost) {
         final NetherPathfinder.CacheMiss fakeChunkMode = airIfFake ? NetherPathfinder.CacheMiss.AIR : NetherPathfinder.CacheMiss.GENERATE;
         final Size minSize = x4Min ? Size.X4 : Size.X2;
         final BlockPos goalCenter = goal.absolutePosCenter();
         final BlockPos startCenter = start.absolutePosCenter();
 
-        final Search s = new Search(goalCenter, startCenter, fakeChunkCost);
+        final Search s = new Search(goalCenter, startCenter, fakeChunkCost, headroom);
         final LongSet doneFull = new LongOpenHashSet();
 
         final PathNode startNode = getNodeAtPosition(s.map, start, new BlockPos(goal.minX(), goal.minY(), goal.minZ()));
@@ -258,21 +316,25 @@ final class PathFinder {
 
         s.bestSoFar = startNode;
         s.bestHeuristicSoFar = startNode.estimatedCostToGoal;
+        PathNode closest = startNode;
+        double closestDistSq = start.centerDistSqr(goalCenter);
 
         final long startTime = System.currentTimeMillis();
         final long primaryTimeoutTime = startTime + 500L;
         final long timeout = timeoutMs != 0 ? timeoutMs : 30_000L;
         final long failureTimeout = startTime + timeout;
+        final long fallbackTimeout = startTime + FALLBACK_TIMEOUT;
 
         int numNodes = 0;
         int fakeChunkVisits = 0; // if this gets too high we return
         while (!s.openSet.isEmpty()) {
             if ((numNodes & 63) == 0) { // only look at the clock once every 64 nodes
                 final long now = System.currentTimeMillis();
-                if (now >= failureTimeout || (!s.failing && now >= primaryTimeoutTime)) {
-                    break;
+                if (now >= failureTimeout || (!s.failing && now >= primaryTimeoutTime)
+                        || (now >= fallbackTimeout && leavesStart(closest, startCenter))) {
+                    return new Result(bestPathSoFar(s.bestSoFar, closest, startCenter, goalCenter), false);
                 } else if (ctx.isCancelled()) {
-                    return null;
+                    return new Result(null, false);
                 }
             }
             numNodes++;
@@ -280,9 +342,14 @@ final class PathFinder {
             final PathNode currentNode = s.openSet.removeLowest();
             s.currentNode = currentNode;
             if (inGoal(currentNode.pos, goalCenter)) {
-                return createPath(currentNode, startCenter, goalCenter, Path.Type.FINISHED);
+                return new Result(createPath(currentNode, startCenter, goalCenter, Path.Type.FINISHED, false), false);
             }
             final NodePos pos = currentNode.pos;
+            final double distSq = pos.centerDistSqr(goalCenter);
+            if (distSq < closestDistSq) {
+                closestDistSq = distSq;
+                closest = currentNode;
+            }
             final Size size = pos.size;
             final int x = pos.minX(), y = pos.minY(), z = pos.minZ();
             final int w = size.width();
@@ -295,7 +362,7 @@ final class PathFinder {
                 fakeChunkVisits = 0;
             }
             if (fakeChunkVisits >= 100 && airIfFake) {
-                return bestPathSoFar(s.bestSoFar, startCenter, goalCenter);
+                return new Result(bestPathSoFar(s.bestSoFar, closest, startCenter, goalCenter), false);
             }
             if (!airIfFake && doneFull.add(NetherPathfinder.key(cx, cz))) {
                 generateMissingNeighbours(ctx, cx, cz);
@@ -314,7 +381,7 @@ final class PathFinder {
                 growThenIterate(entry.chunk, entry.fromCaller, new NodePos(size, nx, ny, nz), face, minSize, s);
             }
         }
-        return bestPathSoFar(s.bestSoFar, startCenter, goalCenter);
+        return new Result(bestPathSoFar(s.bestSoFar, closest, startCenter, goalCenter), true);
     }
 
     private static final int[] NEIGHBOUR_OFFSETS = {0, -1, 0, 1, 1, 0, -1, 0}; // north, south, east, west

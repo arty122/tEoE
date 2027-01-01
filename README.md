@@ -256,6 +256,10 @@ Anticheats notice Vanilla and Packet at once: use them only on servers without m
 pilot waits in the air until the chunks ahead are loaded (*Distance from unloaded chunks* keeps it further away from
 them), so a speed higher than the server can send chunks doesn't help.
 
+In every mode, if the pilot stays in the same place in the air for about 15 seconds, for example because the server
+doesn't send the chunks ahead or rejects the flight, it starts again from there; after three attempts the navigation is
+paused.
+
 ### Trail follower
 
 To start, the follower needs some trail chunks you have already seen (*Direction window*): fly a little along the trail
